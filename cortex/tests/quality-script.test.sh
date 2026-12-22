@@ -856,6 +856,63 @@ else
   fail "check: a missing level or base, an unknown base or a non-repository is a usage error" "$detail"
 fi
 
+# --- level texts with a leading attribution block ---------------------------
+
+QH=$T/quality-header
+mkdir -p "$QH"
+cp "$Q/rules.default" "$Q/low.md" "$Q/standard.md" "$Q/high.md" "$Q/benchmark.md" "$QH/"
+ok=1 detail=
+render_with() {  # <level> <instruction file> - renders from $QH
+  printf '# Task\nWork.\n' > "$2"
+  CORTEX_QUALITY_DIR=$QH "$BASH" "$CQ" render "$2" "$1" --task-data "$T/data/hdr" > /dev/null 2>&1
+}
+render_with high "$T/hdr-without.md"
+{
+  printf '%s\n' '<!-- Adapted from upstream/skills/example/SKILL.md' \
+    '# not a heading, inside the comment' \
+    'Evidence items: bogus' \
+    'License: MIT -->' '' '   '
+  cat "$Q/high.md"
+} > "$QH/high.md"
+render_with high "$T/hdr-with.md"
+cp "$Q/low.md" "$QH/low.md"
+render_with low "$T/hdr-low-without.md"
+{
+  printf '%s\n' '<!-- Adapted from upstream/skills/example/SKILL.md, MIT -->'
+  cat "$Q/low.md"
+} > "$QH/low.md"
+render_with low "$T/hdr-low-with.md"
+if ! cmp -s "$T/hdr-without.md" "$T/hdr-with.md" || ! cmp -s "$T/hdr-low-without.md" "$T/hdr-low-with.md" \
+    || grep -q -e 'Adapted from' -e 'bogus' "$T/hdr-with.md" "$T/hdr-low-with.md"; then
+  ok=0
+  detail="$(cat "$T/hdr-with.md")
+$(cat "$T/hdr-low-with.md")"
+fi
+OUT=$(CORTEX_QUALITY_DIR=$QH "$BASH" "$CQ" check "$T/no-evidence.md" --level high --base main --repo "$R" 2>&1)
+if [ "$ok" -eq 1 ] && has_line "$OUT" "item=blast-radius missing" && has_line "$OUT" "item=rollback missing" \
+    && ! printf '%s\n' "$OUT" | grep -q 'bogus'; then
+  pass "render: a leading comment block is skipped, so the section is the same as without it"
+else
+  fail "render: a leading comment block is skipped, so the section is the same as without it" "$detail
+$OUT"
+fi
+
+mkdir -p "$T/quality-open"
+{
+  printf '%s\n' '<!-- Adapted from upstream/skills/example/SKILL.md' 'License: MIT'
+  cat "$Q/low.md"
+} > "$T/quality-open/low.md"
+printf '# Task\nWork.\n' > "$T/open.md"
+cp "$T/open.md" "$T/open.orig"
+run_open=$(CORTEX_QUALITY_DIR=$T/quality-open "$BASH" "$CQ" render "$T/open.md" low 2>&1)
+rc_open=$?
+if [ "$rc_open" -eq 2 ] && cmp -s "$T/open.md" "$T/open.orig" \
+    && printf '%s' "$run_open" | grep -q "opens a comment on line 1 that no line closes with '-->'"; then
+  pass "render: a leading comment that never closes is refused with a clear message"
+else
+  fail "render: a leading comment that never closes is refused with a clear message" "rc=$rc_open $run_open"
+fi
+
 # --- C4: no model, agent or network program is started ----------------------
 
 STUBS=$T/stubs

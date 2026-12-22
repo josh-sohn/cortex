@@ -242,7 +242,11 @@ Any error (exit 2) leaves the file unchanged.
 The text for a level is `<level>.md` in `CORTEX_QUALITY_DIR`.
 The level texts are owned by their own task; this script defines only the contract they meet:
 
-- The first line is exactly `# Quality: <level>`.
+- A leading attribution block is not part of the text, so a text can name the upstream file it adapts.
+  The block is present when line 1 starts with `<!--`; it runs through the first line that ends with `-->` and takes the blank lines right after it.
+  `render` and `check` read the text without it, so a text with the block appends exactly the section the same text without it would.
+  A block that no line closes is an error.
+- After any such block, the first line is exactly `# Quality: <level>`.
 - No other unfenced line is a top-level heading, so the text is one section.
 - `{QUALITY}` stands for the absolute path of the quality folder, for example `{QUALITY}/benchmark.md`.
 - `{TASK_DATA}` stands for the task's data folder, for example `{TASK_DATA}/evidence.md`.

@@ -577,16 +577,32 @@ cq_subst() {  # <text> <token> <value>
   printf '%s' "$out$text"
 }
 
-# Checks that a level text starts with its own heading and holds no other
-# top-level heading. Prints nothing; dies on a malformed text.
-cq_level_text_check() {  # <file> <level>
-  local file=$1 level=$2 first body rest
+# Reads a level text into $CQ_TMP/level.md and sets CQ_LEVEL_TEXT to that
+# path. A leading attribution block is not part of the text: when line 1
+# starts with `<!--`, every line through the first one ending with `-->` is
+# dropped, with the blank lines right after it. The rest must start with its
+# own heading and hold no other top-level heading; dies otherwise.
+cq_level_text() {  # <file> <level>
+  local file=$1 level=$2 text rc=0 first body rest
   [ -f "$file" ] && [ -r "$file" ] || die "level text '$file' is not a readable file"
-  first=$(sed -n '1p' "$file" | tr -d '\r')
-  [ "$first" = "# Quality: $level" ] || die "level text '$file' must start with the line '# Quality: $level'"
-  body=$(fm_brief_heading_body "$file" "# Quality: $level")
-  rest=$(sed '1d' "$file")
+  cq_tmpdir
+  text=$CQ_TMP/level.md
+  tr -d '\r' < "$file" | awk '
+    NR == 1 && substr($0, 1, 4) == "<!--" { inside = 1 }
+    inside { if ($0 ~ /-->$/) { inside = 0; after = 1 }; next }
+    after && $0 ~ /^[ \t]*$/ { next }
+    { after = 0; print }
+    END { if (inside) exit 3 }
+  ' > "$text" || rc=$?
+  [ "$rc" -ne 3 ] || die "level text '$file' opens a comment on line 1 that no line closes with '-->'"
+  [ "$rc" -eq 0 ] || die "cannot read level text '$file'"
+  first=$(sed -n '1p' "$text")
+  [ "$first" = "# Quality: $level" ] \
+    || die "level text '$file' must start with the line '# Quality: $level', after any leading comment block"
+  body=$(fm_brief_heading_body "$text" "# Quality: $level")
+  rest=$(sed '1d' "$text")
   [ "$body" = "$rest" ] || die "level text '$file' holds a second top-level heading; it must be one section"
+  CQ_LEVEL_TEXT=$text
 }
 
 cmd_render() {
@@ -629,8 +645,8 @@ cmd_render() {
   cq_quality_abs
   quality=$CQ_QUALITY_ABS
   text_file=$quality/$level.md
-  cq_level_text_check "$text_file" "$level"
-  content=$(tr -d '\r' < "$text_file")
+  cq_level_text "$text_file" "$level"
+  content=$(cat "$CQ_LEVEL_TEXT")
   content=$(cq_subst "$content" '{QUALITY}' "$quality")
   case $content in
     *'{TASK_DATA}'*)
@@ -664,11 +680,11 @@ cq_required_items() {  # <level>
   CQ_REQUIRED=
   cq_quality_abs
   file=$CQ_QUALITY_ABS/$1.md
-  cq_level_text_check "$file" "$1"
-  count=$(grep -c -E -e '^[[:space:]]*([-*+][[:space:]]+)?Evidence items:' "$file" || true)
+  cq_level_text "$file" "$1"
+  count=$(grep -c -E -e '^[[:space:]]*([-*+][[:space:]]+)?Evidence items:' "$CQ_LEVEL_TEXT" || true)
   [ "$count" -le 1 ] || die "level text '$file' has $count Evidence items: lines; keep one"
   [ "$count" -eq 1 ] || return 0
-  line=$(grep -E -e '^[[:space:]]*([-*+][[:space:]]+)?Evidence items:' "$file" | tr -d '\r')
+  line=$(grep -E -e '^[[:space:]]*([-*+][[:space:]]+)?Evidence items:' "$CQ_LEVEL_TEXT")
   list=${line#*Evidence items:}
   list=$(printf '%s' "$list" | tr ',`' '  ')
   list=${list%.}
