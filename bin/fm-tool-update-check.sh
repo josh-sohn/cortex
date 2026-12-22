@@ -213,7 +213,13 @@ emit() {
   else
     FINDINGS="$FINDINGS; $text"
   fi
+  [ -z "$CORTEX_NOTICE" ] || cortex_notice_emit "$text" # cortex:IP5
 }
+
+# cortex:IP5 - Cortex's repeat test for this notice, loaded only when present.
+CORTEX_NOTICE=
+# shellcheck source=cortex/bin/cortex-update-notice-lib.sh
+[ ! -f "$SCRIPT_DIR/../cortex/bin/cortex-update-notice-lib.sh" ] || { . "$SCRIPT_DIR/../cortex/bin/cortex-update-notice-lib.sh" && CORTEX_NOTICE=1; }
 
 budget_exhausted() {
   [ "$(real_epoch)" -ge "$DEADLINE" ]
@@ -859,10 +865,11 @@ action_check() {
   #
   # Report before recording, so a record that cannot be written costs a repeated
   # report rather than a lost one.
-  if [ -n "$line" ] && [ "$FINDINGS" != "$RECORD_REPORTED" ]; then
+  if [ -n "$line" ] && [ "$FINDINGS" != "$RECORD_REPORTED" ] && { [ -z "$CORTEX_NOTICE" ] || cortex_notice_news; }; then # cortex:IP5
     printf '%s\n' "$line"
   fi
   record_write "$FINDINGS" || true
+  [ -z "$CORTEX_NOTICE" ] || cortex_notice_record || true # cortex:IP5
   return 0
 }
 

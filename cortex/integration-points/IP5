@@ -1,0 +1,1 @@
+bin/fm-tool-update-check.sh	cortex:IP5	Hooks that load cortex/bin/cortex-update-notice-lib.sh, so a probe failure that comes and goes no longer re-announces a pending update	cortex/tests/update-notice-repeat.test.sh
