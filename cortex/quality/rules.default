@@ -1,0 +1,68 @@
+# rules.default - the generic word and path rules cortex-quality.sh matches
+# to set a risk floor. Publishable: no project, product or person is named.
+# Private rules are added from the private layer's quality-rules file.
+#
+# One rule per line: <class> <kind> <label> <pattern>
+#   class    low, standard, high or benchmark
+#   kind     word (task text), path (changed file paths) or line (changed lines)
+#   label    lowercase letters, digits and hyphens; shown in the match output
+#   pattern  a POSIX extended regular expression, matched case-insensitively;
+#            word and line patterns match whole words, path patterns match
+#            anywhere in the path unless anchored
+# cortex/docs/quality-script.md owns the format and how classes combine.
+
+# --- high: task words ------------------------------------------------------
+
+high word authentication authentication|authenticat(e|es|ed|ing)|log[ -]?ins?|sign[ -]?ins?|sign[ -]?on|single sign-on|sso|oauth2?|oidc|saml|passwords?|passkeys?|credentials?|mfa|2fa|two-factor|jwt|access tokens?|refresh tokens?|session (cookies?|tokens?|expiry|fixation)|api keys?
+high word authorization authori[sz](e|es|ed|ing|ation)|permissions?|access control|rbac|acls?|privileges?|privilege escalation|row[ -]level security
+high word security security|secrets?|encrypt(s|ed|ing|ion)?|decrypt(s|ed|ing|ion)?|cryptograph(y|ic)|signing keys?|certificates?|tls|csrf|xss|sql injection|vulnerab(le|ility|ilities)|cve
+high word money payments?|billing|invoic(e|es|ed|ing)|refunds?|payouts?|pricing|prices?|currenc(y|ies)|money|monetary|financial|tax(es)?|subscription billing|charge the (card|customer)
+high word migration migrations?|migrat(e|es|ed|ing)|schemas?|ddl|alter table|(add|drop|rename) (a )?columns?|backfill(s|ed|ing)?
+high word concurrency concurren(t|cy)|race conditions?|races?|deadlocks?|mutex(es)?|locks?|locking|thread[ -]safe(ty)?|multithread(ed|ing)?|atomic(ally|ity)?|parallel(ism)?|distributed
+high word retries retr(y|ies|ied|ying)|idempoten(t|cy)|at[ -]least[ -]once|exactly[ -]once|dedup(e|ed|lication)?|backoff|replay(s|ed|ing)?
+high word caches cach(e|es|ed|ing)|invalidat(e|es|ed|ing|ion)|ttl|memoi[sz](e|es|ed|ation)|cdn
+high word public-contract public (api|apis|interface|interfaces|contract|contracts)|api contracts?|breaking changes?|backwards?[ -]compat(ible|ibility)|wire (format|protocol)|webhooks?|openapi|graphql schema|grpc|semver
+high word shared-infrastructure infrastructure|shared (config|configuration|library|libraries|service|services|database|databases|daemon|daemons|pipeline|pipelines|state)|terraform|kubernetes|k8s|helm|cloudformation|ansible|dns|load balancers?|firewalls?|ci pipelines?|ci/cd|github actions
+high word deployment deploy(s|ed|ing|ment|ments)?|rollouts?|roll(ing)? back|rollbacks?|cutover|go[ -]live|production (database|data|traffic|environment|release|server|servers|cluster)|release (process|pipeline)
+high word data-loss data loss|lose data|losing data|delet(e|es|ed|ing|ion) (user|customer|production|stored) data|drop(ping)? (tables?|databases?|columns?)|purg(e|es|ed|ing)|wip(e|es|ed|ing)|truncat(e|es|ed|ing|ion)|irreversible|destructive|retention|backups?|restor(e|es|ed|ing)
+
+# --- standard: words that mean real code work, so a docs word alone ---------
+# --- does not make such a task low ------------------------------------------
+
+standard word code-work bugs?|bugfix(es)?|crash(es|ed|ing)?|regressions?|features?|implement(s|ed|ing|ation)?|refactor(s|ed|ing)?|behaviou?r change|new (flag|option|command|endpoint|function)
+
+# --- low: task words --------------------------------------------------------
+
+low word documentation documentation|docs|readme|changelog|typos?|spelling|grammar|docstrings?|man pages?
+low word wording wording|reword(s|ed|ing)?|rephras(e|es|ed|ing)|copy ?edit(s|ed|ing)?|prose
+low word formatting formatting|reformat(s|ted|ting)?|whitespace|indentation
+low word comment-only comment-only|comments? only|code comments?
+
+# --- benchmark: speed and size claims, which bring the benchmark pointer ----
+
+benchmark word performance-claim faster|quicker|slower|speed ?ups?|performance|perf|latency|throughput|optimi[sz](e|es|ed|ing|ation)|benchmarks?|p50|p95|p99|memory (usage|footprint)|cpu (usage|time)|(bundle|binary|image|payload) size|[0-9]+(\.[0-9]+)?x (faster|smaller|quicker)
+
+# --- high: changed paths ----------------------------------------------------
+
+high path migration (^|/)(migrations?|migrate|alembic|flyway|liquibase)/|(^|/)schemas?(/|\.[[:alnum:]]+$)|\.sql$
+high path auth (^|/|_|-)(auth|authn|authz|oauth|login|permissions?|rbac|acls?|passwords?|credentials?|secrets?|crypto)(/|_|-|\.|$)
+high path secrets-file (^|/)\.env(\.[^/]*)?$|\.(pem|key|p12|pfx)$
+high path money (^|/|_|-)(payments?|billing|invoices?|checkout|refunds?|pricing|currency)(/|_|-|\.|$)
+high path cache (^|/|_|-)(cache|caches|caching)(/|_|-|\.|$)
+high path public-contract (^|/)(openapi|swagger)[^/]*\.(ya?ml|json)$|\.proto$|\.graphqls?$|\.gql$|\.avsc$
+high path ci (^|/)\.github/workflows/|(^|/)\.gitlab-ci\.ya?ml$|(^|/)Jenkinsfile$|(^|/)\.circleci/|(^|/)azure-pipelines\.ya?ml$
+high path deployment (^|/)(Dockerfile|Containerfile)([.-][^/]*)?$|(^|/)(docker-)?compose[^/]*\.ya?ml$|(^|/)(k8s|kubernetes|helm|charts|deploy|deployment|deployments|infra|infrastructure|ansible|terraform)/|\.tf$|\.tfvars$|(^|/)(Procfile|fly\.toml|vercel\.json|netlify\.toml|serverless\.ya?ml)$
+
+# --- standard: changed paths that read as prose but change behavior ---------
+
+standard path agent-instructions (^|/)(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|(^|/)\.(agents|claude|codex|cursor)/|(^|/)prompts?/
+
+# --- low: changed paths -----------------------------------------------------
+
+low path documentation \.(md|mdx|rst|adoc)$|(^|/)(docs?|documentation)/
+low path project-notes (^|/)(README|CHANGELOG|CONTRIBUTING|AUTHORS|NOTICE|LICENSE|COPYING)([.][^/]*)?$
+
+# --- high: changed lines ----------------------------------------------------
+
+high line sql-ddl (create|alter|drop|truncate|rename)[[:space:]]+(table|index|column|schema|database)
+high line data-delete delete[[:space:]]+from|drop[[:space:]]+database|rm[[:space:]]+-[a-z]*r[a-z]*f[a-z]*|rm[[:space:]]+-[a-z]*f[a-z]*r[a-z]*
