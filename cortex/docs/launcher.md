@@ -25,6 +25,7 @@ It verifies:
 - the home's `config/self-update-source` names the remote `cortex` and Cortex's branch;
 - the remote `cortex` is the Cortex repository recorded in [`cortex/provenance/firstmate.json`](../provenance/firstmate.json);
 - the remote the updater would fetch is not the original Firstmate repository;
+- the primary's commit is the last fetched Cortex branch or an ancestor of it, so the next update can fast-forward it, which catches a Cortex branch that went backwards or was replaced, as a forced fork sync would do;
 - the three local git settings that keep a plain `git pull` on Cortex: `branch.main.remote cortex`, `branch.main.merge refs/heads/main` and `pull.ff only`;
 - every registered second-mate home is at the primary's commit;
 - every integration point under `cortex/integration-points/` still finds its marker text in its upstream file.

@@ -170,6 +170,7 @@ test_adopted_world_passes_every_check() {
   expect "source" has "$OUT" "pass source: config/self-update-source follows cortex main"
   expect "address" has "$OUT" "pass address: remote cortex is path:$w/cortex.git, as recorded"
   expect "not-original" has "$OUT" "pass not-original: the update source, remote cortex"
+  expect "lineage" has "$OUT" "pass lineage: the primary is at refs/remotes/cortex/main"
   expect "branch remote" has "$OUT" "pass git branch.main.remote: cortex"
   expect "branch merge" has "$OUT" "pass git branch.main.merge: refs/heads/main"
   expect "pull.ff" has "$OUT" "pass git pull.ff: only"
@@ -177,7 +178,7 @@ test_adopted_world_passes_every_check() {
   expect "remote mate skipped" has "$OUT" "skip secondmate far: remote home on build-box"
   expect "integration point" has "$OUT" "pass integration IPT: AGENTS.md carries its marker"
   expect "no failure" lacks "$OUT" "fail "
-  expect "summary" has "$OUT" "summary: 9 passed, 0 failed, 1 skipped"
+  expect "summary" has "$OUT" "summary: 10 passed, 0 failed, 1 skipped"
   finish "an adopted home passes every doctor check, skipping only a remote second-mate home"
 }
 
@@ -312,10 +313,70 @@ test_provenance_check_fails() {
   expect "missing: exit $RC" [ "$RC" -eq 1 ]
   expect "missing: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json is missing"
   expect "missing: address not compared" has "$OUT" "fail address: remote cortex is path:$w/cortex.git; not compared"
+  expect "missing: lineage not compared" has "$OUT" "fail lineage: not compared"
   printf '{"original": {"repository": "github.com/example/upstream"}}\n' > "$w/main/cortex/provenance/firstmate.json"
   doctor "$w"
   expect "incomplete: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json must name"
   finish "a missing or incomplete provenance record fails, and the checks that need it say they were not compared"
+}
+
+test_lineage_fetched_ahead_passes() {
+  local w
+  w=$(new_world ahead)
+  advance "$w" cseed "cortex c2"
+  git -C "$w/main" fetch -q cortex
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "passes, naming the distance" has "$OUT" \
+    "pass lineage: refs/remotes/cortex/main is 1 commit ahead of the primary, so the next update fast-forwards it"
+  finish "lineage passes when the fetched Cortex branch is ahead of the primary on the same line"
+}
+
+# The cutover rehearsal's finding: Cortex's branch force-overwritten with the
+# original's head. The updater refuses to move the home; the doctor must fail.
+test_lineage_branch_went_backwards_fails() {
+  local w before
+  w=$(new_world backwards)
+  doctor "$w"
+  expect "before the overwrite: exit $RC" [ "$RC" -eq 0 ]
+  # The original has not moved since Cortex forked, so its head is an
+  # ancestor of the primary.
+  git -C "$w/useed" push -q -f "$w/cortex.git" main:main
+  before=$(head_of "$w/main")
+  update "$w"
+  expect "updater reports diverged" has "$OUT" "firstmate: skipped: diverged from refs/remotes/cortex/main"
+  expect "updater did not move the primary" [ "$(head_of "$w/main")" = "$before" ]
+  doctor "$w"
+  expect "after the overwrite: exit $RC" [ "$RC" -eq 1 ]
+  expect "names the branch going backwards" has "$OUT" \
+    "fail lineage: the primary is 1 commit ahead of refs/remotes/cortex/main: the Cortex branch went backwards"
+  finish "lineage fails when the fetched Cortex branch went backwards behind the primary"
+}
+
+test_lineage_replaced_history_fails() {
+  local w
+  w=$(new_world replaced)
+  advance "$w" useed "upstream c2"
+  git -C "$w/useed" push -q -f "$w/cortex.git" main:main
+  update "$w"
+  expect "updater reports diverged" has "$OUT" "firstmate: skipped: diverged from refs/remotes/cortex/main"
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 1 ]
+  expect "names the unrelated history" has "$OUT" \
+    "and refs/remotes/cortex/main ($(head_of "$w/main" refs/remotes/cortex/main | cut -c1-12)) share no line of history"
+  expect "no backwards message" lacks "$OUT" "went backwards"
+  finish "lineage fails, with its own message, when the fetched Cortex branch shares no line of history with the primary"
+}
+
+test_lineage_never_fetched_is_unknown() {
+  local w
+  w=$(new_world unfetched)
+  git -C "$w/main" update-ref -d refs/remotes/cortex/main
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "reads as unknown" has "$OUT" "skip lineage: unknown: refs/remotes/cortex/main has never been fetched"
+  expect "counted as skipped" has "$OUT" "summary: 9 passed, 0 failed, 1 skipped"
+  finish "lineage reads as unknown, not as a failure, when the Cortex branch has never been fetched"
 }
 
 test_doctor_changes_nothing() {
@@ -406,6 +467,10 @@ test_git_settings_fail
 test_secondmate_check_fails
 test_integration_check_fails
 test_provenance_check_fails
+test_lineage_fetched_ahead_passes
+test_lineage_branch_went_backwards_fails
+test_lineage_replaced_history_fails
+test_lineage_never_fetched_is_unknown
 test_doctor_changes_nothing
 test_doctor_usage
 test_both_update_commands_end_at_cortex

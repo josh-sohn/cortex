@@ -26,6 +26,15 @@
 #   not-original  the remote the updater would fetch (the one the settings
 #                 file names, or origin when the file is absent) does not
 #                 resolve to the original's recorded repository.
+#   lineage       the primary's default-branch commit is the last fetched
+#                 refs/remotes/cortex/<Cortex branch> or an ancestor of it,
+#                 which is the fast-forward condition the updater moves on.
+#                 It fails when the primary is ahead of that branch (the
+#                 branch went backwards, for example by a forced sync) and,
+#                 with its own message, when the two share no line of
+#                 history (the branch was replaced by another history); in
+#                 both the updater reports the home diverged and leaves it.
+#                 A reference never fetched is an unknown skip, not a failure.
 #   git           three local git settings of the code root:
 #                 branch.<default>.remote = cortex,
 #                 branch.<default>.merge = refs/heads/<Cortex branch>,
@@ -282,6 +291,63 @@ check_not_original() {
   fi
 }
 
+# --- lineage ---------------------------------------------------------------
+
+commits() {  # <count>
+  if [ "$1" -eq 1 ]; then echo "1 commit"; else echo "$1 commits"; fi
+}
+
+# 0 when <older> is an ancestor of <newer>, 1 when it is not, 2 when git
+# cannot answer.
+is_ancestor() {  # <older> <newer>
+  local rc=0
+  git -C "$FM_ROOT" merge-base --is-ancestor "$1" "$2" 2>/dev/null || rc=$?
+  case "$rc" in
+    0 | 1) return "$rc" ;;
+    *) return 2 ;;
+  esac
+}
+
+check_lineage() {
+  local ref primary tip rc count
+  if [ "$PROVENANCE_OK" != yes ]; then
+    report fail lineage "not compared, the provenance record is unusable"
+    return 0
+  fi
+  ref=refs/remotes/cortex/$CORTEX_BRANCH
+  if ! primary=$(primary_head_commit "$FM_ROOT"); then
+    report fail lineage "the primary's default-branch commit cannot be resolved"
+    return 0
+  fi
+  if ! tip=$(git -C "$FM_ROOT" rev-parse --verify --quiet "$ref^{commit}" 2>/dev/null); then
+    report skip lineage "unknown: $ref has never been fetched"
+    return 0
+  fi
+  if [ "$primary" = "$tip" ]; then
+    report pass lineage "the primary is at $ref"
+    return 0
+  fi
+  rc=0
+  is_ancestor "$primary" "$tip" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    count=$(git -C "$FM_ROOT" rev-list --count "$primary..$tip" 2>/dev/null) || count=0
+    report pass lineage "$ref is $(commits "$count") ahead of the primary, so the next update fast-forwards it"
+    return 0
+  fi
+  if [ "$rc" -eq 1 ]; then
+    rc=0
+    is_ancestor "$tip" "$primary" || rc=$?
+  fi
+  if [ "$rc" -eq 0 ]; then
+    count=$(git -C "$FM_ROOT" rev-list --count "$tip..$primary" 2>/dev/null) || count=0
+    report fail lineage "the primary is $(commits "$count") ahead of $ref: the Cortex branch went backwards, for example by a forced sync, or the primary holds commits Cortex lacks, so updates will not move this home"
+  elif [ "$rc" -eq 1 ]; then
+    report fail lineage "the primary (${primary:0:12}) and $ref (${tip:0:12}) share no line of history: the Cortex branch was replaced by another history, for example by a forced fork sync, so updates will not move this home"
+  else
+    report fail lineage "cannot compare the primary (${primary:0:12}) with $ref (${tip:0:12})"
+  fi
+}
+
 # --- git settings ----------------------------------------------------------
 
 check_git_setting() {  # <key> <expected>
@@ -397,6 +463,7 @@ check_provenance
 check_source
 check_address
 check_not_original
+check_lineage
 check_git_settings
 check_secondmates
 check_integration_points
