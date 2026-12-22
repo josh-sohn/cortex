@@ -12,8 +12,9 @@
 # the same pending update is announced once across a transient probe failure, a
 # new pending version is announced, the first announcement reads exactly as it
 # always did, a home with nothing pending stays silent, and a new probe failure
-# is still reported the way it was before. Without the Cortex file the check
-# must behave exactly as upstream's, which the last case shows.
+# is still reported the way it was before. The fix is opt-in per home: without
+# the presence flag config/cortex-update-notice-dedupe, or without the Cortex
+# file, the check must behave exactly as upstream's, which the last cases show.
 #
 # Offline throughout: every remote is a bare repository in a temporary folder,
 # every home is temporary, and the watched command name cannot exist on a host.
@@ -37,10 +38,20 @@ fm_git_identity fmtest fmtest@example.invalid
 unset FM_STATE_OVERRIDE FM_CONFIG_OVERRIDE FM_ROOT_OVERRIDE \
   FM_TOOL_UPDATE_NOW FM_TOOL_UPDATE_BUDGET_SECS FM_TOOL_UPDATE_PROBE_SECS
 
+FLAG=cortex-update-notice-dedupe
 TOOL=cortex-notice-fixture
 ABSENT=cortex-absent-notice-fixture
 
+# make_home <name>: a temporary home that has opted in to the fix with the
+# presence flag. make_plain_home makes one that has not.
 make_home() {
+  local home
+  home=$(make_plain_home "$1")
+  : > "$home/config/$FLAG"
+  printf '%s\n' "$home"
+}
+
+make_plain_home() {
   local home="$TMP_ROOT/$1"
   mkdir -p "$home/state" "$home/config"
   printf '%s\n' "$home"
@@ -342,10 +353,47 @@ test_a_new_probe_failure_is_still_reported_as_before() {
   pass "a new probe failure is reported as before, and its clearing announces nothing"
 }
 
+# set_origin <bare> up|down: make the origin answer, or not.
+set_origin() {
+  case "$2" in
+    down) [ -e "$1.away" ] || mv "$1" "$1.away" ;;
+    up) [ ! -e "$1.away" ] || mv "$1.away" "$1" ;;
+  esac
+}
+
+# flap_as_upstream <check> <home> <bare> <up|down>...: run one sweep per word
+# and assert each reports exactly as upstream's own repeat test does: news when
+# the whole finding text differs from the last one upstream recorded, silent
+# otherwise. Leaves the number of reports that named the update in
+# FLAP_ANNOUNCED.
+FLAP_ANNOUNCED=0
+flap_as_upstream() {
+  local check=$1 home=$2 bare=$3 sweep report reported previous
+  shift 3
+  FLAP_ANNOUNCED=0
+  previous=$(sed -n 's/^reported=//p' "$home/state/.tool-updates" 2>/dev/null)
+  for sweep in "$@"; do
+    set_origin "$bare" "$sweep"
+    CHECK=$check run_check "$home" "$PATH" "$home/out.txt"
+    report=$(cat "$home/out.txt")
+    reported=$(sed -n 's/^reported=//p' "$home/state/.tool-updates")
+    if [ -n "$reported" ] && [ "$reported" != "$previous" ]; then
+      assert_equals "tool updates: $reported" "$report" "a $sweep sweep did not report as upstream does"
+    else
+      assert_equals '' "$report" "a $sweep sweep did not stay silent as upstream does"
+    fi
+    previous=$reported
+    case "$report" in
+      *'update available'*) FLAP_ANNOUNCED=$((FLAP_ANNOUNCED + 1)) ;;
+    esac
+  done
+}
+
 test_without_the_cortex_file_the_check_behaves_as_upstream() {
-  local copy entry check home work bare out sweep report reported previous='' announced=0
-  # The same bin/ through links, with no cortex/ beside it: the hooks find no
-  # Cortex file, so nothing of Cortex may show in the behavior or the state.
+  local copy entry check home work bare
+  # The same bin/ through links, with no cortex/ beside it, in a home that has
+  # the opt-in flag: the hooks find no Cortex file, so nothing of Cortex may show
+  # in the behavior or the state.
   [ -f "$CORTEX_LIB" ] || fail "the Cortex file is missing from this copy, so this case proves nothing"
   copy="$TMP_ROOT/upstream-copy"
   mkdir -p "$copy/bin"
@@ -356,32 +404,65 @@ test_without_the_cortex_file_the_check_behaves_as_upstream() {
   [ ! -e "$copy/cortex" ] || fail "the upstream copy carries a cortex folder"
 
   home=$(make_home upstream-flap)
+  assert_present "$home/config/$FLAG" "the home lacks the opt-in flag, so this case proves nothing"
   work=$(git_fixture upstream-flap-repo)
   bare="$TMP_ROOT/upstream-flap-repo.git"
   write_config "$home" "{\"tools\":[$(git_tool firstmate "$work")]}"
-  out="$home/out.txt"
-  for sweep in up down down up down up; do
-    [ "$sweep" = up ] || [ -e "$bare.away" ] || mv "$bare" "$bare.away"
-    [ "$sweep" = down ] || [ ! -e "$bare.away" ] || mv "$bare.away" "$bare"
-    CHECK=$check run_check "$home" "$PATH" "$out"
-    report=$(cat "$out")
-    reported=$(sed -n 's/^reported=//p' "$home/state/.tool-updates")
-    # Upstream's own test: a report is news exactly when its whole finding text
-    # differs from the last one recorded.
-    if [ -n "$reported" ] && [ "$reported" != "$previous" ]; then
-      assert_equals "tool updates: $reported" "$report" "sweep $sweep did not report as upstream does"
-    else
-      assert_equals '' "$report" "sweep $sweep did not stay silent as upstream does"
-    fi
-    previous=$reported
-    case "$report" in
-      *'update available'*) announced=$((announced + 1)) ;;
-    esac
-  done
-  assert_equals 3 "$announced" "without the Cortex file the flap was not announced the way upstream announces it"
+  flap_as_upstream "$check" "$home" "$bare" up down down up down up
+  assert_equals 3 "$FLAP_ANNOUNCED" "without the Cortex file the flap was not announced the way upstream announces it"
   assert_absent "$home/state/.tool-updates-cortex" "a Cortex record was written without the Cortex file"
   assert_equals 3 "$(wc -l < "$home/state/.tool-updates" | tr -d ' ')" "upstream's record format changed"
   pass "without the Cortex file the check behaves exactly as upstream"
+}
+
+test_without_the_flag_the_check_behaves_as_upstream() {
+  local home work bare
+  # The Cortex file is present, the home never opted in.
+  [ -f "$CORTEX_LIB" ] || fail "the Cortex file is missing from this copy, so this case proves nothing"
+  home=$(make_plain_home no-flag)
+  work=$(git_fixture no-flag-repo)
+  bare="$TMP_ROOT/no-flag-repo.git"
+  write_config "$home" "{\"tools\":[$(git_tool firstmate "$work")]}"
+  flap_as_upstream "$CHECK" "$home" "$bare" up down down up down up
+  assert_equals 3 "$FLAP_ANNOUNCED" "without the flag the flap was not announced the way upstream announces it"
+  assert_absent "$home/state/.tool-updates-cortex" "a Cortex record was written in a home without the flag"
+  assert_equals 3 "$(wc -l < "$home/state/.tool-updates" | tr -d ' ')" "upstream's record format changed"
+  pass "without the opt-in flag the check behaves exactly as upstream, the Cortex file present"
+}
+
+test_the_flag_turns_the_fix_on_and_off() {
+  local home work bare out sweep announced=0
+  home=$(make_home on-off)
+  work=$(git_fixture on-off-repo)
+  bare="$TMP_ROOT/on-off-repo.git"
+  write_config "$home" "{\"tools\":[$(git_tool firstmate "$work")]}"
+  out="$home/out.txt"
+
+  # On: the update is announced once across the flap.
+  for sweep in up down up; do
+    set_origin "$bare" "$sweep"
+    run_check "$home" "$PATH" "$out"
+    case "$(cat "$out")" in
+      *'update available'*) announced=$((announced + 1)) ;;
+    esac
+  done
+  assert_equals 1 "$announced" "with the flag the flap was announced more than once"
+
+  # Off by deleting the one file: upstream's behavior from the next sweep on, so
+  # the update is announced again when the origin answers.
+  rm -f "$home/config/$FLAG"
+  flap_as_upstream "$CHECK" "$home" "$bare" down up
+  assert_equals 1 "$FLAP_ANNOUNCED" "with the flag deleted the recovery was not announced as upstream does"
+
+  # On again: the same flap is quiet once more.
+  : > "$home/config/$FLAG"
+  set_origin "$bare" down
+  run_check "$home" "$PATH" "$out"
+  assert_contains "$(cat "$out")" "firstmate check failed: origin could not be reached or read" "the new failure was not reported"
+  set_origin "$bare" up
+  run_check "$home" "$PATH" "$out"
+  [ ! -s "$out" ] || fail "with the flag back the recovery re-announced the update: $(cat "$out")"
+  pass "the opt-in flag turns the fix on, and deleting it turns the fix off"
 }
 
 test_a_transient_probe_failure_does_not_reannounce_the_same_update
@@ -390,3 +471,5 @@ test_the_first_announcement_of_an_update_is_unchanged
 test_a_home_with_nothing_pending_stays_silent
 test_a_new_probe_failure_is_still_reported_as_before
 test_without_the_cortex_file_the_check_behaves_as_upstream
+test_without_the_flag_the_check_behaves_as_upstream
+test_the_flag_turns_the_fix_on_and_off
