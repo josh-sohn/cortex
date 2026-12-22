@@ -1,0 +1,626 @@
+#!/usr/bin/env bash
+# Regression tests for integration point IP6: the hook in
+# bin/fm-claude-stop-autoarm.sh and the pause it loads from
+# cortex/bin/cortex-error-pause-lib.sh.
+#
+# The case these exist for: while the API kept failing, every error-ended
+# continuation was followed by another one at a fixed spacing, with no growth
+# and no end, and an expired sign-in was retried the same way although no retry
+# can repair it. These cases pin the changed behavior: consecutive errors are
+# spaced further and further apart up to a ceiling, one ordinary Stop puts the
+# spacing back, and a repeated sign-in failure stops firing until a person
+# acts. They also pin what must not change: an ordinary Stop behaves as it
+# always did, a paused continuation is still delivered, and without the Cortex
+# file the hook is exactly upstream's.
+#
+# The seams are the hook's own, as tests/fm-claude-stop-autoarm.test.sh uses
+# them: the hook runs as a child of a fake harness (a bash symlink named
+# "claude") that holds the fixture home's state/.lock, and the arm wrapper is a
+# fixture, so no real harness, watcher, model or network is touched. Time is
+# simulated by moving upstream's pacing marker into the past. Where the spacing
+# itself is the subject the marker is moved just past the pause under test,
+# with a short cooldown so that a wrong pause fails within a minute instead of
+# holding the suite; elsewhere it is moved further back than any pause.
+#
+# Run from the repository root: bash cortex/tests/error-pause.test.sh
+# shellcheck disable=SC2016 # single quotes are deliberate: $FM_HOME expands inside the fake harness child
+set -u
+
+# shellcheck source=tests/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../tests/lib.sh"
+
+HOOK="$ROOT/bin/fm-claude-stop-autoarm.sh"
+CORTEX_LIB="$ROOT/cortex/bin/cortex-error-pause-lib.sh"
+TMP_ROOT=$(fm_test_tmproot cortex-error-pause)
+
+# Exported at the top level, as upstream's suite does, because the fixture
+# builders run inside command substitutions and make commits of their own.
+fm_git_identity fmtest fmtest@example.invalid
+
+# Nothing from the caller's environment may bend a run's timing; each case sets
+# what it needs.
+unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN CORTEX_ERROR_PAUSE_MAX FM_GUARD_GRACE \
+  FM_CLAUDE_AUTOARM_ATTEMPTS FM_ARM_SUCCESSOR_CONFIRM_TIMEOUT FM_CLAUDE_TURNEND_BLOCK_BUDGET
+
+FAKEBIN=$(fm_fakebin "$TMP_ROOT/fakebin")
+BASH_BIN=$(command -v bash) || fail "bash is not on PATH"
+ln -s "$BASH_BIN" "$FAKEBIN/claude"
+FAKE_CLAUDE="$FAKEBIN/claude"
+export FAKE_CLAUDE
+
+# Further in the past than the longest pause the Cortex file can ever apply.
+LONG_AGO=100000
+
+STOP_PAYLOAD='{"session_id":"sess-cortex","hook_event_name":"Stop","stop_hook_active":false}'
+# Upstream's own fixture shape for an ordinary Stop: no event name at all.
+BARE_STOP_PAYLOAD='{"session_id":"sess-cortex","stop_hook_active":false}'
+
+failure_payload() {  # <error kind>
+  printf '{"session_id":"sess-cortex","hook_event_name":"StopFailure","error":"%s","transcript_path":"/tmp/sess.jsonl"}' "$1"
+}
+
+# The arm wrapper: an actionable close, held open while state/arm-hold exists.
+# A handling successor (FM_WATCH_PREDECESSOR_ARM_PID set) is recorded apart, so
+# state/arm-ran counts the hook's foreground arms only.
+write_arm_fixture() {  # <dir>
+  cat > "$1/bin/fm-watch-arm.sh" <<'SH'
+#!/usr/bin/env bash
+if [ -n "${FM_WATCH_PREDECESSOR_ARM_PID:-}" ]; then
+  printf 'arm=%s predecessor=%s\n' "$$" "$FM_WATCH_PREDECESSOR_ARM_PID" >> "$FM_HOME/state/successor-ran"
+  printf 'watcher: started pid=%s (beacon fresh)\n' "$$"
+  exit 0
+fi
+echo "$$" >> "$FM_HOME/state/arm-ran"
+while [ -e "$FM_HOME/state/arm-hold" ]; do sleep 0.05; done
+printf 'pending:downtime:fixture-generation\n' > "$FM_HOME/state/.watcher-down"
+touch "$FM_HOME/state/.last-watcher-beat"
+printf 'watcher: started pid=%s (beacon fresh)\n' "$$"
+printf 'stale: fixture-win actionable\n'
+exit 0
+SH
+  chmod +x "$1/bin/fm-watch-arm.sh"
+}
+
+# The supervision host in the arm's place, as on a Claude home that has not
+# opted out of it: a stub that hands one wake back to main, the way upstream's
+# own suite stands in for bin/fm-supervision-host.sh. Each run is recorded in
+# state/host-ran.
+write_host_fixture() {  # <dir>
+  cat > "$1/bin/fm-supervision-host.sh" <<'SH'
+#!/usr/bin/env bash
+echo "$$" >> "$FM_HOME/state/host-ran"
+printf 'pending:downtime:fixture-generation\n' > "$FM_HOME/state/.watcher-down"
+touch "$FM_HOME/state/.last-watcher-beat"
+printf 'signal: fixture.status\n'
+printf 'supervision-host: the away session could not take this wake: fixture; this wake is yours\n'
+exit 0
+SH
+  chmod +x "$1/bin/fm-supervision-host.sh"
+}
+
+# make_home <name> <cortex|upstream|broken>: a primary home with one task in
+# flight and the supervision host opted out, holding a copy of the hook and of
+# every library it can source. "cortex" also holds the Cortex file, "upstream"
+# does not, and "broken" holds one that cannot be loaded.
+make_home() {
+  local dir="$TMP_ROOT/$1" kind=$2
+  mkdir -p "$dir/state" "$dir/config" "$dir/bin"
+  git init -q "$dir"
+  git -C "$dir" commit -q --allow-empty -m init
+  : > "$dir/AGENTS.md"
+  : > "$dir/config/supervision-host-off"
+  : > "$dir/state/task.meta"
+  cp "$HOOK" "$ROOT"/bin/fm-*-lib.sh "$ROOT/bin/fm-lock.sh" "$ROOT/bin/fm-afk-contract.sh" "$dir/bin/"
+  chmod +x "$dir/bin/fm-claude-stop-autoarm.sh" "$dir/bin/fm-lock.sh" "$dir/bin/fm-afk-contract.sh"
+  case "$kind" in
+    cortex)
+      mkdir -p "$dir/cortex/bin"
+      cp "$CORTEX_LIB" "$dir/cortex/bin/"
+      ;;
+    broken)
+      mkdir -p "$dir/cortex/bin"
+      printf 'cortex_error_pause_turn_end() {\n  if then\n' > "$dir/cortex/bin/cortex-error-pause-lib.sh"
+      ;;
+    upstream) : ;;
+    *) echo "unknown home kind: $kind" >&2; return 2 ;;
+  esac
+  write_arm_fixture "$dir"
+  printf '%s\n' "$dir"
+}
+
+# Run the hook once as a child of the fake harness that holds the home's
+# session lock. Prints the hook's stdout and stderr; returns its exit status.
+run_hook() {  # <dir> <payload>
+  local dir=$1 payload=$2 rc=0
+  printf '%s\n' "$payload" \
+    | FM_HOME="$dir" "$FAKE_CLAUDE" -c '
+        printf "%s\n" "$$" > "$FM_HOME/state/.lock"
+        "$FM_HOME/bin/fm-claude-stop-autoarm.sh"
+      ' 2>&1 || rc=$?
+  return "$rc"
+}
+
+record_of() {
+  printf '%s\n' "$1/state/.cortex-error-pause"
+}
+
+record_field() {  # <dir> <field>
+  local tok line=
+  IFS= read -r line 2>/dev/null < "$(record_of "$1")" || true
+  for tok in $line; do
+    case "$tok" in
+      "$2="*) printf '%s\n' "${tok#*=}"; return 0 ;;
+    esac
+  done
+  return 1
+}
+
+expect_record() {  # <dir> <count> <pause> <signin> <label>
+  local dir=$1 label=$5 got
+  [ -f "$(record_of "$dir")" ] || fail "$label: no Cortex record was written"
+  got="count=$(record_field "$dir" count) pause=$(record_field "$dir" pause) signin=$(record_field "$dir" signin)"
+  [ "$got" = "count=$2 pause=$3 signin=$4" ] \
+    || fail "$label: expected count=$2 pause=$3 signin=$4, got $got"
+}
+
+epoch_outcome() {
+  sed -n '1s/^.*outcome=\([a-z][a-z-]*\) .*$/\1/p' "$1/state/.claude-autoarm-epoch" 2>/dev/null || true
+}
+
+arm_runs() {
+  if [ -e "$1/state/arm-ran" ]; then
+    wc -l < "$1/state/arm-ran" | tr -d ' '
+  else
+    echo 0
+  fi
+}
+
+# age_marker <dir> <seconds>: move upstream's pacing marker <seconds> into the
+# past, which is how this suite lets that much time pass since the last
+# committed continuation. Two continuations committed in the same second of a
+# fast test run would leave the marker where the record last saw it, which real
+# pacing never does, so the result is kept different from that value.
+age_marker() {
+  local dir=$1 target seen
+  target=$(( $(date +%s) - $2 ))
+  seen=$(record_field "$dir" marker || true)
+  [ "$target" != "$seen" ] || target=$((target - 1))
+  fm_touch_epoch "$target" "$dir/state/.claude-autoarm-stopfailure-rewake"
+}
+
+# pass_time <dir> <seconds>: let <seconds> pass with no continuation committed
+# since the record's last look, as while supervision waits for a person. The
+# marker ages and the record keeps naming it, so the next firing sees no new
+# continuation, which is what a quiet stretch of real time looks like.
+pass_time() {
+  local dir=$1 target record
+  record=$(record_of "$dir")
+  target=$(( $(date +%s) - $2 ))
+  fm_touch_epoch "$target" "$dir/state/.claude-autoarm-stopfailure-rewake"
+  printf 'count=%s marker=%s signin=%s pause=%s\n' \
+    "$(record_field "$dir" count)" "$target" "$(record_field "$dir" signin)" "$(record_field "$dir" pause)" > "$record"
+}
+
+mtime_of() {
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"
+}
+
+# One error-ended turn: the hook must deliver its continuation (exit 2 with the
+# arm's reason) without waiting, because the simulated time already passed.
+expect_delivered_at_once() {  # <dir> <payload> <label>
+  local dir=$1 payload=$2 label=$3 out status t0 elapsed
+  t0=$(date +%s)
+  out=$(run_hook "$dir" "$payload"); status=$?
+  elapsed=$(( $(date +%s) - t0 ))
+  expect_code 2 "$status" "$label: the continuation must be delivered"
+  assert_contains "$out" "stale: fixture-win actionable" "$label: the continuation must carry the arm's reason"
+  [ "$(epoch_outcome "$dir")" = rewake ] || fail "$label: expected outcome=rewake, got: $(epoch_outcome "$dir")"
+  [ "$elapsed" -lt 60 ] || fail "$label: the pause had already passed, but the hook took ${elapsed}s"
+  LAST_OUT=$out
+}
+LAST_OUT=
+
+# --- the pause itself ---------------------------------------------------------
+
+test_pause_doubles_up_to_the_ceiling() {
+  local got
+  got=$(bash -c '. "$1"; for count in 0 1 2 3 4 5 6 7; do cortex_error_pause_seconds "$count" 300 3600; done' _ "$CORTEX_LIB" | tr '\n' ' ')
+  [ "$got" = "300 300 600 1200 2400 3600 3600 3600 " ] \
+    || fail "the pause after 0 to 7 consecutive errors must be 300 300 600 1200 2400 3600 3600 3600, got: $got"
+
+  got=$(bash -c '. "$1"; cortex_error_pause_seconds 9 300 100; cortex_error_pause_seconds 9 0 3600; cortex_error_pause_seconds 3 7 20' _ "$CORTEX_LIB" | tr '\n' ' ')
+  [ "$got" = "300 0 20 " ] \
+    || fail "a ceiling below upstream's cooldown must keep the cooldown, a cooldown of 0 must stay 0, and a ceiling must cap an uneven doubling, got: $got"
+
+  got=$(bash -c '
+    . "$1"
+    unset CORTEX_ERROR_PAUSE_MAX; cortex_error_pause_max
+    CORTEX_ERROR_PAUSE_MAX=900 cortex_error_pause_max
+    CORTEX_ERROR_PAUSE_MAX=0900 cortex_error_pause_max
+    CORTEX_ERROR_PAUSE_MAX=soon cortex_error_pause_max
+    CORTEX_ERROR_PAUSE_MAX=99999999999999999999 cortex_error_pause_max
+  ' _ "$CORTEX_LIB" | tr '\n' ' ')
+  [ "$got" = "3600 900 900 3600 14400 " ] \
+    || fail "the ceiling must default to 3600, read decimal values, and stop at the hard limit, got: $got"
+
+  pass "error pause: the pause doubles from upstream's cooldown up to the ceiling"
+}
+
+# The ceiling can be raised, but never to where a pause could run a firing into
+# the timeout the hook is registered with: Claude Code ends the hook there and
+# does not deliver its continuation, which would be a dropped notification.
+test_ceiling_stays_under_the_registered_hook_timeout() {
+  local hard timeout
+  hard=$(CORTEX_ERROR_PAUSE_MAX=999999999 bash -c '. "$1"; cortex_error_pause_max' _ "$CORTEX_LIB")
+  timeout=$(jq -r '[.hooks.StopFailure[].hooks[] | select(.command | contains("fm-claude-stop-autoarm.sh")) | .timeout] | min' "$ROOT/.claude/settings.json")
+  case "$hard" in ''|*[!0-9]*) fail "the hard limit of the ceiling is not a number: $hard" ;; esac
+  case "$timeout" in ''|*[!0-9]*) fail "no StopFailure timeout is registered for the hook: $timeout" ;; esac
+  [ $(( hard * 2 )) -le "$timeout" ] \
+    || fail "the longest pause the ceiling allows (${hard}s) must be at most half the registered hook timeout (${timeout}s)"
+  pass "error pause: the longest allowed pause is at most half the registered hook timeout"
+}
+
+# --- consecutive errors -------------------------------------------------------
+
+test_consecutive_errors_are_spaced_further_apart() {
+  local dir payload step count pause
+  dir=$(make_home grow cortex) || fail "could not build the fixture home"
+  payload=$(failure_payload server_error)
+  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=5 CORTEX_ERROR_PAUSE_MAX=60
+
+  # The first error-ended turn follows an ordinary one: nothing to wait for.
+  expect_delivered_at_once "$dir" "$payload" "first error"
+  expect_record "$dir" 0 5 none "first error"
+
+  # Each later firing follows a continuation that ended in an error. The
+  # marker is moved one second past the pause that firing must apply, so a
+  # longer pause would hold the hook and a different one shows in the record.
+  step=1
+  for pause in 5 10 20 40 60 60; do
+    count=$step
+    age_marker "$dir" $(( pause + 1 ))
+    expect_delivered_at_once "$dir" "$payload" "consecutive error $count"
+    expect_record "$dir" "$count" "$pause" none "consecutive error $count"
+    step=$((step + 1))
+  done
+  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN CORTEX_ERROR_PAUSE_MAX
+  [ "$(arm_runs "$dir")" -eq 7 ] || fail "every one of the 7 error-ended turns must have armed, saw $(arm_runs "$dir")"
+
+  pass "error pause: consecutive error-ended continuations are spaced further apart, doubling up to the ceiling"
+}
+
+# The number in the record is the number the hook waits. With a 3 second
+# cooldown the third error in a row must wait 6 seconds from the last
+# continuation: 3 seconds after it, upstream would deliver at once.
+test_grown_pause_is_waited_then_delivered() {
+  local dir payload out status t0 elapsed
+  dir=$(make_home grow-wait cortex) || fail "could not build the fixture home"
+  payload=$(failure_payload server_error)
+  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=3
+
+  expect_delivered_at_once "$dir" "$payload" "first error"
+  age_marker "$dir" 4
+  expect_delivered_at_once "$dir" "$payload" "second error"
+  expect_record "$dir" 1 3 none "second error"
+
+  t0=$(date +%s)
+  age_marker "$dir" 3
+  out=$(run_hook "$dir" "$payload"); status=$?
+  elapsed=$(( $(date +%s) - t0 ))
+  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN
+  expect_record "$dir" 2 6 none "third error"
+  [ "$elapsed" -ge 3 ] || fail "the third error in a row must wait out the doubled pause, took ${elapsed}s"
+  expect_code 2 "$status" "a continuation that waited out the grown pause must still be delivered"
+  assert_contains "$out" "stale: fixture-win actionable" "the delayed continuation must carry the arm's reason"
+  [ "$(epoch_outcome "$dir")" = rewake ] || fail "the delayed continuation must record outcome=rewake, got: $(epoch_outcome "$dir")"
+
+  pass "error pause: a grown pause is waited out and its continuation is still delivered"
+}
+
+# --- one success --------------------------------------------------------------
+
+test_one_ordinary_stop_resets_the_pause() {
+  local dir payload out status t0 elapsed
+  dir=$(make_home reset cortex) || fail "could not build the fixture home"
+  payload=$(failure_payload server_error)
+
+  expect_delivered_at_once "$dir" "$payload" "first error"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "second error"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "third error"
+  expect_record "$dir" 2 600 none "third error"
+
+  # The turn after that is answered and ends in an ordinary Stop, seconds
+  # after the last continuation. It is delivered at once, as every Stop is.
+  t0=$(date +%s)
+  out=$(run_hook "$dir" "$STOP_PAYLOAD"); status=$?
+  elapsed=$(( $(date +%s) - t0 ))
+  expect_code 2 "$status" "an ordinary Stop after the errors must rewake as usual"
+  [ "$elapsed" -lt 60 ] || fail "an ordinary Stop must never be paced, took ${elapsed}s"
+  assert_absent "$(record_of "$dir")" "one ordinary Stop must clear the count of consecutive errors"
+
+  # The next errors start from upstream's spacing again.
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "first error after the Stop"
+  expect_record "$dir" 0 300 none "first error after the Stop"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "second error after the Stop"
+  expect_record "$dir" 1 300 none "second error after the Stop"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "third error after the Stop"
+  expect_record "$dir" 2 600 none "third error after the Stop"
+
+  pass "error pause: one ordinary Stop puts the pause back to upstream's"
+}
+
+# The reset must not depend on winning the claim. While an error-ended firing
+# is still parked, an ordinary Stop of the same session defers to it and
+# exits 0, and has still cleared the count.
+test_a_stop_that_defers_to_a_parked_firing_still_resets() {
+  local dir payload stop_rc parked_rc
+  dir=$(make_home reset-deferred cortex) || fail "could not build the fixture home"
+  payload=$(failure_payload server_error)
+
+  expect_delivered_at_once "$dir" "$payload" "first error"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "second error"
+  age_marker "$dir" "$LONG_AGO"
+  : > "$dir/state/arm-hold"
+
+  FM_HOME="$dir" FAIL_PAYLOAD="$payload" STOP_PAYLOAD="$STOP_PAYLOAD" "$FAKE_CLAUDE" -c '
+    printf "%s\n" "$$" > "$FM_HOME/state/.lock"
+    printf "%s\n" "$FAIL_PAYLOAD" | "$FM_HOME/bin/fm-claude-stop-autoarm.sh" >/dev/null 2>&1 &
+    parked=$!
+    i=0
+    while [ "$(wc -l < "$FM_HOME/state/arm-ran" | tr -d " ")" -lt 3 ] && [ "$i" -lt 400 ]; do
+      sleep 0.05
+      i=$((i + 1))
+    done
+    cp "$FM_HOME/state/.cortex-error-pause" "$FM_HOME/state/record-while-parked" 2>/dev/null
+    printf "%s\n" "$STOP_PAYLOAD" | "$FM_HOME/bin/fm-claude-stop-autoarm.sh" > "$FM_HOME/state/stop-out" 2>&1
+    echo $? > "$FM_HOME/state/stop-rc"
+    [ ! -e "$FM_HOME/state/.cortex-error-pause" ] || : > "$FM_HOME/state/record-after-stop"
+    rm -f "$FM_HOME/state/arm-hold"
+    wait "$parked"
+    echo $? > "$FM_HOME/state/parked-rc"
+  '
+  [ "$(arm_runs "$dir")" -eq 3 ] || fail "the third error-ended firing never parked in its arm"
+  grep -q 'count=2 ' "$dir/state/record-while-parked" 2>/dev/null \
+    || fail "the parked firing must have counted its two predecessors: $(cat "$dir/state/record-while-parked" 2>/dev/null)"
+  stop_rc=$(cat "$dir/state/stop-rc")
+  parked_rc=$(cat "$dir/state/parked-rc")
+  expect_code 0 "$stop_rc" "an ordinary Stop must defer to the parked firing"
+  [ ! -s "$dir/state/stop-out" ] || fail "a deferring Stop printed output: $(cat "$dir/state/stop-out")"
+  assert_absent "$dir/state/record-after-stop" "a Stop that deferred to a parked firing must still clear the count"
+  expect_code 2 "$parked_rc" "the parked firing must still deliver its own continuation"
+
+  pass "error pause: an ordinary Stop that defers to a parked firing still resets the pause"
+}
+
+# --- sign-in failure ----------------------------------------------------------
+
+test_signin_failure_waits_for_a_person() {
+  local dir payload out status epoch_before marker_before runs_before
+  dir=$(make_home signin cortex) || fail "could not build the fixture home"
+  payload=$(failure_payload authentication_failed)
+
+  # The first sign-in failure is retried like any other error, and says nothing.
+  expect_delivered_at_once "$dir" "$payload" "first sign-in failure"
+  expect_record "$dir" 0 300 none "first sign-in failure"
+  assert_not_contains "$LAST_OUT" "sign-in failure" "a first sign-in failure must not announce a last retry"
+
+  # That continuation failed the same way: the next one is the last, and says so once.
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "second sign-in failure"
+  expect_record "$dir" 1 300 announced "second sign-in failure"
+  [ "$(printf '%s\n' "$LAST_OUT" | grep -c '^firstmate sign-in failure - ')" -eq 1 ] \
+    || fail "the last automatic retry must carry exactly one sign-in line: $LAST_OUT"
+  assert_contains "$LAST_OUT" "final automatic retry" "the line must say that no further retry follows"
+  assert_contains "$LAST_OUT" "until a person signs in and sends any message" "the line must say what ends the wait"
+
+  # The last retry failed too. From here on nothing fires: no arm, no claim,
+  # no continuation, and no change to upstream's records.
+  epoch_before=$(cat "$dir/state/.claude-autoarm-epoch")
+  runs_before=$(arm_runs "$dir")
+  out=$(run_hook "$dir" "$payload"); status=$?
+  expect_code 0 "$status" "after the announced last retry failed, the hook must stop retrying"
+  [ -z "$out" ] || fail "a firing that waits for a person must be silent: $out"
+  expect_record "$dir" 1 300 waiting "third sign-in failure"
+
+  # A message sent before signing in fails the same way and changes nothing,
+  # however much time has passed.
+  pass_time "$dir" "$LONG_AGO"
+  marker_before=$(mtime_of "$dir/state/.claude-autoarm-stopfailure-rewake")
+  out=$(run_hook "$dir" "$payload"); status=$?
+  expect_code 0 "$status" "a later sign-in failure must keep waiting"
+  [ -z "$out" ] || fail "a later firing that waits for a person must be silent: $out"
+  [ "$(arm_runs "$dir")" = "$runs_before" ] || fail "a firing that waits for a person must not arm"
+  [ "$(cat "$dir/state/.claude-autoarm-epoch")" = "$epoch_before" ] || fail "a firing that waits for a person must not take a claim"
+  [ "$(mtime_of "$dir/state/.claude-autoarm-stopfailure-rewake")" = "$marker_before" ] \
+    || fail "a firing that waits for a person must not touch upstream's pacing marker"
+
+  # A person signs in and sends a message: that turn ends in an ordinary Stop,
+  # which arms and rewakes as usual and ends the wait.
+  out=$(run_hook "$dir" "$STOP_PAYLOAD"); status=$?
+  expect_code 2 "$status" "the first ordinary Stop after the wait must arm and rewake"
+  assert_contains "$out" "stale: fixture-win actionable" "the queued wake must be delivered once a person is back"
+  assert_absent "$(record_of "$dir")" "an ordinary Stop must end the wait for a person"
+
+  # A later sign-in failure is a new episode and is retried from the start.
+  expect_delivered_at_once "$dir" "$payload" "sign-in failure in a new episode"
+  expect_record "$dir" 0 300 none "sign-in failure in a new episode"
+
+  pass "error pause: a repeated sign-in failure says so once, then waits for a person"
+}
+
+# Waiting ends as soon as the error is no longer a sign-in failure: an error of
+# another kind can clear by itself, so it is retried under the growing pause.
+test_another_error_ends_the_signin_wait() {
+  local dir payload out status
+  dir=$(make_home signin-other cortex) || fail "could not build the fixture home"
+  payload=$(failure_payload authentication_failed)
+
+  expect_delivered_at_once "$dir" "$payload" "first sign-in failure"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "second sign-in failure"
+  out=$(run_hook "$dir" "$payload"); status=$?
+  expect_code 0 "$status" "the third sign-in failure must wait for a person"
+  expect_record "$dir" 1 300 waiting "third sign-in failure"
+
+  pass_time "$dir" "$LONG_AGO"
+  payload=$(failure_payload server_error)
+  expect_delivered_at_once "$dir" "$payload" "an error of another kind"
+  assert_not_contains "$LAST_OUT" "sign-in failure" "an error of another kind must not carry the sign-in line"
+  expect_record "$dir" 1 300 none "an error of another kind"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "a second error of another kind"
+  expect_record "$dir" 2 600 none "a second error of another kind"
+
+  pass "error pause: an error of another kind ends the wait and is retried under the growing pause"
+}
+
+# --- the supervision host -----------------------------------------------------
+
+# A Claude home runs the supervision host in the arm's place unless it opts
+# out. The pause and the sign-in wait sit in front of that choice, so a
+# hand-back from the host is spaced, and withheld, exactly like an arm's close.
+test_the_supervision_host_path_is_paced_the_same() {
+  local dir payload out status runs_before
+  dir=$(make_home host cortex) || fail "could not build the fixture home"
+  rm -f "$dir/config/supervision-host-off"
+  write_host_fixture "$dir"
+  payload=$(failure_payload server_error)
+
+  out=$(run_hook "$dir" "$payload"); status=$?
+  expect_code 2 "$status" "first error: the host's hand-back must be delivered"
+  assert_contains "$out" "supervision-host: the away session could not take this wake" "first error: the continuation must carry the host's hand-back"
+  expect_record "$dir" 0 300 none "first error"
+  age_marker "$dir" "$LONG_AGO"
+  out=$(run_hook "$dir" "$payload"); status=$?
+  expect_code 2 "$status" "second error: the host's hand-back must be delivered"
+  expect_record "$dir" 1 300 none "second error"
+  age_marker "$dir" "$LONG_AGO"
+  out=$(run_hook "$dir" "$payload"); status=$?
+  expect_code 2 "$status" "third error: the host's hand-back must be delivered"
+  expect_record "$dir" 2 600 none "third error"
+  [ ! -e "$dir/state/arm-ran" ] || fail "with the supervision host enabled the hook must not run the plain arm"
+
+  # A sign-in failure after those errors: one announced last retry, then the wait.
+  payload=$(failure_payload authentication_failed)
+  age_marker "$dir" "$LONG_AGO"
+  out=$(run_hook "$dir" "$payload"); status=$?
+  expect_code 2 "$status" "the announced last retry must be delivered through the host path"
+  [ "$(printf '%s\n' "$out" | grep -c '^firstmate sign-in failure - ')" -eq 1 ] \
+    || fail "the last automatic retry must carry exactly one sign-in line: $out"
+  assert_contains "$out" "supervision-host: the away session could not take this wake" "the last retry must still carry the host's hand-back"
+  expect_record "$dir" 3 1200 announced "sign-in failure after three errors"
+  runs_before=$(wc -l < "$dir/state/host-ran" | tr -d ' ')
+  out=$(run_hook "$dir" "$payload"); status=$?
+  expect_code 0 "$status" "after the announced last retry failed, the hook must stop retrying"
+  [ -z "$out" ] || fail "a firing that waits for a person must be silent: $out"
+  [ "$(wc -l < "$dir/state/host-ran" | tr -d ' ')" = "$runs_before" ] || fail "a firing that waits for a person must not start the supervision host"
+
+  pass "error pause: with the supervision host running the cycle, the pause and the sign-in wait are the same"
+}
+
+# --- what must not change -----------------------------------------------------
+
+# An ordinary Stop gets the same exit status, the same banner, the same ledger
+# outcome and the same files with the Cortex file as without it, including a
+# Stop that lands inside the StopFailure cooldown.
+test_an_ordinary_stop_is_unchanged() {
+  local kind dir out status t0 elapsed
+  local -a outs=() files=()
+  for kind in cortex upstream; do
+    dir=$(make_home "stop-$kind" "$kind") || fail "could not build the $kind fixture home"
+    out=$(run_hook "$dir" "$BARE_STOP_PAYLOAD"); status=$?
+    expect_code 2 "$status" "$kind: an ordinary Stop with an actionable close must rewake"
+    [ "$(epoch_outcome "$dir")" = rewake ] || fail "$kind: an ordinary Stop must record outcome=rewake, got: $(epoch_outcome "$dir")"
+
+    : > "$dir/state/.claude-autoarm-stopfailure-rewake"
+    t0=$(date +%s)
+    out="$out"$'\n'"$(run_hook "$dir" "$STOP_PAYLOAD")"; status=$?
+    elapsed=$(( $(date +%s) - t0 ))
+    expect_code 2 "$status" "$kind: an ordinary Stop inside the cooldown must still rewake"
+    [ "$elapsed" -lt 60 ] || fail "$kind: an ordinary Stop must never wait out the cooldown, took ${elapsed}s"
+    assert_absent "$(record_of "$dir")" "$kind: an ordinary Stop must leave no Cortex record"
+
+    outs+=("$out")
+    files+=("$(cd "$dir/state" && find . -maxdepth 1 | LC_ALL=C sort)")
+  done
+  [ "${outs[0]}" = "${outs[1]}" ] \
+    || fail "an ordinary Stop must print the same with the Cortex file as without it"$'\n'"--- cortex ---"$'\n'"${outs[0]}"$'\n'"--- upstream ---"$'\n'"${outs[1]}"
+  [ "${files[0]}" = "${files[1]}" ] \
+    || fail "an ordinary Stop must leave the same state files with the Cortex file as without it"$'\n'"--- cortex ---"$'\n'"${files[0]}"$'\n'"--- upstream ---"$'\n'"${files[1]}"
+  pass "error pause: an ordinary Stop behaves exactly as it does without the Cortex file"
+}
+
+# Without the Cortex file the pause never grows and a sign-in failure is
+# retried for as long as it lasts, which is upstream's behavior.
+test_without_the_cortex_file_the_hook_is_upstream() {
+  local dir payload step
+  dir=$(make_home upstream-errors upstream) || fail "could not build the fixture home"
+  payload=$(failure_payload authentication_failed)
+  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=300
+
+  # One second past the fixed cooldown is always enough, however many errors
+  # came before, and the sixth sign-in failure in a row is retried like the first.
+  expect_delivered_at_once "$dir" "$payload" "first error"
+  for step in 2 3 4 5 6; do
+    age_marker "$dir" 301
+    expect_delivered_at_once "$dir" "$payload" "error $step, 301 seconds after the last continuation"
+    assert_not_contains "$LAST_OUT" "sign-in failure" "upstream must not print the Cortex sign-in line"
+  done
+  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN
+  [ "$(arm_runs "$dir")" -eq 6 ] || fail "upstream must arm for every one of the 6 error-ended turns, saw $(arm_runs "$dir")"
+  assert_absent "$(record_of "$dir")" "without the Cortex file no Cortex record may appear"
+
+  pass "error pause: without the Cortex file the pause stays fixed and a sign-in failure keeps retrying"
+}
+
+# A Cortex file that cannot be loaded must never stop the hook: continuations
+# are still delivered, at upstream's fixed spacing.
+test_a_cortex_file_that_cannot_load_never_stops_the_hook() {
+  local dir payload out status step
+  dir=$(make_home broken broken) || fail "could not build the fixture home"
+  payload=$(failure_payload server_error)
+  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=300
+
+  for step in 1 2 3 4; do
+    [ "$step" -eq 1 ] || age_marker "$dir" 301
+    expect_delivered_at_once "$dir" "$payload" "error $step with a Cortex file that cannot load"
+  done
+  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN
+  out=$(run_hook "$dir" "$BARE_STOP_PAYLOAD"); status=$?
+  expect_code 2 "$status" "an ordinary Stop must rewake although the Cortex file cannot load"
+  assert_absent "$(record_of "$dir")" "a Cortex file that cannot load must leave no record"
+
+  pass "error pause: a Cortex file that cannot load leaves the hook delivering as upstream does"
+}
+
+test_the_cortex_file_documents_itself() {
+  local out status
+  out=$("$CORTEX_LIB" --help 2>&1); status=$?
+  expect_code 0 "$status" "--help must succeed"
+  assert_contains "$out" "Claude Code primary only" "--help must say which harness this covers"
+  out=$("$CORTEX_LIB" 2>&1); status=$?
+  expect_code 2 "$status" "running the file must be refused"
+  assert_contains "$out" "sourced by bin/fm-claude-stop-autoarm.sh" "the refusal must say how the file is used"
+  pass "error pause: the Cortex file prints its summary and refuses to be run"
+}
+
+fm_test_run \
+  test_pause_doubles_up_to_the_ceiling \
+  test_ceiling_stays_under_the_registered_hook_timeout \
+  test_consecutive_errors_are_spaced_further_apart \
+  test_grown_pause_is_waited_then_delivered \
+  test_one_ordinary_stop_resets_the_pause \
+  test_a_stop_that_defers_to_a_parked_firing_still_resets \
+  test_signin_failure_waits_for_a_person \
+  test_another_error_ends_the_signin_wait \
+  test_the_supervision_host_path_is_paced_the_same \
+  test_an_ordinary_stop_is_unchanged \
+  test_without_the_cortex_file_the_hook_is_upstream \
+  test_a_cortex_file_that_cannot_load_never_stops_the_hook \
+  test_the_cortex_file_documents_itself
