@@ -1,0 +1,783 @@
+#!/usr/bin/env bash
+# cortex/tests/cutover-rehearsal.test.sh - rehearses the cutover to Cortex, every update route after it, and the way back.
+#
+# Run from the repository root: bash cortex/tests/cutover-rehearsal.test.sh
+# Offline, about a minute. It needs this checkout's full history, because the
+# stand-in for the original repository is cut from it.
+#
+# The rehearsal builds a disposable installation in a temporary folder
+# (cortex/tests/cutover-rehearsal-fixture.sh owns its shape and the isolation
+# of this shell) and then does what cortex/docs/cutover.md tells a person to
+# do. Each step is read out of that page and run as written, in the primary
+# home's folder, by that home's own scripts: the updater a step runs is the
+# installed home's bin/fm-update.sh, not this checkout's. The last case fails
+# when the page holds a command block the rehearsal did not run.
+#
+# Installations, all following the same two stand-in repositories:
+#   main       the cutover as written, then every route, then the way back
+#   control    the same cutover without the git settings of steps 7 and 8, to
+#              show that those settings change nothing a script does
+#   late       built after the original moved past the commit Cortex is based
+#              on: the catch-up is skipped and the update goes straight to Cortex
+#   overshoot  the same moment with the catch-up run anyway: the cutover is
+#              refused, which is why step 4 checks first
+#
+# Not rehearsed: restarting live second mates (the installations have none, so
+# no terminal session is involved), a second-mate home on another machine, and
+# the branch rule on the hosted Cortex repository.
+#
+# Set CORTEX_REHEARSAL_INSTALLED and CORTEX_REHEARSAL_LAGGING to rehearse from
+# chosen commits (the fixture's header owns them), and CORTEX_REHEARSAL_KEEP=1
+# to keep the temporary folder. Prints one line per case and exits non-zero
+# when any case fails.
+set -u
+
+ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+RUNBOOK=$ROOT/cortex/docs/cutover.md
+
+WORLD=$(mktemp -d "${TMPDIR:-/tmp}/cortex-rehearsal.XXXXXX")
+WORLD=$(CDPATH='' cd -P -- "$WORLD" && pwd -P)
+if [ "${CORTEX_REHEARSAL_KEEP:-0}" = 1 ]; then
+  trap 'printf "# kept %s\n" "$WORLD"' EXIT
+else
+  trap 'rm -rf "$WORLD"' EXIT
+fi
+
+# shellcheck source=cortex/tests/cutover-rehearsal-fixture.sh
+. "$ROOT/cortex/tests/cutover-rehearsal-fixture.sh"
+
+FAILURES=0
+CASE_ERRORS=
+
+pass() { printf 'ok - %s\n' "$1"; }
+fail() { printf 'not ok - %s\n' "$1"; FAILURES=$((FAILURES + 1)); }
+has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
+lacks() { ! has "$1" "$2"; }
+fails() { ! "$@" >/dev/null 2>&1; }
+absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
+expect() {  # <what> <command>...
+  "${@:2}" || CASE_ERRORS="$CASE_ERRORS; $1"
+}
+finish() {  # <case>
+  if [ -z "$CASE_ERRORS" ]; then pass "$1"; else fail "$1:${CASE_ERRORS#;}"; fi
+  CASE_ERRORS=
+}
+
+OUT=
+RC=
+RAN=' '
+
+# The command block directly under the marker <!-- rehearsed: <name> --> in the runbook.
+runbook_block() {  # <name>
+  awk -v marker="<!-- rehearsed: $1 -->" '
+    $0 == marker { fence = NR + 1; next }
+    NR == fence && /^```/ { inside = 1; next }
+    inside && /^```/ { exit }
+    inside { print }
+  ' "$RUNBOOK"
+}
+
+# Every command block of the runbook in order: its marker name, or UNMARKED
+# with its line number when no marker stands directly above it.
+runbook_blocks() {
+  awk '
+    /^```/ {
+      if (inside) { inside = 0 } else { inside = 1; print (name != "" ? name : "UNMARKED:" NR) }
+      name = ""
+      next
+    }
+    inside { next }
+    /^<!-- rehearsed: [a-z-]+ -->$/ { name = $3; next }
+    { name = "" }
+  ' "$RUNBOOK"
+}
+
+# Run one runbook block as written, in an installation's primary home.
+step() {  # <installation> <block> [NAME=value...]
+  local block
+  block=$(runbook_block "$2")
+  if [ -z "$block" ]; then
+    OUT="the runbook has no block named $2"
+    RC=127
+    return 0
+  fi
+  RAN="$RAN$2 "
+  OUT=$(cd "$(primary_of "$1")" && env "${@:3}" bash -euo pipefail -c "$block" 2>&1)
+  RC=$?
+}
+
+# A command typed by hand in a folder.
+typed() {  # <folder> <command>...
+  OUT=$(cd "$1" && "${@:2}" 2>&1)
+  RC=$?
+}
+
+# OUT with an installation's own folder replaced, so two installations compare.
+normalized() {  # <installation>
+  printf '%s\n' "$OUT" | sed "s|$WORLD/$1|<installation>|g"
+}
+
+refs_of() {  # <repository>
+  git -C "$1" for-each-ref --format='%(refname) %(objectname)'
+}
+
+holds() {  # <repository> <commit>: its checkout contains the commit
+  git -C "$1" merge-base --is-ancestor "$2" HEAD 2>/dev/null
+}
+
+no_home_holds() {  # <installation> <commit>
+  local id
+  ! holds "$(primary_of "$1")" "$2" || return 1
+  for id in $REHEARSAL_MATES; do
+    ! holds "$(mate_home "$1" "$id")" "$2" || return 1
+  done
+}
+
+# "<home> <path>" for every private entry that differs between two snapshots.
+changed_paths() {  # <before> <after>
+  diff <(printf '%s\n' "$1") <(printf '%s\n' "$2") | awk '/^[<>]/ { print $2, $4 }' | LC_ALL=C sort -u
+}
+
+same_entries() {  # <before> <after> <path pattern>
+  [ "$(printf '%s\n' "$1" | grep -E "$3")" = "$(printf '%s\n' "$2" | grep -E "$3")" ]
+}
+
+# The update notice the watcher runs, asked now instead of on its interval.
+notice() {  # <installation>
+  typed "$(primary_of "$1")" env FM_TOOL_UPDATE_INTERVAL=0 bin/fm-tool-update-check.sh check
+}
+
+# The second-mate sync a session start runs for every live second mate, and a
+# relaunch repeats for its own home: follow the primary's commit, fetch nothing.
+# A record without a window keeps the sweep to its git half.
+mate_sync() {  # <installation>
+  local primary id
+  primary=$(primary_of "$1")
+  for id in $REHEARSAL_MATES; do
+    printf 'kind=secondmate\nhome=%s\n' "$(mate_home "$1" "$id")" > "$primary/state/$id.meta"
+  done
+  # shellcheck disable=SC2016  # the home's own shell expands these, not this one
+  typed "$primary" bash -c '
+    set -u
+    FM_ROOT=$PWD
+    FM_HOME=$PWD
+    . bin/fm-ff-lib.sh
+    commit=$(primary_head_commit "$FM_ROOT") || exit 1
+    FF_NUDGE_WINDOWS=""
+    FF_SEEN_HOMES=""
+    sweep_live_secondmate_metas "$FM_HOME/state" "$commit" yes "$FM_HOME/data/secondmates.md"
+  '
+  for id in $REHEARSAL_MATES; do
+    rm -f "$primary/state/$id.meta"
+  done
+}
+
+cortex_tip() { head_of "$WORLD/cortex.git" main; }
+
+# --- the installation and its cutover --------------------------------------
+
+test_fixture_is_an_installation_that_has_run_for_a_while() {
+  local primary linked clone slot home id
+  primary=$(primary_of main)
+  linked=$(mate_home main linked)
+  clone=$(mate_home main clone)
+  slot=$(mate_home main slot)
+  expect "the primary is on main" [ "$(git -C "$primary" symbolic-ref --short HEAD)" = main ]
+  expect "the primary is at the installed commit" [ "$(head_of "$primary")" = "$REHEARSAL_INSTALLED" ]
+  expect "the primary's only remote is origin, the original" \
+    [ "$(git -C "$primary" remote):$(git -C "$primary" remote get-url origin)" = "origin:$WORLD/original.git" ]
+  expect "the linked copy shares the primary's repository" \
+    [ "$(git -C "$linked" rev-parse --path-format=absolute --git-common-dir)" = "$primary/.git" ]
+  expect "the linked copy is detached" fails git -C "$linked" symbolic-ref -q HEAD
+  expect "the clone has a repository of its own" [ -d "$clone/.git" ]
+  expect "the clone's origin is the primary's path" [ "$(git -C "$clone" remote get-url origin)" = "$primary" ]
+  expect "the clone is on main at the lagging commit" \
+    [ "$(git -C "$clone" symbolic-ref --short HEAD):$(head_of "$clone")" = "main:$REHEARSAL_LAGGING" ]
+  expect "the slot home shares the primary's repository" \
+    [ "$(git -C "$slot" rev-parse --path-format=absolute --git-common-dir)" = "$primary/.git" ]
+  expect "the slot home sits in the pool named after the origin address" \
+    [ "$slot" = "$WORLD/main/pool/.treehouse/$POOL_AT_START/3/firstmate" ]
+  for id in primary $REHEARSAL_MATES; do
+    home=$primary
+    [ "$id" = primary ] || home=$(mate_home main "$id")
+    expect "$id is a clean checkout" [ -z "$(git -C "$home" status --porcelain)" ]
+    expect "$id holds no Cortex code yet" absent "$home/cortex"
+    expect "$id has a project clone with unlanded work" [ -f "$home/projects/sample/notes.txt" ]
+  done
+  expect "Cortex is the original plus Cortex-only commits" \
+    git -C "$WORLD/cortex.git" merge-base --is-ancestor "$REHEARSAL_BASE" main
+  expect "the original does not hold Cortex" fails git -C "$WORLD/original.git" cat-file -e "$(cortex_tip)"
+  finish "the disposable installation has a primary on the original and one second-mate home of each kind: linked copy, clone, pool slot"
+}
+
+test_cutover_takes_every_home_to_cortex() {
+  local id inst
+  for inst in main control; do
+    step "$inst" preflight
+    expect "$inst step 1: exit $RC" [ "$RC" -eq 0 ]
+    step "$inst" add-remote "CORTEX_URL=$WORLD/cortex.git"
+    expect "$inst step 2: exit $RC" [ "$RC" -eq 0 ]
+    expect "$inst step 2 moved no home" all_homes_at_start "$inst"
+    step "$inst" contained
+    expect "$inst step 3: Cortex contains the home's commit (exit $RC)" [ "$RC" -eq 0 ]
+    step "$inst" catch-up-check
+    expect "$inst step 4: the original's head is part of Cortex (exit $RC)" [ "$RC" -eq 0 ]
+    step "$inst" catch-up
+    expect "$inst step 4: catch-up exit $RC" [ "$RC" -eq 0 ]
+    expect "$inst step 4: no home skipped" lacks "$OUT" "skipped"
+    expect "$inst step 4: every home on the original's head" all_homes_at "$inst" "$REHEARSAL_BASE"
+  done
+
+  step main record
+  SETTINGS_AT_START=$OUT
+  expect "step 5 shows a plain clone's settings" [ "$OUT" = "$PLAIN_SETTINGS" ]
+  for id in settings-file git-settings no-push watched-tools; do
+    step main "$id"
+    expect "step $id: exit $RC" [ "$RC" -eq 0 ]
+  done
+  for id in settings-file watched-tools; do
+    step control "$id"
+    expect "control $id: exit $RC" [ "$RC" -eq 0 ]
+  done
+
+  step main update
+  MAIN_CUTOVER=$(normalized main)
+  expect "step 9: exit $RC" [ "$RC" -eq 0 ]
+  expect "step 9 reads the source" has "$OUT" "self-update source: cortex main (config/self-update-source)"
+  expect "step 9 moves the primary" has "$OUT" "firstmate: updated "
+  for id in $REHEARSAL_MATES; do
+    expect "step 9 moves the $id home" has "$OUT" "secondmate $id: updated "
+  done
+  expect "step 9 skips no home" lacks "$OUT" "skipped"
+  expect "every home is on the Cortex commit" all_homes_at main "$(cortex_tip)"
+  expect "the primary is still on main" [ "$(git -C "$(primary_of main)" symbolic-ref --short HEAD)" = main ]
+  expect "the linked copy is still detached" fails git -C "$(mate_home main linked)" symbolic-ref -q HEAD
+  expect "the slot home is still detached" fails git -C "$(mate_home main slot)" symbolic-ref -q HEAD
+  expect "the clone is still on main" [ "$(git -C "$(mate_home main clone)" symbolic-ref --short HEAD)" = main ]
+  expect "origin is still the original" \
+    [ "$(git -C "$(primary_of main)" remote get-url origin)" = "$WORLD/original.git" ]
+  expect "the remotes are origin and cortex, with none named upstream" \
+    [ "$(git -C "$(primary_of main)" remote | tr '\n' ' ')" = "cortex origin " ]
+
+  step control update
+  CONTROL_CUTOVER=$(normalized control)
+  expect "control: every home on the Cortex commit" all_homes_at control "$(cortex_tip)"
+  finish "cutover steps 1 to 9 as the runbook states them take the primary and all three kinds of second-mate home to the Cortex commit"
+}
+
+all_homes_at_start() {  # <installation>
+  [ "$(head_of "$(primary_of "$1")")" = "$REHEARSAL_INSTALLED" ] \
+    && [ "$(head_of "$(mate_home "$1" linked)")" = "$REHEARSAL_INSTALLED" ] \
+    && [ "$(head_of "$(mate_home "$1" slot)")" = "$REHEARSAL_INSTALLED" ] \
+    && [ "$(head_of "$(mate_home "$1" clone)")" = "$REHEARSAL_LAGGING" ]
+}
+
+test_cutover_leaves_private_folders_alone() {
+  local after primary
+  primary=$(primary_of main)
+  after=$(snapshot_installation main)
+  expect "only the two files the cutover writes differ: $(changed_paths "$MAIN_AT_START" "$after" | tr '\n' ',')" \
+    [ "$(changed_paths "$MAIN_AT_START" "$after")" = $'primary config/self-update-source\nprimary config/watched-tools.json' ]
+  expect "charters unchanged" same_entries "$MAIN_AT_START" "$after" ' data/(charter|[a-z]+/brief)\.md$'
+  expect "registry lines unchanged" same_entries "$MAIN_AT_START" "$after" ' data/secondmates\.md$'
+  expect "model pins unchanged" same_entries "$MAIN_AT_START" "$after" ' config/secondmate-harness$'
+  expect "identity markers unchanged" same_entries "$MAIN_AT_START" "$after" ' \.fm-secondmate-(home|parent)$'
+  expect "project clones unchanged" same_entries "$MAIN_AT_START" "$after" ' projects/'
+  expect "the update source is the one line" [ "$(cat "$primary/config/self-update-source")" = "cortex main" ]
+  expect "the notice entry names cortex and nothing else changed in it" \
+    [ "$(jq -c . "$primary/config/watched-tools.json")" = "{\"tools\":[{\"name\":\"firstmate\",\"git\":{\"repo\":\"$primary\",\"remote\":\"cortex\"}}]}" ]
+  finish "config/, data/, state/ and projects/ of every home are byte-identical across the cutover, except the two config files it writes"
+}
+
+test_pool_name_is_unchanged() {
+  expect "the pool name is the one from before the cutover" [ "$(pool_name "$(primary_of main)")" = "$POOL_AT_START" ]
+  expect "the slot home is where its registry line says" \
+    grep -qF "(home: $WORLD/main/pool/.treehouse/$POOL_AT_START/3/firstmate;" "$(primary_of main)/data/secondmates.md"
+  expect "the slot home is on the primary's commit" \
+    [ "$(head_of "$(mate_home main slot)")" = "$(head_of "$(primary_of main)")" ]
+  typed "$(primary_of main)" git push --dry-run origin main
+  expect "a push to origin is refused (exit $RC)" [ "$RC" -ne 0 ]
+  typed "$(primary_of main)" git push --dry-run cortex main
+  expect "a push to cortex is refused (exit $RC)" [ "$RC" -ne 0 ]
+  finish "the worker pool keeps its name, because origin keeps its address, and the installation can no longer push"
+}
+
+test_doctor_passes_after_cutover() {
+  local id
+  step main doctor
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "no failure" lacks "$OUT" "fail "
+  expect "the source" has "$OUT" "pass source: config/self-update-source follows cortex main"
+  expect "not the original" has "$OUT" "pass not-original: the update source, remote cortex"
+  expect "on Cortex's line of history" has "$OUT" "pass lineage: the primary is at refs/remotes/cortex/main"
+  for id in $REHEARSAL_MATES; do
+    expect "the $id home" has "$OUT" "pass secondmate $id: at the primary's commit"
+  done
+  step control doctor
+  expect "control: exit $RC" [ "$RC" -eq 1 ]
+  expect "control: names the pull remote" has "$OUT" "fail git branch.main.remote: is 'origin', expected 'cortex'"
+  expect "control: names pull.ff" has "$OUT" "fail git pull.ff: is 'unset', expected 'only'"
+  finish "cortex doctor passes after the cutover, and names each git setting an installation left out"
+}
+
+# --- update routes after the cutover (architecture decision 4.1) -----------
+
+test_update_notice_follows_cortex_and_only_reads() {
+  local primary before
+  primary=$(primary_of main)
+  advance_original "an upstream change made after the cutover"
+  ORIGINAL_LATER=$(head_of "$WORLD/original.git" main)
+  notice control
+  notice main
+  expect "silent while the home is current with Cortex, though the original moved: $OUT" [ -z "$OUT" ]
+  advance_cortex "a Cortex change made after the cutover"
+  before=$(refs_of "$primary")$(head_of "$primary")
+  notice control
+  CONTROL_NOTICE=$(normalized control)
+  notice main
+  MAIN_NOTICE=$(normalized main)
+  expect "reports the Cortex commit" has "$OUT" "firstmate update available: cortex/main is at $(cortex_tip | cut -c1-12)"
+  expect "does not mention origin" lacks "$OUT" "origin"
+  expect "moved no reference and no checkout" [ "$before" = "$(refs_of "$primary")$(head_of "$primary")" ]
+  finish "the watcher's update notice follows the remote named at cutover, reports a new Cortex commit and changes nothing"
+}
+
+test_updatecortex_follows_cortex() {
+  step main doctor
+  expect "the doctor passes first (exit $RC)" [ "$RC" -eq 0 ]
+  step main update
+  MAIN_UPDATE=$(normalized main)
+  expect "the update: exit $RC" [ "$RC" -eq 0 ]
+  expect "every home on the new Cortex commit" all_homes_at main "$(cortex_tip)"
+  expect "the original's later commit reached no home" no_home_holds main "$ORIGINAL_LATER"
+  expect "the original's later commit was not even fetched" \
+    fails git -C "$(primary_of main)" cat-file -e "$ORIGINAL_LATER"
+  step control update
+  CONTROL_UPDATE=$(normalized control)
+  finish "updatecortex (the doctor, then the update) takes every home to Cortex and leaves the original's newer commit out"
+}
+
+test_session_start_sync_follows_the_primary() {
+  local inst primary clone before previous
+  advance_cortex "a second Cortex change"
+  previous=$(head_of "$(primary_of main)")
+  for inst in main control; do
+    primary=$(primary_of "$inst")
+    clone=$(mate_home "$inst" clone)
+    # The primary alone moves ahead, as a pull typed by hand leaves it.
+    git -C "$primary" fetch -q --no-tags cortex main
+    git -C "$primary" merge -q --ff-only FETCH_HEAD
+    before=$(refs_of "$primary")$(refs_of "$clone")
+    mate_sync "$inst"
+    expect "$inst: no reference fetched or moved" [ "$before" = "$(refs_of "$primary")$(refs_of "$clone")" ]
+    expect "$inst: the linked copy follows the primary" [ "$(head_of "$(mate_home "$inst" linked)")" = "$(cortex_tip)" ]
+    expect "$inst: the slot home follows the primary" [ "$(head_of "$(mate_home "$inst" slot)")" = "$(cortex_tip)" ]
+    expect "$inst: the clone lacks the commit and stays" [ "$(head_of "$clone")" = "$previous" ]
+    expect "$inst: the clone is named as skipped" has "$OUT" "secondmate clone: skipped: $(cortex_tip) does not exist"
+    if [ "$inst" = main ]; then MAIN_SYNC=$(normalized main); else CONTROL_SYNC=$(normalized control); fi
+  done
+  expect "no home took the original's later commit" no_home_holds main "$ORIGINAL_LATER"
+  step main doctor
+  expect "the doctor fails (exit $RC)" [ "$RC" -eq 1 ]
+  expect "the doctor names the clone" has "$OUT" "fail secondmate clone: at $(printf '%s' "$previous" | cut -c1-12), the primary is at $(cortex_tip | cut -c1-12)"
+  expect "the doctor passes the linked copy" has "$OUT" "pass secondmate linked"
+  finish "the session-start sync takes linked and pool-slot homes to the primary's commit with no fetch; a clone waits for the update, and the doctor names it"
+}
+
+test_updatefirstmate_follows_cortex() {
+  step main update
+  MAIN_HEAL=$(normalized main)
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "reads the same source" has "$OUT" "self-update source: cortex main (config/self-update-source)"
+  expect "the primary was already there" has "$OUT" "firstmate: already current"
+  expect "the clone catches up" has "$OUT" "secondmate clone: updated "
+  expect "every home on the Cortex commit" all_homes_at main "$(cortex_tip)"
+  expect "the original's later commit reached no home" no_home_holds main "$ORIGINAL_LATER"
+  step control update
+  CONTROL_HEAL=$(normalized control)
+  finish "updatefirstmate, the legacy name, is the same update: it follows Cortex and brings the lagging clone along"
+}
+
+test_git_settings_change_nothing_a_script_does() {
+  local main control
+  main=$(primary_of main)
+  control=$(primary_of control)
+  expect "the cutover update prints the same" [ "$MAIN_CUTOVER" = "$CONTROL_CUTOVER" ]
+  expect "the notice prints the same" [ "$MAIN_NOTICE" = "$CONTROL_NOTICE" ]
+  expect "the next update prints the same" [ "$MAIN_UPDATE" = "$CONTROL_UPDATE" ]
+  expect "the session-start sync prints the same" [ "$MAIN_SYNC" = "$CONTROL_SYNC" ]
+  expect "the healing update prints the same" [ "$MAIN_HEAL" = "$CONTROL_HEAL" ]
+  expect "every home is on the same commit" [ "$(installation_heads main)" = "$(installation_heads control)" ]
+  expect "the primaries hold the same references" [ "$(refs_of "$main")" = "$(refs_of "$control")" ]
+  expect "the clones hold the same references" \
+    [ "$(refs_of "$(mate_home main clone)")" = "$(refs_of "$(mate_home control clone)")" ]
+  expect "the same private files changed" \
+    [ "$(changed_paths "$MAIN_AT_START" "$(snapshot_installation main)")" = "$(changed_paths "$CONTROL_AT_START" "$(snapshot_installation control)")" ]
+  expect "with the settings a plain pull follows cortex" \
+    [ "$(git -C "$main" rev-parse --abbrev-ref 'main@{upstream}')" = cortex/main ]
+  expect "without them a plain pull follows origin" \
+    [ "$(git -C "$control" rev-parse --abbrev-ref 'main@{upstream}')" = origin/main ]
+  finish "an installation without the git settings of steps 7 and 8 behaves identically in every scripted flow; only where a hand-typed pull goes differs"
+}
+
+test_removed_settings_file_moves_nothing() {
+  local primary before
+  primary=$(primary_of main)
+  before=$(installation_heads main)
+  mv "$primary/config/self-update-source" "$WORLD/held-source"
+  printf 'origin main\n' > "$primary/config/self-update-source"
+  step main update
+  expect "a file naming origin: reported as diverged" has "$OUT" "firstmate: skipped: diverged from refs/remotes/origin/main"
+  expect "a file naming origin: no home moved" [ "$before" = "$(installation_heads main)" ]
+  step main doctor
+  expect "a file naming origin: the doctor names it" has "$OUT" "fail source: config/self-update-source follows remote 'origin', not cortex"
+
+  rm "$primary/config/self-update-source"
+  step main update
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "no source announced" lacks "$OUT" "self-update source:"
+  expect "the primary is reported as diverged" has "$OUT" "firstmate: skipped: diverged from origin/main"
+  expect "the linked copy is reported as diverged" has "$OUT" "secondmate linked: skipped: diverged from origin/main; reconciliation required"
+  expect "the slot home is reported as diverged" has "$OUT" "secondmate slot: skipped: diverged from origin/main; reconciliation required"
+  expect "the clone follows the primary's path, not the original" has "$OUT" "secondmate clone: already current"
+  expect "no home moved" [ "$before" = "$(installation_heads main)" ]
+  expect "the original's later commit reached no home" no_home_holds main "$ORIGINAL_LATER"
+  expect "the linked copy's divergence is recorded" [ -f "$primary/state/.secondmate-update-reconcile/linked.pending" ]
+  expect "the slot home's divergence is recorded" [ -f "$primary/state/.secondmate-update-reconcile/slot.pending" ]
+  step main doctor
+  expect "the doctor fails (exit $RC)" [ "$RC" -eq 1 ]
+  expect "the doctor names the missing file" has "$OUT" "fail source: config/self-update-source is absent, so the updater follows origin"
+  expect "the doctor names the original as the source" has "$OUT" "fail not-original: the update source, remote origin, is the original"
+  finish "with the settings file naming origin, or removed, the update reports every home that shares the primary's repository as diverged and moves nothing"
+}
+
+test_update_started_in_a_second_mate_home_moves_nothing() {
+  local before id
+  before=$(installation_heads main)
+  for id in linked slot; do
+    typed "$(mate_home main "$id")" bin/fm-update.sh
+    expect "in the $id home: skipped, it is not on a branch" has "$OUT" "firstmate: skipped: detached HEAD, expected main"
+  done
+  typed "$(mate_home main clone)" bin/fm-update.sh
+  expect "in the clone: its origin is the primary, and it is current" has "$OUT" "firstmate: already current"
+  expect "no home moved" [ "$before" = "$(installation_heads main)" ]
+  expect "the original's later commit reached no home" no_home_holds main "$ORIGINAL_LATER"
+  finish "a second-mate home has no settings file: an update started inside one skips a linked copy or pool-slot home and keeps a clone on the primary's commit"
+}
+
+test_malformed_settings_file_stops_the_update() {
+  local primary before content label
+  primary=$(primary_of main)
+  before=$(installation_heads main)
+  for content in 'cortex' 'cortex main extra' 'nosuch main' $'cortex main\norigin main' ''; do
+    label=${content//$'\n'/\\n}
+    printf '%s\n' "$content" > "$primary/config/self-update-source"
+    step main update
+    expect "'$label': stops (exit $RC)" [ "$RC" -ne 0 ]
+    expect "'$label': names the file" has "$OUT" "config/self-update-source"
+    expect "'$label': no home moved" [ "$before" = "$(installation_heads main)" ]
+    step main doctor
+    expect "'$label': the doctor names the file (exit $RC)" has "$OUT" "fail source: config/self-update-source"
+  done
+  mv "$WORLD/held-source" "$primary/config/self-update-source"
+  step main update
+  expect "restored: exit $RC" [ "$RC" -eq 0 ]
+  expect "restored: every home current" [ "$(printf '%s\n' "$OUT" | grep -c 'already current')" -eq 4 ]
+  expect "restored: the divergence records are cleared" absent "$primary/state/.secondmate-update-reconcile/linked.pending"
+  expect "restored: the slot record too" absent "$primary/state/.secondmate-update-reconcile/slot.pending"
+  step main doctor
+  expect "restored: the doctor passes (exit $RC)" [ "$RC" -eq 0 ]
+  finish "a malformed settings file stops the update before anything moves and never falls back to origin; restoring the file clears the divergence records"
+}
+
+test_plain_pull_lands_on_cortex_or_refuses() {
+  local primary linked clone slot before
+  primary=$(primary_of main)
+  linked=$(mate_home main linked)
+  clone=$(mate_home main clone)
+  slot=$(mate_home main slot)
+  typed "$primary" git pull
+  expect "nothing new on Cortex: exit $RC" [ "$RC" -eq 0 ]
+  expect "nothing new on Cortex: the primary stays, though the original moved" [ "$(head_of "$primary")" = "$(cortex_tip)" ]
+
+  advance_cortex "a third Cortex change"
+  before=$(head_of "$linked")
+  typed "$primary" git pull
+  expect "Cortex moved: exit $RC" [ "$RC" -eq 0 ]
+  expect "Cortex moved: the primary lands on Cortex" [ "$(head_of "$primary")" = "$(cortex_tip)" ]
+  expect "the pull moved no second-mate home" [ "$(head_of "$linked"):$(head_of "$clone"):$(head_of "$slot")" = "$before:$before:$before" ]
+  step main doctor
+  expect "the doctor names the linked copy as behind" has "$OUT" "fail secondmate linked: at "
+  expect "the doctor names the clone as behind" has "$OUT" "fail secondmate clone: at "
+  expect "the doctor names the slot home as behind" has "$OUT" "fail secondmate slot: at "
+
+  typed "$linked" git pull
+  expect "typed in the linked copy: refuses (exit $RC)" [ "$RC" -ne 0 ]
+  typed "$slot" git pull
+  expect "typed in the slot home: refuses (exit $RC)" [ "$RC" -ne 0 ]
+  expect "neither moved" [ "$(head_of "$linked"):$(head_of "$slot")" = "$before:$before" ]
+  typed "$clone" git pull
+  expect "typed in the clone: lands on the primary's commit" [ "$(head_of "$clone")" = "$(cortex_tip)" ]
+
+  typed "$primary" git pull origin main
+  expect "naming origin: refuses (exit $RC)" [ "$RC" -ne 0 ]
+  expect "naming origin: the primary stays" [ "$(head_of "$primary")" = "$(cortex_tip)" ]
+  git config --file "$GIT_CONFIG_GLOBAL" pull.rebase true
+  typed "$primary" git pull origin main
+  expect "naming origin under a rebasing user setting: refuses (exit $RC)" [ "$RC" -ne 0 ]
+  expect "naming origin under a rebasing user setting: the primary stays" [ "$(head_of "$primary")" = "$(cortex_tip)" ]
+  advance_cortex "a fourth Cortex change"
+  typed "$primary" git pull
+  expect "under a rebasing user setting: still lands on Cortex" [ "$(head_of "$primary")" = "$(cortex_tip)" ]
+  git config --file "$GIT_CONFIG_GLOBAL" --unset pull.rebase
+  expect "the original's later commit is in no home" no_home_holds main "$ORIGINAL_LATER"
+
+  step main update
+  expect "the update heals: every home on the Cortex commit" all_homes_at main "$(cortex_tip)"
+  finish "a plain git pull typed in the primary lands on Cortex, naming origin is refused, and in a second-mate home it refuses or follows the primary; never the original"
+}
+
+test_overwritten_cortex_branch_is_refused() {
+  local primary saved before
+  primary=$(primary_of main)
+  saved=$(cortex_tip)
+  before=$(installation_heads main)
+  # What a forced sync of the fork would do: Cortex main becomes the original's head.
+  git -C "$WORLD/cortex.git" fetch -q --no-tags "$WORLD/original.git" main
+  git -C "$WORLD/cortex.git" update-ref refs/heads/main "$ORIGINAL_LATER"
+  step main update
+  expect "the update: exit $RC" [ "$RC" -eq 0 ]
+  expect "the primary is reported as diverged" has "$OUT" "firstmate: skipped: diverged from refs/remotes/cortex/main"
+  typed "$primary" git pull
+  expect "a plain pull refuses (exit $RC)" [ "$RC" -ne 0 ]
+  expect "no home moved" [ "$before" = "$(installation_heads main)" ]
+  expect "the original's commit is in no home" no_home_holds main "$ORIGINAL_LATER"
+  step main doctor
+  expect "the doctor fails (exit $RC)" [ "$RC" -eq 1 ]
+  expect "the doctor names the replaced branch" has "$OUT" "fail lineage: the primary ($(head_of "$primary" | cut -c1-12)) and refs/remotes/cortex/main ($(printf '%s' "$ORIGINAL_LATER" | cut -c1-12)) share no line of history"
+  git -C "$WORLD/cortex.git" update-ref refs/heads/main "$saved"
+  step main update
+  expect "with the branch put back, the update is current again" has "$OUT" "firstmate: already current"
+  step main doctor
+  expect "with the branch put back, the doctor passes (exit $RC)" [ "$RC" -eq 0 ]
+  finish "if the Cortex branch is overwritten with the original, as a forced fork sync would, the update reports the primary as diverged, a pull refuses and the doctor names it"
+}
+
+test_revert_on_cortex_reaches_every_home() {
+  local good
+  good=$(cortex_tip)
+  advance_cortex "a change that turns out wrong"
+  step main update
+  expect "the wrong change arrived everywhere" all_homes_at main "$(cortex_tip)"
+  revert_cortex_head
+  step main doctor
+  expect "the doctor passes (exit $RC)" [ "$RC" -eq 0 ]
+  step main update
+  expect "the update: exit $RC" [ "$RC" -eq 0 ]
+  expect "every home on the revert commit" all_homes_at main "$(cortex_tip)"
+  expect "the revert is a new commit, not a move backward" \
+    git -C "$(primary_of main)" merge-base --is-ancestor "$good" HEAD
+  expect "the files are those from before the wrong change" git -C "$(primary_of main)" diff --quiet "$good" HEAD
+  finish "a revert commit on Cortex reaches every home by the same update, and the files are back to what they were"
+}
+
+test_new_second_mate_is_a_clone_of_the_primary() {
+  local primary later
+  primary=$(primary_of main)
+  later=$WORLD/main/homes/later/firstmate
+  typed "$primary" env FM_SECONDMATE_CHARTER='Look after sample work.' FM_SECONDMATE_SCOPE='sample work' \
+    bin/fm-home-seed.sh later "$later" --no-projects
+  expect "the seed script: exit $RC" [ "$RC" -eq 0 ]
+  expect "the new home starts on the Cortex commit" [ "$(head_of "$later")" = "$(cortex_tip)" ]
+  expect "its origin is the primary's path" [ "$(git -C "$later" remote get-url origin)" = "$primary" ]
+  advance_cortex "a change after the new second mate"
+  step main update
+  expect "the next update reaches it" has "$OUT" "secondmate later: updated "
+  expect "it is on the new Cortex commit" [ "$(head_of "$later")" = "$(cortex_tip)" ]
+  expect "so is every other home" all_homes_at main "$(cortex_tip)"
+  finish "a second mate created after the cutover as a clone of the primary starts on Cortex and follows every update"
+}
+
+test_worker_copy_from_the_pool() {
+  local primary copy before
+  primary=$(primary_of main)
+  if ! command -v treehouse >/dev/null 2>&1; then
+    pass "a worker copy taken from the pool after the cutover # SKIP needs treehouse on PATH"
+    return 0
+  fi
+  before=$(installation_heads main)
+  copy=$(cd "$primary" && treehouse --root "$WORLD/main/pool" get --lease --lease-holder rehearsal 2>/dev/null)
+  expect "the pool tool hands out a copy" [ -d "$copy" ]
+  expect "the tool's pool folder is the one the slot home lives in" \
+    [ "$(dirname "$(dirname "$copy")")" = "$WORLD/main/pool/.treehouse/$POOL_AT_START" ]
+  expect "the copy is cut from the original's head, not from Cortex" [ "$(head_of "$copy")" = "$ORIGINAL_LATER" ]
+  expect "no home moved" [ "$before" = "$(installation_heads main)" ]
+  finish "the installed pool tool still uses the same pool after the cutover, cuts a worker copy from the original's head and moves no home"
+}
+
+# --- the catch-up of step 4 -------------------------------------------------
+
+test_original_past_the_base_goes_straight_to_cortex() {
+  local name
+  rehearsal_build_installation late
+  for name in preflight add-remote contained; do
+    step late "$name" "CORTEX_URL=$WORLD/cortex.git"
+    expect "step $name: exit $RC" [ "$RC" -eq 0 ]
+  done
+  step late catch-up-check
+  expect "step 4 answers no: the original's head is not part of Cortex (exit $RC)" [ "$RC" -ne 0 ]
+  for name in record settings-file git-settings no-push watched-tools update; do
+    step late "$name"
+    expect "step $name: exit $RC" [ "$RC" -eq 0 ]
+  done
+  expect "the update moved the primary" has "$OUT" "firstmate: updated "
+  expect "the update moved the lagging clone" has "$OUT" "secondmate clone: updated "
+  expect "every home on the Cortex commit" all_homes_at late "$(cortex_tip)"
+  expect "the original's later commit reached no home" no_home_holds late "$ORIGINAL_LATER"
+  step late doctor
+  expect "the doctor passes (exit $RC)" [ "$RC" -eq 0 ]
+  finish "when the original has moved past the commit Cortex is built on, step 4 says to skip the catch-up and one update takes every home from its old commit to Cortex"
+}
+
+test_catch_up_past_the_base_blocks_the_cutover() {
+  rehearsal_build_installation overshoot
+  step overshoot add-remote "CORTEX_URL=$WORLD/cortex.git"
+  step overshoot catch-up
+  expect "the catch-up put every home on the original's head" all_homes_at overshoot "$ORIGINAL_LATER"
+  step overshoot contained
+  expect "step 3 now fails (exit $RC)" [ "$RC" -ne 0 ]
+  step overshoot settings-file
+  step overshoot update
+  expect "the update: exit $RC" [ "$RC" -eq 0 ]
+  expect "the primary is reported as diverged" has "$OUT" "firstmate: skipped: diverged from refs/remotes/cortex/main"
+  expect "no home adopted Cortex" all_homes_at overshoot "$ORIGINAL_LATER"
+  finish "a catch-up run although the original is past Cortex's base leaves every home ahead of Cortex, and the cutover update is refused until Cortex contains that commit"
+}
+
+# --- the way back ----------------------------------------------------------
+
+test_leaving_cortex_by_hand() {
+  local primary later before original home id
+  primary=$(primary_of main)
+  later=$WORLD/main/homes/later/firstmate
+  before=$(snapshot_installation main)
+  step main exit-commit
+  original=${OUT##*$'\n'}
+  expect "the commit to return to is the one Cortex was built on" [ "$original" = "$REHEARSAL_BASE" ]
+  step main exit-settings-file
+  expect "removing the update source: exit $RC" [ "$RC" -eq 0 ]
+  for id in primary $REHEARSAL_MATES later; do
+    case "$id" in
+      primary) home=$primary ;;
+      later) home=$later ;;
+      *) home=$(mate_home main "$id") ;;
+    esac
+    step main exit-home "ONE_HOME=$home" "ORIGINAL_COMMIT=$original"
+    expect "moving the $id home back: exit $RC" [ "$RC" -eq 0 ]
+    expect "the $id home is clean" [ -z "$(git -C "$home" status --porcelain)" ]
+    expect "the $id home holds no Cortex code" absent "$home/cortex"
+  done
+  step main exit-git-settings
+  expect "restoring the git settings: exit $RC" [ "$RC" -eq 0 ]
+  step main exit-watched-tools
+  expect "moving the notice back: exit $RC" [ "$RC" -eq 0 ]
+  expect "every home on the original's commit" all_homes_at main "$original"
+  expect "the later second mate too" [ "$(head_of "$later")" = "$original" ]
+  expect "the primary is on main" [ "$(git -C "$primary" symbolic-ref --short HEAD)" = main ]
+  expect "origin is the only remote" [ "$(git -C "$primary" remote)" = origin ]
+  step main record
+  expect "the settings are those noted in step 5" [ "$OUT" = "$SETTINGS_AT_START" ]
+  expect "only the two cutover files differ in the private folders" \
+    [ "$(changed_paths "$before" "$(snapshot_installation main)")" = $'primary config/self-update-source\nprimary config/watched-tools.json' ]
+  expect "the update source is gone" absent "$primary/config/self-update-source"
+  expect "the notice follows origin" [ "$(jq -r '.tools[0].git.remote' "$primary/config/watched-tools.json")" = origin ]
+
+  step main exit-verify
+  expect "the plain update: exit $RC" [ "$RC" -eq 0 ]
+  expect "it follows origin" lacks "$OUT" "self-update source:"
+  expect "nothing is diverged" lacks "$OUT" "diverged"
+  expect "nothing is skipped" lacks "$OUT" "skipped"
+  expect "every home follows the original again" all_homes_at main "$ORIGINAL_LATER"
+  expect "the later second mate too" [ "$(head_of "$later")" = "$ORIGINAL_LATER" ]
+  finish "leaving Cortex by hand, as the runbook states it, returns every home to the original's commit with its private folders intact, and a plain update follows the original again"
+}
+
+# --- the rehearsal itself ---------------------------------------------------
+
+test_nothing_reached_for_a_live_session() {
+  expect "no terminal tool, agent or network client was called: $(cat "$REHEARSAL_STUB_CALLS" 2>/dev/null | tr '\n' ',')" \
+    absent "$REHEARSAL_STUB_CALLS"
+  finish "no step called a terminal-session tool, an agent, ssh, curl or the GitHub client"
+}
+
+test_runbook_and_rehearsal_agree() {
+  local name count=0
+  while IFS= read -r name; do
+    count=$((count + 1))
+    case "$name" in
+      UNMARKED:*) expect "the block at line ${name#UNMARKED:} has no marker, so the rehearsal cannot run it" false ;;
+      *) expect "the block '$name' was never run" has "$RAN" " $name " ;;
+    esac
+  done < <(runbook_blocks)
+  expect "the runbook has command blocks" [ "$count" -gt 0 ]
+  expect "the runbook says it was never run on a real installation" \
+    grep -qF 'Not yet run on any real installation.' "$RUNBOOK"
+  finish "every command block of cortex/docs/cutover.md was run by this rehearsal, exactly as written"
+}
+
+if ! rehearsal_choose_commits; then
+  fail "the rehearsal cannot start: this checkout's history does not supply the commits it needs"
+  exit 1
+fi
+printf '# rehearsing Cortex %s on the original %s; installed %s, lagging clone %s\n' \
+  "${REHEARSAL_CORTEX_CODE:0:12}" "${REHEARSAL_BASE:0:12}" "${REHEARSAL_INSTALLED:0:12}" "${REHEARSAL_LAGGING:0:12}"
+
+PLAIN_SETTINGS=$'origin\nrefs/heads/main\npull.ff is not set\nremote.origin.pushurl is not set'
+SETTINGS_AT_START=
+ORIGINAL_LATER=
+MAIN_CUTOVER=
+CONTROL_CUTOVER=
+MAIN_NOTICE=
+CONTROL_NOTICE=
+MAIN_UPDATE=
+CONTROL_UPDATE=
+MAIN_SYNC=
+CONTROL_SYNC=
+MAIN_HEAL=
+CONTROL_HEAL=
+
+rehearsal_build_world
+rehearsal_build_installation main
+rehearsal_build_installation control
+POOL_AT_START=$(pool_name "$(primary_of main)")
+MAIN_AT_START=$(snapshot_installation main)
+CONTROL_AT_START=$(snapshot_installation control)
+
+test_fixture_is_an_installation_that_has_run_for_a_while
+test_cutover_takes_every_home_to_cortex
+test_cutover_leaves_private_folders_alone
+test_pool_name_is_unchanged
+test_doctor_passes_after_cutover
+test_update_notice_follows_cortex_and_only_reads
+test_updatecortex_follows_cortex
+test_session_start_sync_follows_the_primary
+test_updatefirstmate_follows_cortex
+test_git_settings_change_nothing_a_script_does
+test_removed_settings_file_moves_nothing
+test_malformed_settings_file_stops_the_update
+test_update_started_in_a_second_mate_home_moves_nothing
+test_plain_pull_lands_on_cortex_or_refuses
+test_overwritten_cortex_branch_is_refused
+test_revert_on_cortex_reaches_every_home
+test_new_second_mate_is_a_clone_of_the_primary
+test_worker_copy_from_the_pool
+test_original_past_the_base_goes_straight_to_cortex
+test_catch_up_past_the_base_blocks_the_cutover
+test_leaving_cortex_by_hand
+test_nothing_reached_for_a_live_session
+test_runbook_and_rehearsal_agree
+
+if [ "$FAILURES" -ne 0 ]; then
+  printf '%s case(s) failed\n' "$FAILURES"
+  exit 1
+fi
