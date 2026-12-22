@@ -435,3 +435,10 @@ Keep this file for knowledge useful to almost every future agent session in this
 Do not repeat what the codebase already shows; point to the authoritative file, skill, command, or doc.
 Prefer rewriting or pruning existing entries over appending new ones.
 When updating this file, preserve every safety boundary and keep the always-loaded contract concise.
+
+<!-- cortex:IP2 - keep this section last -->
+## Cortex
+
+This repository is Cortex, a personal fork of Firstmate: in chat, call the product and the primary orchestrator Cortex.
+The update command is `updatecortex`; `updatefirstmate` remains its alias.
+Second mates, crewmates and every internal identifier keep their names (`cortex/docs/compatibility.md`).
