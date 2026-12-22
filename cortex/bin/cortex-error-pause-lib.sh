@@ -16,8 +16,10 @@
 #   1. Growing pause. The first continuation after an error, and the retry
 #      after it, are spaced exactly as upstream spaces them. From the second
 #      consecutive error-ended continuation on, the pause doubles each time up
-#      to a ceiling (CORTEX_ERROR_PAUSE_MAX, 3600 seconds). One ordinary Stop,
+#      to a ceiling (CORTEX_ERROR_PAUSE_MAX, 900 seconds). One ordinary Stop,
 #      which is a turn the API answered, puts the pause back to upstream's.
+#      The ceiling is also the longest a held notification can lag behind a
+#      recovery, which is why its default is short.
 #
 #   2. Sign-in failure. A retry cannot repair an expired sign-in; a person
 #      has to. When a continuation ends in a sign-in failure, the next
@@ -70,7 +72,7 @@
 #
 # Settings (environment of the Claude Code session):
 #   CORTEX_ERROR_PAUSE_MAX   ceiling of the growing pause in seconds; default
-#                            3600; a value that is not a whole number uses the
+#                            900; a value that is not a whole number uses the
 #                            default; never below upstream's cooldown and never
 #                            above CORTEX_ERROR_PAUSE_HARD_MAX
 #
@@ -86,7 +88,7 @@ cortex-error-pause-lib.sh - Cortex pause for bin/fm-claude-stop-autoarm.sh (IP6)
 
 Sourced by bin/fm-claude-stop-autoarm.sh when present; never run on its own.
 Claude Code primary only. After consecutive error-ended continuations the
-pause doubles up to CORTEX_ERROR_PAUSE_MAX (default 3600 seconds), and one
+pause doubles up to CORTEX_ERROR_PAUSE_MAX (default 900 seconds), and one
 ordinary Stop resets it. After a repeated sign-in failure nothing more fires
 until a person signs in and sends a message. Its record is
 state/.cortex-error-pause.
@@ -100,7 +102,7 @@ EOF
   esac
 fi
 
-CORTEX_ERROR_PAUSE_MAX_DEFAULT=3600
+CORTEX_ERROR_PAUSE_MAX_DEFAULT=900
 # Half of the 28800 seconds the hook is registered with in .claude/settings.json.
 CORTEX_ERROR_PAUSE_HARD_MAX=14400
 # The StopFailure payload's error value for a sign-in a retry cannot repair.

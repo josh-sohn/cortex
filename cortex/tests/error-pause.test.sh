@@ -224,9 +224,13 @@ LAST_OUT=
 
 test_pause_doubles_up_to_the_ceiling() {
   local got
+  got=$(bash -c '. "$1"; max=$(cortex_error_pause_max); for count in 0 1 2 3 4 5; do cortex_error_pause_seconds "$count" 300 "$max"; done' _ "$CORTEX_LIB" | tr '\n' ' ')
+  [ "$got" = "300 300 600 900 900 900 " ] \
+    || fail "with the default ceiling the pause after 0 to 5 consecutive errors must be 300 300 600 900 900 900, got: $got"
+
   got=$(bash -c '. "$1"; for count in 0 1 2 3 4 5 6 7; do cortex_error_pause_seconds "$count" 300 3600; done' _ "$CORTEX_LIB" | tr '\n' ' ')
   [ "$got" = "300 300 600 1200 2400 3600 3600 3600 " ] \
-    || fail "the pause after 0 to 7 consecutive errors must be 300 300 600 1200 2400 3600 3600 3600, got: $got"
+    || fail "with a ceiling of 3600 the pause after 0 to 7 consecutive errors must be 300 300 600 1200 2400 3600 3600 3600, got: $got"
 
   got=$(bash -c '. "$1"; cortex_error_pause_seconds 9 300 100; cortex_error_pause_seconds 9 0 3600; cortex_error_pause_seconds 3 7 20' _ "$CORTEX_LIB" | tr '\n' ' ')
   [ "$got" = "300 0 20 " ] \
@@ -235,13 +239,13 @@ test_pause_doubles_up_to_the_ceiling() {
   got=$(bash -c '
     . "$1"
     unset CORTEX_ERROR_PAUSE_MAX; cortex_error_pause_max
-    CORTEX_ERROR_PAUSE_MAX=900 cortex_error_pause_max
-    CORTEX_ERROR_PAUSE_MAX=0900 cortex_error_pause_max
+    CORTEX_ERROR_PAUSE_MAX=1800 cortex_error_pause_max
+    CORTEX_ERROR_PAUSE_MAX=01800 cortex_error_pause_max
     CORTEX_ERROR_PAUSE_MAX=soon cortex_error_pause_max
     CORTEX_ERROR_PAUSE_MAX=99999999999999999999 cortex_error_pause_max
   ' _ "$CORTEX_LIB" | tr '\n' ' ')
-  [ "$got" = "3600 900 900 3600 14400 " ] \
-    || fail "the ceiling must default to 3600, read decimal values, and stop at the hard limit, got: $got"
+  [ "$got" = "900 1800 1800 900 14400 " ] \
+    || fail "the ceiling must default to 900, read decimal values, and stop at the hard limit, got: $got"
 
   pass "error pause: the pause doubles from upstream's cooldown up to the ceiling"
 }
@@ -330,6 +334,12 @@ test_one_ordinary_stop_resets_the_pause() {
   age_marker "$dir" "$LONG_AGO"
   expect_delivered_at_once "$dir" "$payload" "third error"
   expect_record "$dir" 2 600 none "third error"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "fourth error"
+  expect_record "$dir" 3 900 none "fourth error"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "fifth error"
+  expect_record "$dir" 4 900 none "fifth error"
 
   # The turn after that is answered and ends in an ordinary Stop, seconds
   # after the last continuation. It is delivered at once, as every Stop is.
@@ -514,7 +524,7 @@ test_the_supervision_host_path_is_paced_the_same() {
   [ "$(printf '%s\n' "$out" | grep -c '^firstmate sign-in failure - ')" -eq 1 ] \
     || fail "the last automatic retry must carry exactly one sign-in line: $out"
   assert_contains "$out" "supervision-host: the away session could not take this wake" "the last retry must still carry the host's hand-back"
-  expect_record "$dir" 3 1200 announced "sign-in failure after three errors"
+  expect_record "$dir" 3 900 announced "sign-in failure after three errors"
   runs_before=$(wc -l < "$dir/state/host-ran" | tr -d ' ')
   out=$(run_hook "$dir" "$payload"); status=$?
   expect_code 0 "$status" "after the announced last retry failed, the hook must stop retrying"
