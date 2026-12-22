@@ -1,0 +1,227 @@
+#!/usr/bin/env bash
+# cortex/tests/launcher.test.sh - the launcher finds its home and starts a stub in place of the harness.
+#
+# Run from the repository root: bash cortex/tests/launcher.test.sh
+# Offline. Each case copies the launcher into a temporary home and runs it with
+# the PATH narrowed to a folder of stub harnesses plus /usr/bin and /bin, so no
+# real harness can start. A stub records the directory it started in and the
+# arguments it received. Prints one line per case and exits non-zero when any
+# case fails.
+set -u
+
+ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+LAUNCHER=$ROOT/cortex/bin/cortex
+
+# Nothing from the shell that started the suite may point a case at a real home.
+unset FM_HOME FM_ROOT FM_ROOT_OVERRIDE FM_STATE_OVERRIDE FM_TASK_ID FM_TASK_INBOX FM_BACKEND
+
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-launcher-test.XXXXXX")
+TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
+trap 'rm -rf "$TMP_ROOT"' EXIT
+
+STUBS=$TMP_ROOT/stubs
+SAFE_PATH=$STUBS:/usr/bin:/bin
+ELSEWHERE=$TMP_ROOT/elsewhere
+mkdir -p "$STUBS" "$ELSEWHERE"
+for harness in claude codex; do
+  cat > "$STUBS/$harness" <<'SH'
+#!/bin/sh
+{
+  printf 'name=%s\n' "${0##*/}"
+  printf 'cwd=%s\n' "$(pwd -P)"
+  for arg in "$@"; do printf 'arg=%s\n' "$arg"; done
+} > "$CORTEX_TEST_RECORD"
+SH
+  chmod +x "$STUBS/$harness"
+done
+
+FAILURES=0
+CASE_ERRORS=
+
+pass() { printf 'ok - %s\n' "$1"; }
+fail() { printf 'not ok - %s\n' "$1"; FAILURES=$((FAILURES + 1)); }
+has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
+lacks() { ! has "$1" "$2"; }
+expect() {  # <what> <command>...
+  "${@:2}" || CASE_ERRORS="$CASE_ERRORS; $1"
+}
+finish() {  # <case>
+  if [ -z "$CASE_ERRORS" ]; then pass "$1"; else fail "$1:${CASE_ERRORS#;}"; fi
+  CASE_ERRORS=
+}
+
+# A temporary home holding a copy of the launcher. Echoes its physical path.
+make_home() {  # <name>
+  local home=$TMP_ROOT/$1
+  mkdir -p "$home/cortex/bin" "$home/config"
+  cp "$LAUNCHER" "$home/cortex/bin/cortex"
+  chmod +x "$home/cortex/bin/cortex"
+  printf '%s\n' "$home"
+}
+
+RECORD=$TMP_ROOT/record
+OUT=
+RC=
+
+# Run a launcher path from a directory outside every home, with the narrowed
+# PATH. Extra environment assignments go before the path.
+run() {  # [VAR=value...] <launcher> [<arg>...]
+  rm -f "$RECORD"
+  OUT=$(cd "$ELSEWHERE" && env PATH="$SAFE_PATH" CORTEX_TEST_RECORD="$RECORD" "$@" 2>&1)
+  RC=$?
+}
+
+recorded() { [ -f "$RECORD" ] && cat "$RECORD"; }
+
+test_start_runs_configured_harness_in_home() {
+  local home
+  home=$(make_home h1)
+  printf 'codex\n' > "$home/config/cortex-primary"
+  run "$home/cortex/bin/cortex" start one 'two words'
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "harness is codex" has "$(recorded)" "name=codex"
+  expect "started in the home" has "$(recorded)" "cwd=$home"
+  expect "first argument passed" has "$(recorded)" "arg=one"
+  expect "argument with a space kept whole" has "$(recorded)" "arg=two words"
+  finish "start changes to the home and runs config/cortex-primary's harness with the arguments"
+}
+
+test_no_argument_defaults_to_claude() {
+  local home
+  home=$(make_home h2)
+  run "$home/cortex/bin/cortex"
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "harness is claude" has "$(recorded)" "name=claude"
+  expect "started in the home" has "$(recorded)" "cwd=$home"
+  expect "no arguments passed" lacks "$(recorded)" "arg="
+  finish "no argument starts claude in the home when config/cortex-primary is absent"
+}
+
+test_link_on_path_finds_home() {
+  local home linkbin
+  home=$(make_home h3)
+  linkbin=$TMP_ROOT/linkbin
+  mkdir -p "$linkbin"
+  ln -s "$home/cortex/bin/cortex" "$linkbin/cortex"
+  run PATH="$linkbin:$SAFE_PATH" cortex start --resume
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "started in the home, not the link's folder" has "$(recorded)" "cwd=$home"
+  expect "harness argument passed" has "$(recorded)" "arg=--resume"
+  finish "a link to the launcher placed on the PATH finds the launcher's home"
+}
+
+test_relative_link_chain_and_linked_folder_find_home() {
+  local home chain alias
+  home=$(make_home h4)
+  chain=$TMP_ROOT/chain
+  mkdir -p "$chain/a" "$chain/b"
+  # b/cortex -> ../a/cortex (relative) -> the launcher (absolute)
+  ln -s "$home/cortex/bin/cortex" "$chain/a/cortex"
+  ln -s ../a/cortex "$chain/b/cortex"
+  run "$chain/b/cortex"
+  expect "relative chain: started in the home" has "$(recorded)" "cwd=$home"
+  # A linked folder above the launcher resolves to the physical home too.
+  alias=$TMP_ROOT/alias-home
+  ln -s "$home" "$alias"
+  run "$alias/cortex/bin/cortex"
+  expect "linked folder: started in the physical home" has "$(recorded)" "cwd=$home"
+  finish "a relative chain of links and a linked parent folder both resolve to the physical home"
+}
+
+test_unusable_primary_file_refuses() {
+  local home content label
+  home=$(make_home h5)
+  for content in 'claude --flag' $'claude\ncodex' '../claude' ''; do
+    label=${content//$'\n'/\\n}
+    printf '%s\n' "$content" > "$home/config/cortex-primary"
+    run "$home/cortex/bin/cortex"
+    expect "'$label': exit $RC" [ "$RC" -eq 1 ]
+    expect "'$label': no harness started" [ ! -f "$RECORD" ]
+    expect "'$label': names the file" has "$OUT" "config/cortex-primary"
+  done
+  rm -f "$home/config/cortex-primary"
+  mkdir "$home/config/cortex-primary"
+  run "$home/cortex/bin/cortex"
+  expect "folder in place of the file: exit $RC" [ "$RC" -eq 1 ]
+  expect "folder in place of the file: no harness started" [ ! -f "$RECORD" ]
+  finish "an unusable config/cortex-primary stops the launch instead of falling back to claude"
+}
+
+test_missing_harness_exits_127() {
+  local home
+  home=$(make_home h6)
+  printf 'nosuchharness\n' > "$home/config/cortex-primary"
+  run "$home/cortex/bin/cortex"
+  expect "exit $RC" [ "$RC" -eq 127 ]
+  expect "names the harness" has "$OUT" "nosuchharness"
+  finish "a primary harness that is not on the PATH exits 127 with its name"
+}
+
+test_fm_home_must_match() {
+  local home
+  home=$(make_home h7)
+  mkdir -p "$TMP_ROOT/other-home"
+  ln -s "$home" "$TMP_ROOT/h7-alias"
+  run FM_HOME="$TMP_ROOT/other-home" "$home/cortex/bin/cortex"
+  expect "another home: exit $RC" [ "$RC" -eq 1 ]
+  expect "another home: no harness started" [ ! -f "$RECORD" ]
+  expect "another home: names FM_HOME" has "$OUT" "FM_HOME"
+  run FM_HOME="$TMP_ROOT/h7-alias" "$home/cortex/bin/cortex"
+  expect "same home by another path: exit $RC" [ "$RC" -eq 0 ]
+  expect "same home by another path: started" has "$(recorded)" "cwd=$home"
+  finish "start refuses an FM_HOME naming another home and accepts one naming its own"
+}
+
+test_subcommands_dispatch_by_file_name() {
+  local home
+  home=$(make_home h8)
+  cat > "$home/cortex/bin/cortex-hello.sh" <<'SH'
+#!/bin/sh
+# cortex-hello.sh - says hello for the test.
+for arg in "$@"; do printf 'arg=%s\n' "$arg"; done > "$CORTEX_TEST_RECORD"
+SH
+  chmod +x "$home/cortex/bin/cortex-hello.sh"
+  run "$home/cortex/bin/cortex" hello a 'b c'
+  expect "hello: exit $RC" [ "$RC" -eq 0 ]
+  expect "hello: first argument" has "$(recorded)" "arg=a"
+  expect "hello: argument with a space" has "$(recorded)" "arg=b c"
+  run "$home/cortex/bin/cortex" nope
+  expect "unknown: exit $RC" [ "$RC" -eq 2 ]
+  expect "unknown: says so" has "$OUT" "unknown command 'nope'"
+  run "$home/cortex/bin/cortex" ../cortex
+  expect "path as name: exit $RC" [ "$RC" -eq 2 ]
+  run "$home/cortex/bin/cortex" --resume
+  expect "option first: exit $RC" [ "$RC" -eq 2 ]
+  expect "nothing started by a refused word" [ ! -f "$RECORD" ]
+  finish "cortex <name> runs cortex-<name>.sh with its arguments; unknown names, paths and options exit 2"
+}
+
+test_help_lists_what_exists() {
+  local home out
+  home=$(make_home h9)
+  printf '#!/bin/sh\n# cortex-hello.sh - says hello for the test.\n' > "$home/cortex/bin/cortex-hello.sh"
+  chmod +x "$home/cortex/bin/cortex-hello.sh"
+  run "$home/cortex/bin/cortex" --help
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "lists start" has "$OUT" "start"
+  expect "lists hello with its summary" has "$OUT" "hello      says hello for the test"
+  expect "nothing started" [ ! -f "$RECORD" ]
+  out=$("$LAUNCHER" --help 2>&1)
+  expect "the repository's launcher lists doctor" has "$out" "doctor"
+  finish "--help lists start and every cortex-<name>.sh present, with its summary"
+}
+
+test_start_runs_configured_harness_in_home
+test_no_argument_defaults_to_claude
+test_link_on_path_finds_home
+test_relative_link_chain_and_linked_folder_find_home
+test_unusable_primary_file_refuses
+test_missing_harness_exits_127
+test_fm_home_must_match
+test_subcommands_dispatch_by_file_name
+test_help_lists_what_exists
+
+if [ "$FAILURES" -ne 0 ]; then
+  printf '%s case(s) failed\n' "$FAILURES"
+  exit 1
+fi
