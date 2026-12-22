@@ -1,0 +1,954 @@
+#!/usr/bin/env bash
+# quality-script.test.sh - behavior of cortex/bin/cortex-quality.sh through its
+# command line: resolve, floor --text, floor --diff, render and check.
+#
+# Usage: bash cortex/tests/quality-script.test.sh
+#
+# Offline and self-contained: every case builds its own settings, rules, level
+# texts and git repositories under one temporary folder, and no case reads a
+# real home, private layer or project. The script under test runs under the
+# same bash as this file, so `/bin/bash cortex/tests/quality-script.test.sh`
+# exercises stock macOS Bash 3.2. Prints one line per case; exits non-zero
+# when any case fails. Case ids B1-B10 and C4 are the acceptance tests the
+# quality script owns.
+set -u
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+CQ=$ROOT/cortex/bin/cortex-quality.sh
+REAL_RULES=$ROOT/cortex/quality/rules.default
+T=$(mktemp -d "${TMPDIR:-/tmp}/cortex-quality-test.XXXXXX") || exit 1
+trap 'rm -rf "$T"' EXIT
+
+FAILS=0
+CASES=0
+pass() { CASES=$((CASES + 1)); echo "ok - $1"; }
+fail() {  # <case> [detail]
+  CASES=$((CASES + 1))
+  FAILS=$((FAILS + 1))
+  echo "FAIL - $1"
+  [ -z "${2:-}" ] || printf '%s\n' "$2" | sed 's/^/    /'
+}
+
+# Nothing from the caller's environment may point the script at real material.
+unset CORTEX_PRIVATE_DIR CORTEX_QUALITY_DIR FM_CONFIG_OVERRIDE
+export FM_HOME=$T/home
+mkdir -p "$FM_HOME"
+export CORTEX_PRIVATE_POINTER=$T/no-pointer
+
+export GIT_CONFIG_GLOBAL=$T/gitconfig GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
+export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid
+: > "$GIT_CONFIG_GLOBAL"
+
+# Runs the script; sets OUT, ERR and RC.
+run() {
+  OUT=$("$BASH" "$CQ" "$@" 2> "$T/stderr")
+  RC=$?
+  ERR=$(cat "$T/stderr")
+}
+
+has_line() {  # <text> <exact line>
+  printf '%s\n' "$1" | grep -F -x -q -e "$2"
+}
+
+value() {  # <text> <key> - the value of the first <key>= line
+  printf '%s\n' "$1" | sed -n "s/^$2=//p" | sed -n '1p'
+}
+
+g() {  # <repo> <git args...>
+  local repo=$1
+  shift
+  git -C "$repo" -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"
+}
+
+new_repo() {  # <dir>
+  mkdir -p "$1"
+  git init -q "$1"
+  g "$1" symbolic-ref HEAD refs/heads/main
+}
+
+commit_all() {  # <repo> <message>
+  g "$1" add -A
+  g "$1" commit -q -m "$2"
+}
+
+# --- fixtures --------------------------------------------------------------
+
+Q=$T/quality
+mkdir -p "$Q"
+cat > "$Q/rules.default" <<'EOF'
+# fixture rules
+high word auth sign[ -]?in|passwords?
+high word money payments?
+high word auth-word auth
+standard word code bugs?|crash(es)?
+low word docs docs|typos?
+benchmark word speed faster|latency
+high path migration (^|/)migrations/
+high path auth (^|/)auth/
+low path docs \.md$
+high line ddl drop[[:space:]]+table
+EOF
+cat > "$Q/low.md" <<'EOF'
+# Quality: low
+If the code touches more, follow `{QUALITY}/high.md`.
+EOF
+cat > "$Q/standard.md" <<'EOF'
+# Quality: standard
+- Verify on the real thing.
+- A speed claim follows `{QUALITY}/benchmark.md`.
+EOF
+cat > "$Q/high.md" <<'EOF'
+# Quality: high
+- Blast radius first.
+- A speed claim follows `{QUALITY}/benchmark.md`.
+- Write `{TASK_DATA}/evidence.md`.
+
+Evidence items: blast-radius, safety-fact, rollback
+EOF
+printf 'benchmark fixture\n' > "$Q/benchmark.md"
+
+# The shipped rules with the fixture texts.
+QR=$T/quality-real
+mkdir -p "$QR"
+cp "$REAL_RULES" "$QR/rules.default"
+cp "$Q/low.md" "$Q/standard.md" "$Q/high.md" "$Q/benchmark.md" "$QR/"
+
+export CORTEX_QUALITY_DIR=$Q
+
+P=$T/private
+mkdir -p "$P"
+cat > "$P/quality.conf" <<'EOF'
+# fixture settings
+default auto
+home docs-mate off
+home main auto min=standard
+project payments strict
+project notes off
+project core strict min=high
+EOF
+
+text() {  # <file> <line>... - writes a task text
+  local file=$1
+  shift
+  printf '%s\n' "$@" > "$file"
+}
+
+# --- resolve ---------------------------------------------------------------
+
+run resolve --home-id main --project payments
+if [ "$RC" -eq 0 ] && has_line "$OUT" "mode=off" && has_line "$OUT" "min=none" \
+    && has_line "$OUT" "source=none (no private layer)"; then
+  pass "resolve: no private layer means off"
+else
+  fail "resolve: no private layer means off" "$OUT$ERR"
+fi
+
+mkdir -p "$T/empty-private"
+OUT=$(CORTEX_PRIVATE_DIR=$T/empty-private "$BASH" "$CQ" resolve --project payments 2>&1)
+if has_line "$OUT" "mode=off" && has_line "$OUT" "source=none (no quality.conf)"; then
+  pass "resolve: a private layer without quality.conf means off"
+else
+  fail "resolve: a private layer without quality.conf means off" "$OUT"
+fi
+
+ok=1 detail=
+check_resolve() {  # <home-id> <project> <mode> <min> <source>
+  local out
+  out=$(CORTEX_PRIVATE_DIR=$P "$BASH" "$CQ" resolve --home-id "$1" --project "$2" 2>&1)
+  if ! has_line "$out" "mode=$3" || ! has_line "$out" "min=$4" || ! has_line "$out" "source=$5"; then
+    ok=0
+    detail="$detail
+home=$1 project=$2 expected $3/$4/$5, got:
+$out"
+  fi
+}
+check_resolve main payments strict standard "project payments"
+check_resolve main other auto standard "home main"
+check_resolve docs-mate other off none "home docs-mate"
+check_resolve docs-mate core strict high "project core"
+check_resolve elsewhere other auto low default
+check_resolve elsewhere notes off none "project notes"
+if [ "$ok" -eq 1 ]; then
+  pass "resolve: a project line wins over a home line, which wins over the default"
+else
+  fail "resolve: a project line wins over a home line, which wins over the default" "$detail"
+fi
+
+mkdir -p "$T/no-default"
+printf 'project only auto\n' > "$T/no-default/quality.conf"
+OUT=$(CORTEX_PRIVATE_DIR=$T/no-default "$BASH" "$CQ" resolve --project other 2>&1)
+if has_line "$OUT" "mode=off" && has_line "$OUT" "source=none (no matching line)"; then
+  pass "resolve: no matching line and no default line means off"
+else
+  fail "resolve: no matching line and no default line means off" "$OUT"
+fi
+
+printf '%s\n' "$P" > "$T/pointer"
+OUT=$(CORTEX_PRIVATE_POINTER=$T/pointer "$BASH" "$CQ" resolve --project payments 2>&1)
+mkdir -p "$T/pointer-config"
+printf '%s\n' "$P" > "$T/pointer-config/cortex-private"
+OUT2=$(env -u CORTEX_PRIVATE_POINTER FM_CONFIG_OVERRIDE="$T/pointer-config" "$BASH" "$CQ" resolve --project payments 2>&1)
+if has_line "$OUT" "mode=strict" && has_line "$OUT2" "mode=strict"; then
+  pass "resolve: the pointer file names the private layer, at its override and its default path"
+else
+  fail "resolve: the pointer file names the private layer, at its override and its default path" "$OUT
+$OUT2"
+fi
+
+ok=1 detail=
+printf '%s\n' "$T/does-not-exist" > "$T/pointer-missing"
+printf 'relative/path\n' > "$T/pointer-relative"
+printf '%s\n%s\n' "$P" "$P" > "$T/pointer-two"
+for ptr in pointer-missing pointer-relative pointer-two; do
+  out=$(CORTEX_PRIVATE_POINTER=$T/$ptr "$BASH" "$CQ" resolve 2>&1)
+  rc=$?
+  if [ "$rc" -ne 2 ] || ! printf '%s' "$out" | grep -q "private layer pointer"; then
+    ok=0
+    detail="$detail
+$ptr: rc=$rc $out"
+  fi
+done
+if [ "$ok" -eq 1 ]; then
+  pass "resolve: a pointer that names no folder is an error, never a silent off"
+else
+  fail "resolve: a pointer that names no folder is an error, never a silent off" "$detail"
+fi
+
+ok=1 detail=
+n=0
+while IFS= read -r bad; do
+  n=$((n + 1))
+  mkdir -p "$T/bad-conf-$n"
+  printf 'default auto\n%s\n' "$bad" > "$T/bad-conf-$n/quality.conf"
+  out=$(CORTEX_PRIVATE_DIR=$T/bad-conf-$n "$BASH" "$CQ" resolve --project unrelated 2>&1)
+  rc=$?
+  if [ "$rc" -ne 2 ] || ! printf '%s' "$out" | grep -q "quality.conf:2: "; then
+    ok=0
+    detail="$detail
+'$bad': rc=$rc $out"
+  fi
+done <<'EOF'
+defualt auto
+default auto
+home x
+project p fast
+project p auto min=medium
+project p off min=high
+project p strict min=low
+project p auto min=high extra
+home main auto standard
+EOF
+if [ "$ok" -eq 1 ]; then
+  pass "resolve: each malformed line is an error naming the file and line"
+else
+  fail "resolve: each malformed line is an error naming the file and line" "$detail"
+fi
+
+# --- floor --text ----------------------------------------------------------
+
+text "$T/docs.txt" "Fix the typo in the docs for the export command."
+run floor --text "$T/docs.txt"
+OUT_FIX=$OUT
+OUT_REAL=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/docs.txt" 2>&1)
+new_repo "$T/b1"
+printf 'line\n' > "$T/b1/app.py"
+printf '# Title\n' > "$T/b1/README.md"
+mkdir -p "$T/b1/docs"
+printf 'guide\n' > "$T/b1/docs/guide.md"
+commit_all "$T/b1" base
+printf '# Title\n\nMore words.\n' > "$T/b1/README.md"
+printf 'guide, revised\n' > "$T/b1/docs/guide.md"
+commit_all "$T/b1" docs
+OUT_DIFF=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/b1" 2>&1)
+if has_line "$OUT_FIX" "level=low" && has_line "$OUT_REAL" "level=low" \
+    && has_line "$OUT_DIFF" "level=low" && has_line "$OUT_DIFF" "low-files=2"; then
+  pass "B1: a documentation task and a documentation-only diff resolve to low"
+else
+  fail "B1: a documentation task and a documentation-only diff resolve to low" "$OUT_FIX
+$OUT_REAL
+$OUT_DIFF"
+fi
+
+printf 'print(1)\n' > "$T/b1/app.py"
+printf 'guide, revised again\n' > "$T/b1/docs/guide.md"
+commit_all "$T/b1" mixed
+OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/b1" 2>&1)
+if has_line "$OUT" "level=standard" && has_line "$OUT" "low-files=1"; then
+  pass "B1: a diff that also changes code is not low"
+else
+  fail "B1: a diff that also changes code is not low" "$OUT"
+fi
+
+text "$T/bug.txt" "Fix the crash in the CSV parser when a row is empty."
+run floor --text "$T/bug.txt"
+OUT_A=$OUT
+text "$T/plain.txt" "Add a column picker to the report view."
+run floor --text "$T/plain.txt"
+OUT_B=$OUT
+text "$T/bug-docs.txt" "Fix the crash in the parser and update the docs."
+run floor --text "$T/bug-docs.txt"
+OUT_C=$OUT
+OUT_D=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/bug-docs.txt" 2>&1)
+if has_line "$OUT_A" "level=standard" && has_line "$OUT_B" "level=standard" \
+    && has_line "$OUT_C" "level=standard" && has_line "$OUT_D" "level=standard"; then
+  pass "B2: an ordinary bug fix, an unmatched task and a fix with a docs update are standard"
+else
+  fail "B2: an ordinary bug fix, an unmatched task and a fix with a docs update are standard" "$OUT_A
+$OUT_B
+$OUT_C
+$OUT_D"
+fi
+
+ok=1 detail=
+while IFS='|' read -r label sentence; do
+  text "$T/b3.txt" "$sentence"
+  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/b3.txt" 2>&1)
+  if ! has_line "$out" "level=high" || ! printf '%s\n' "$out" | grep -q "^match=high word $label: "; then
+    ok=0
+    detail="$detail
+$label: $sentence
+$out"
+  fi
+done <<'EOF'
+authentication|Rework the sign-in flow for accounts with expired passwords.
+authorization|Let editors change permissions on shared folders.
+security|Rotate the signing keys used for webhook payloads.
+money|Round invoice totals to the minor unit of each currency.
+migration|Add a migration that renames the email column.
+concurrency|Fix the race condition between the two writers.
+retries|Make the delivery idempotent across retries.
+caches|Invalidate the profile cache when the avatar changes.
+public-contract|Remove a field from the public API response.
+shared-infrastructure|Move the queue to the shared database cluster.
+deployment|Deploy the new worker to the production servers.
+data-loss|Purge archived records older than the retention window.
+EOF
+if [ "$ok" -eq 1 ]; then
+  pass "B3: each high-risk category in rules.default raises a task to high"
+else
+  fail "B3: each high-risk category in rules.default raises a task to high" "$detail"
+fi
+
+printf '# Task\nRotate a password.\n' > "$T/b3-instr.md"
+run render "$T/b3-instr.md" high --task-data "$T/data/task-x"
+QABS=$(cd "$Q" && pwd)
+if [ "$RC" -eq 0 ] && has_line "$OUT" "render=added high" \
+    && grep -F -q -e "- Write \`$T/data/task-x/evidence.md\`." "$T/b3-instr.md" \
+    && grep -F -q -e "\`$QABS/benchmark.md\`" "$T/b3-instr.md"; then
+  pass "B3: a high task gets the high text with its paths filled in"
+else
+  fail "B3: a high task gets the high text with its paths filled in" "$OUT$ERR
+$(cat "$T/b3-instr.md")"
+fi
+
+new_repo "$T/b4"
+mkdir -p "$T/b4/db/migrations" "$T/b4/src/auth" "$T/b4/src/app"
+printf 'create table users (id int);\n' > "$T/b4/db/migrations/0001.sql"
+printf 'def check(): return True\n' > "$T/b4/src/auth/check.py"
+printf 'x = 1\n' > "$T/b4/src/app/main.py"
+printf 'notes\n' > "$T/b4/src/app/cleanup.sql.txt"
+commit_all "$T/b4" base
+g "$T/b4" branch base-point
+printf 'create table users (id bigint);\n' > "$T/b4/db/migrations/0001.sql"
+commit_all "$T/b4" "one line in a migration"
+printf 'def check(): return False\n' > "$T/b4/src/auth/check.py"
+commit_all "$T/b4" "one line in auth"
+printf 'drop table sessions\n' > "$T/b4/src/app/cleanup.sql.txt"
+commit_all "$T/b4" "one destructive line"
+printf 'notes\n' > "$T/b4/src/app/cleanup.sql.txt"
+commit_all "$T/b4" "the destructive line removed"
+i=0
+while [ "$i" -lt 300 ]; do
+  printf 'value_%s = %s\n' "$i" "$i"
+  i=$((i + 1))
+done > "$T/b4/src/app/main.py"
+commit_all "$T/b4" "a large ordinary change"
+ok=1 detail=
+expect_diff() {  # <range> <level> [match prefix]
+  local out
+  out=$("$BASH" "$CQ" floor --diff "$1" --repo "$T/b4" 2>&1)
+  if ! has_line "$out" "level=$2" || { [ -n "${3:-}" ] && ! printf '%s\n' "$out" | grep -F -q -e "$3"; }; then
+    ok=0
+    detail="$detail
+$1: expected $2 ${3:-}
+$out"
+  fi
+}
+expect_diff HEAD~5..HEAD~4 high "match=high path migration: db/migrations/0001.sql"
+expect_diff HEAD~4..HEAD~3 high "match=high path auth: src/auth/check.py"
+expect_diff HEAD~3..HEAD~2 high "match=high line ddl: src/app/cleanup.sql.txt: drop table sessions"
+expect_diff HEAD~2..HEAD~1 high "match=high line ddl: src/app/cleanup.sql.txt: drop table sessions"
+expect_diff HEAD~1..HEAD standard
+OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~5..HEAD~4 --repo "$T/b4" 2>&1)
+if [ "$ok" -eq 1 ] && has_line "$OUT" "level=high"; then
+  pass "B4: a one-line change under a listed path or on a listed line is high; a 300-line ordinary change is not"
+else
+  fail "B4: a one-line change under a listed path or on a listed line is high; a 300-line ordinary change is not" "$detail
+$OUT"
+fi
+
+ok=1 detail=
+n=0
+while IFS='|' read -r path level; do
+  n=$((n + 1))
+  repo=$T/b4-real-$n
+  new_repo "$repo"
+  mkdir -p "$(dirname "$repo/$path")"
+  printf 'a\n' > "$repo/$path"
+  commit_all "$repo" base
+  printf 'b\n' > "$repo/$path"
+  commit_all "$repo" change
+  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$repo" 2>&1)
+  if ! has_line "$out" "level=$level"; then
+    ok=0
+    detail="$detail
+$path: expected $level
+$out"
+  fi
+done <<'EOF'
+db/migrations/0002_add_index.sql|high
+.github/workflows/ci.yml|high
+src/billing/invoice.py|high
+deploy/Dockerfile|high
+api/openapi.yaml|high
+docs/guide.md|low
+README.md|low
+AGENTS.md|standard
+src/app/view.py|standard
+EOF
+if [ "$ok" -eq 1 ]; then
+  pass "B4: rules.default path rules classify one-line changes by path, not size"
+else
+  fail "B4: rules.default path rules classify one-line changes by path, not size" "$detail"
+fi
+
+text "$T/speed.txt" "Make the docs search faster; cut its latency in half."
+run floor --text "$T/speed.txt"
+LEVEL=$(value "$OUT" level)
+printf '# Task\nMake it faster.\n' > "$T/speed-instr.md"
+run render "$T/speed-instr.md" "$LEVEL" --task-data "$T/data/speed"
+OUT_REAL=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/speed.txt" 2>&1)
+if [ "$LEVEL" = standard ] && has_line "$OUT_REAL" "benchmark=yes" \
+    && grep -F -q -e "$QABS/benchmark.md" "$T/speed-instr.md"; then
+  pass "B5: a speed claim sets benchmark=yes, is never low, and its text carries the benchmark pointer"
+else
+  fail "B5: a speed claim sets benchmark=yes, is never low, and its text carries the benchmark pointer" "level=$LEVEL
+$OUT_REAL
+$(cat "$T/speed-instr.md")"
+fi
+
+text "$T/raise.txt" "Fix the typo in the docs." "- Quality: high - the docs page is generated from the payment schema"
+run floor --text "$T/raise.txt"
+if has_line "$OUT" "level=high" && has_line "$OUT" "floor=low" && has_line "$OUT" "declared=high" \
+    && has_line "$OUT" "reason=the docs page is generated from the payment schema" \
+    && ! printf '%s\n' "$OUT" | grep -q "^match=high"; then
+  pass "floor: a Quality: line raises the level, and its reason never sets the floor"
+else
+  fail "floor: a Quality: line raises the level, and its reason never sets the floor" "$OUT"
+fi
+
+text "$T/lower.txt" "Rename the password field label on the settings page." "Quality: standard - only the visible label text changes"
+run floor --text "$T/lower.txt"
+if has_line "$OUT" "level=standard" && has_line "$OUT" "floor=high" \
+    && has_line "$OUT" "reason=only the visible label text changes"; then
+  pass "floor: a Quality: line with a reason lowers the level and records the reason"
+else
+  fail "floor: a Quality: line with a reason lowers the level and records the reason" "$OUT"
+fi
+
+text "$T/lower-bare.txt" "Rename the password field label." "**Quality:** low"
+run floor --text "$T/lower-bare.txt"
+if has_line "$OUT" "level=high" && has_line "$OUT" "declared=low" \
+    && has_line "$OUT" "note=declared low ignored: lowering below the high floor needs a reason"; then
+  pass "floor: lowering below the floor without a reason keeps the floor and says so"
+else
+  fail "floor: lowering below the floor without a reason keeps the floor and says so" "$OUT"
+fi
+
+ok=1 detail=
+for decl in "Quality: medium - why" "Quality: high because of auth" "Quality: high -" "Quality:"; do
+  text "$T/bad-decl.txt" "Fix a typo." "$decl"
+  run floor --text "$T/bad-decl.txt"
+  if [ "$RC" -ne 2 ] || [ -z "$ERR" ]; then
+    ok=0
+    detail="$detail
+'$decl': rc=$RC $OUT $ERR"
+  fi
+done
+text "$T/bad-decl.txt" "Quality: high - one" "Quality: low - two"
+run floor --text "$T/bad-decl.txt"
+if [ "$ok" -eq 1 ] && [ "$RC" -eq 2 ] && printf '%s' "$ERR" | grep -q "2 Quality: lines"; then
+  pass "floor: a malformed or repeated Quality: line is an error"
+else
+  fail "floor: a malformed or repeated Quality: line is an error" "$detail
+rc=$RC $ERR"
+fi
+
+cat > "$T/scoped.md" <<'EOF'
+# Task
+## Captain's intent
+Fix the typo in the docs.
+
+```
+# a shell comment, not a heading
+```
+
+## Firstmate spec
+Keep it small.
+
+# Rules
+Never touch a password or a payment.
+
+# Quality: high
+Follow the sign-in checks.
+EOF
+run floor --text "$T/scoped.md"
+if has_line "$OUT" "level=low" && has_line "$OUT" "scope=task-section"; then
+  pass "floor: only the # Task section of an instruction file counts, fences included"
+else
+  fail "floor: only the # Task section of an instruction file counts, fences included" "$OUT$ERR"
+fi
+sed 's/^# a shell comment, not a heading$/# a password, still in the task/' "$T/scoped.md" > "$T/scoped2.md"
+run floor --text "$T/scoped2.md"
+if has_line "$OUT" "level=high"; then
+  pass "floor: a heading-like line inside a fence does not end the # Task section"
+else
+  fail "floor: a heading-like line inside a fence does not end the # Task section" "$OUT$ERR"
+fi
+
+text "$T/author.txt" "Fix a typo in the docs author list."
+run floor --text "$T/author.txt"
+OUT_A=$OUT
+text "$T/auth.txt" "Fix a typo in the auth docs."
+run floor --text "$T/auth.txt"
+OUT_B=$OUT
+new_repo "$T/backdrop"
+printf 'body {}\n' > "$T/backdrop/style.css"
+commit_all "$T/backdrop" base
+printf 'body { backdrop-filter: none; } /* no backdrop tables here */\n' > "$T/backdrop/style.css"
+commit_all "$T/backdrop" change
+OUT_C=$("$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/backdrop" 2>&1)
+if has_line "$OUT_A" "level=low" && has_line "$OUT_B" "level=high" && has_line "$OUT_C" "level=standard"; then
+  pass "floor: word and line rules match whole words only"
+else
+  fail "floor: word and line rules match whole words only" "$OUT_A
+$OUT_B
+$OUT_C"
+fi
+
+mkdir -p "$T/private-rules"
+printf 'high word internal-ledger ledgers?\n' > "$T/private-rules/quality-rules"
+text "$T/ledger.txt" "Update the ledger export."
+OUT_WITH=$(CORTEX_PRIVATE_DIR=$T/private-rules "$BASH" "$CQ" floor --text "$T/ledger.txt" 2>&1)
+run floor --text "$T/ledger.txt"
+if has_line "$OUT_WITH" "level=high" && has_line "$OUT_WITH" "match=high word internal-ledger: ledger" \
+    && has_line "$OUT" "level=standard"; then
+  pass "floor: private quality-rules add to the default rules"
+else
+  fail "floor: private quality-rules add to the default rules" "$OUT_WITH
+$OUT"
+fi
+
+ok=1 detail=
+n=0
+while IFS= read -r bad; do
+  n=$((n + 1))
+  mkdir -p "$T/bad-rules-$n"
+  printf 'low word fine docs\n%s\n' "$bad" > "$T/bad-rules-$n/quality-rules"
+  out=$(CORTEX_PRIVATE_DIR=$T/bad-rules-$n "$BASH" "$CQ" floor --text "$T/docs.txt" 2>&1)
+  rc=$?
+  if [ "$rc" -ne 2 ] || ! printf '%s' "$out" | grep -q "quality-rules:2: "; then
+    ok=0
+    detail="$detail
+'$bad': rc=$rc $out"
+  fi
+done <<'EOF'
+urgent word x foo
+high phrase x foo
+benchmark path x foo
+low line x foo
+high word Bad_Label foo
+high word x
+high word x (unbalanced
+high word x a?
+EOF
+if [ "$ok" -eq 1 ]; then
+  pass "floor: each malformed rule is an error naming the file and line"
+else
+  fail "floor: each malformed rule is an error naming the file and line" "$detail"
+fi
+
+run floor --diff HEAD..HEAD --repo "$T/b4"
+OUT_EMPTY=$OUT
+run floor --diff no-such-ref..HEAD --repo "$T/b4"
+if has_line "$OUT_EMPTY" "level=standard" && has_line "$OUT_EMPTY" "files=0" && [ "$RC" -eq 2 ]; then
+  pass "floor: an empty diff is standard; an unknown range is an error"
+else
+  fail "floor: an empty diff is standard; an unknown range is an error" "$OUT_EMPTY
+rc=$RC $ERR"
+fi
+
+# --- render ----------------------------------------------------------------
+
+printf '# Task\nWork.\n\n# Definition of done\nCommit it.' > "$T/off.md"
+cp "$T/off.md" "$T/off.orig"
+run render "$T/off.md" off
+if [ "$RC" -eq 0 ] && has_line "$OUT" "render=off" && cmp -s "$T/off.md" "$T/off.orig"; then
+  pass "render: under off the instruction file stays byte-identical"
+else
+  fail "render: under off the instruction file stays byte-identical" "$OUT$ERR"
+fi
+
+printf '# Task\nWork.\n\n# Definition of done\nCommit it.' > "$T/once.md"
+run render "$T/once.md" high --task-data "$T/data/once"
+FIRST=$OUT
+cp "$T/once.md" "$T/once.after-first"
+run render "$T/once.md" high --task-data "$T/data/once"
+SECOND=$OUT
+run render "$T/once.md" low
+THIRD=$OUT
+COUNT=$(grep -c '^# Quality: ' "$T/once.md")
+if has_line "$FIRST" "render=added high" && has_line "$SECOND" "render=present high" \
+    && has_line "$THIRD" "render=present high" && [ "$COUNT" -eq 1 ] \
+    && cmp -s "$T/once.md" "$T/once.after-first"; then
+  pass "B10: rendering again, at any level, does not duplicate the section"
+else
+  fail "B10: rendering again, at any level, does not duplicate the section" "$FIRST
+$SECOND
+$THIRD
+count=$COUNT"
+fi
+
+EXPECTED="# Task
+Work.
+
+# Definition of done
+Commit it.
+
+# Quality: high
+- Blast radius first.
+- A speed claim follows \`$QABS/benchmark.md\`.
+- Write \`$T/data/once/evidence.md\`.
+
+Evidence items: blast-radius, safety-fact, rollback"
+if [ "$(cat "$T/once.md")" = "$EXPECTED" ] && [ "$(tail -c 1 "$T/once.md" | wc -l | tr -d ' ')" -eq 1 ]; then
+  pass "render: the section is appended at the end, after a blank line, with its paths filled in"
+else
+  fail "render: the section is appended at the end, after a blank line, with its paths filled in" "$(cat "$T/once.md")"
+fi
+
+ok=1 detail=
+for lvl in low standard high; do
+  printf '# Task\nWork.\n' > "$T/each-$lvl.md"
+  cp "$T/each-$lvl.md" "$T/each-$lvl.orig"
+  run render "$T/each-$lvl.md" "$lvl" --task-data "$T/data/each"
+  added=$(tail -n +3 "$T/each-$lvl.md" | sed '1d')
+  want=$(sed -e "s|{QUALITY}|$QABS|g" -e "s|{TASK_DATA}|$T/data/each|g" "$Q/$lvl.md")
+  if [ "$RC" -ne 0 ] || [ "$added" != "$want" ] || ! head -n 2 "$T/each-$lvl.md" | cmp -s - "$T/each-$lvl.orig"; then
+    ok=0
+    detail="$detail
+$lvl: $(cat "$T/each-$lvl.md")"
+  fi
+done
+if [ "$ok" -eq 1 ]; then
+  pass "B1: render at each level appends only that level's text and changes nothing else"
+else
+  fail "B1: render at each level appends only that level's text and changes nothing else" "$detail"
+fi
+
+ok=1 detail=
+expect_render_error() {  # <label> <quality-dir> <level> [extra args...]
+  local label=$1 qdir=$2 lvl=$3 out rc
+  shift 3
+  printf '# Task\nWork.\n' > "$T/err.md"
+  cp "$T/err.md" "$T/err.orig"
+  out=$(CORTEX_QUALITY_DIR=$qdir "$BASH" "$CQ" render "$T/err.md" "$lvl" "$@" 2>&1)
+  rc=$?
+  if [ "$rc" -ne 2 ] || ! cmp -s "$T/err.md" "$T/err.orig"; then
+    ok=0
+    detail="$detail
+$label: rc=$rc $out"
+  fi
+}
+expect_render_error "no --task-data for {TASK_DATA}" "$Q" high
+expect_render_error "relative --task-data" "$Q" high --task-data data/x
+mkdir -p "$T/q-bad1" "$T/q-bad2" "$T/q-bad3"
+printf 'No heading here.\n' > "$T/q-bad1/low.md"
+printf '# Quality: low\nText.\n# Another section\n' > "$T/q-bad2/low.md"
+printf '# Quality: low\nSee {ROOT}/quality/high.md.\n' > "$T/q-bad3/low.md"
+expect_render_error "level text without its heading" "$T/q-bad1" low
+expect_render_error "level text with a second top-level section" "$T/q-bad2" low
+expect_render_error "unknown placeholder" "$T/q-bad3" low
+expect_render_error "missing level text" "$T/q-bad3" standard
+expect_render_error "unknown level" "$Q" medium
+if [ "$ok" -eq 1 ]; then
+  pass "render: a malformed level text or call is an error and leaves the file unchanged"
+else
+  fail "render: a malformed level text or call is an error and leaves the file unchanged" "$detail"
+fi
+
+# --- check -----------------------------------------------------------------
+
+R=$T/evidence-repo
+new_repo "$R"
+printf 'a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n' > "$R/lib.txt"
+printf 'one\n' > "$R/other.txt"
+commit_all "$R" base
+g "$R" checkout -q -b feature
+printf 'a\nb\nc\nd\ne\nf\ng\nh\ni\nJ\n' > "$R/lib.txt"
+commit_all "$R" "feature change"
+C1=$(g "$R" rev-parse HEAD)
+E=$T/evidence.md
+
+write_evidence() {  # <commit> [extra lines...]
+  local c=$1
+  shift
+  {
+    echo "# Evidence"
+    echo "blast-radius | pass | $c | grep -rn lib.txt ."
+    echo "- safety-fact | pass | $c | bash tests/lib.test.sh | tee out.log"
+    echo "rollback | n/a: nothing to roll back, the change is a text edit"
+    for line in "$@"; do
+      echo "$line"
+    done
+  } > "$E"
+}
+
+write_evidence "$C1"
+run check "$E" --level high --base main --repo "$R"
+if [ "$RC" -eq 0 ] && has_line "$OUT" "item=blast-radius fresh at $C1" \
+    && has_line "$OUT" "item=rollback n/a: nothing to roll back, the change is a text edit" \
+    && has_line "$OUT" "verdict=pass: 2 fresh, 1 n/a"; then
+  pass "check: fresh evidence for every required item passes, and n/a passes"
+else
+  fail "check: fresh evidence for every required item passes, and n/a passes" "rc=$RC
+$OUT$ERR"
+fi
+
+write_evidence "$C1" "twice-run | fail | $C1 | bash tests/twice.test.sh"
+run check "$E" --level high --base main --repo "$R"
+OUT_FAIL=$OUT RC_FAIL=$RC
+write_evidence "$C1" "twice-run | unproven | $C1 | not run: no second database"
+run check "$E" --level high --base main --repo "$R"
+if [ "$RC_FAIL" -eq 1 ] && has_line "$OUT_FAIL" "item=twice-run failed at $C1: bash tests/twice.test.sh" \
+    && printf '%s\n' "$OUT_FAIL" | grep -q '^verdict=fail: 1 failed' \
+    && [ "$RC" -eq 1 ] && has_line "$OUT" "item=twice-run unproven at $C1: not run: no second database"; then
+  pass "B7: a failed or unproven item is reported and the check exits non-zero"
+else
+  fail "B7: a failed or unproven item is reported and the check exits non-zero" "rc=$RC_FAIL
+$OUT_FAIL
+rc=$RC
+$OUT"
+fi
+
+write_evidence "$C1"
+printf 'a\nb\nc\nd\ne\nf\ng\nh\nI\nJ\n' > "$R/lib.txt"
+commit_all "$R" "a later change"
+C2=$(g "$R" rev-parse HEAD)
+run check "$E" --level high --base main --repo "$R"
+OUT_STALE=$OUT RC_STALE=$RC
+write_evidence "$C1" "blast-radius | pass | $C2 | grep -rn lib.txt ." "safety-fact | pass | $C2 | bash tests/lib.test.sh"
+run check "$E" --level high --base main --repo "$R"
+if [ "$RC_STALE" -eq 1 ] \
+    && has_line "$OUT_STALE" "item=blast-radius stale at $C1: the branch diff changed since this commit" \
+    && has_line "$OUT_STALE" "item=safety-fact stale at $C1: the branch diff changed since this commit" \
+    && [ "$RC" -eq 0 ] && has_line "$OUT" "item=blast-radius fresh at $C2"; then
+  pass "B8: a later commit makes earlier evidence stale; a rerun line after it is fresh"
+else
+  fail "B8: a later commit makes earlier evidence stale; a rerun line after it is fresh" "rc=$RC_STALE
+$OUT_STALE
+rc=$RC
+$OUT"
+fi
+
+write_evidence "$C2"
+g "$R" checkout -q main
+printf 'two\n' > "$R/other.txt"
+commit_all "$R" "main moves on"
+g "$R" checkout -q feature
+g "$R" rebase -q main
+C3=$(g "$R" rev-parse HEAD)
+run check "$E" --level high --base main --repo "$R"
+if [ "$C3" != "$C2" ] && [ "$RC" -eq 0 ] && has_line "$OUT" "item=safety-fact fresh at $C2"; then
+  pass "B8: the same patch after a rebase is still fresh"
+else
+  fail "B8: the same patch after a rebase is still fresh" "rc=$RC
+$OUT$ERR"
+fi
+
+ok=1 detail=
+for extra in "blast-radius | stale | $C2 | grep -rn lib.txt ." "blast-radius | pass | 0123456789abcdef0123456789abcdef01234567 | grep -rn lib.txt ."; do
+  write_evidence "$C3" "$extra"
+  run check "$E" --level high --base main --repo "$R"
+  if [ "$RC" -ne 1 ] || ! printf '%s\n' "$OUT" | grep -q '^item=blast-radius stale at '; then
+    ok=0
+    detail="$detail
+$extra: rc=$RC $OUT"
+  fi
+done
+if [ "$ok" -eq 1 ]; then
+  pass "B8: evidence marked stale, or at a commit that does not exist, is stale"
+else
+  fail "B8: evidence marked stale, or at a commit that does not exist, is stale" "$detail"
+fi
+
+{
+  echo "blast-radius | pass | $C3 | grep -rn lib.txt ."
+} > "$E"
+run check "$E" --level high --base main --repo "$R"
+OUT_MISS=$OUT RC_MISS=$RC
+run check "$T/no-evidence.md" --level high --base main --repo "$R"
+OUT_ABSENT=$OUT RC_ABSENT=$RC
+run check "$T/no-evidence.md" --level standard --base main --repo "$R"
+if [ "$RC_MISS" -eq 1 ] && has_line "$OUT_MISS" "item=safety-fact missing" \
+    && has_line "$OUT_MISS" "item=rollback missing" \
+    && printf '%s\n' "$OUT_MISS" | grep -q '^verdict=fail: .* 2 missing' \
+    && [ "$RC_ABSENT" -eq 1 ] && has_line "$OUT_ABSENT" "item=blast-radius missing" \
+    && [ "$RC" -eq 0 ] && has_line "$OUT" "verdict=pass: no evidence required at standard and no evidence file"; then
+  pass "B9: a required item without a line, or no evidence file, is reported missing"
+else
+  fail "B9: a required item without a line, or no evidence file, is reported missing" "rc=$RC_MISS
+$OUT_MISS
+rc=$RC_ABSENT
+$OUT_ABSENT
+rc=$RC
+$OUT"
+fi
+
+ok=1 detail=
+while IFS= read -r bad; do
+  write_evidence "$C3" "$bad"
+  run check "$E" --level high --base main --repo "$R"
+  if [ "$RC" -ne 1 ] || ! printf '%s\n' "$OUT" | grep -q '^line=[0-9]* unreadable: '; then
+    ok=0
+    detail="$detail
+'$bad': rc=$RC $OUT"
+  fi
+done <<'EOF'
+All checks passed.
+twice-run | ok | 0123456789abcdef | ran it
+twice-run | pass | HEAD | ran it
+twice-run | pass | abc | ran it
+twice-run | pass | 0123456789abcdef |
+twice-run | pass
+shape | n/a:
+EOF
+if [ "$ok" -eq 1 ]; then
+  pass "B7: an unreadable evidence line is reported and fails the check, never counted as passed"
+else
+  fail "B7: an unreadable evidence line is reported and fails the check, never counted as passed" "$detail"
+fi
+
+ok=1 detail=
+for args in "--level high --repo $R" "--base main --repo $R" "--level high --base no-such-ref --repo $R" "--level high --base main --repo $T/not-a-repo"; do
+  # shellcheck disable=SC2086 # Deliberate split of the argument list.
+  run check "$E" $args
+  if [ "$RC" -ne 2 ]; then
+    ok=0
+    detail="$detail
+$args: rc=$RC $OUT$ERR"
+  fi
+done
+if [ "$ok" -eq 1 ]; then
+  pass "check: a missing level or base, an unknown base or a non-repository is a usage error"
+else
+  fail "check: a missing level or base, an unknown base or a non-repository is a usage error" "$detail"
+fi
+
+# --- level texts with a leading attribution block ---------------------------
+
+QH=$T/quality-header
+mkdir -p "$QH"
+cp "$Q/rules.default" "$Q/low.md" "$Q/standard.md" "$Q/high.md" "$Q/benchmark.md" "$QH/"
+ok=1 detail=
+render_with() {  # <level> <instruction file> - renders from $QH
+  printf '# Task\nWork.\n' > "$2"
+  CORTEX_QUALITY_DIR=$QH "$BASH" "$CQ" render "$2" "$1" --task-data "$T/data/hdr" > /dev/null 2>&1
+}
+render_with high "$T/hdr-without.md"
+{
+  printf '%s\n' '<!-- Adapted from upstream/skills/example/SKILL.md' \
+    '# not a heading, inside the comment' \
+    'Evidence items: bogus' \
+    'License: MIT -->' '' '   '
+  cat "$Q/high.md"
+} > "$QH/high.md"
+render_with high "$T/hdr-with.md"
+cp "$Q/low.md" "$QH/low.md"
+render_with low "$T/hdr-low-without.md"
+{
+  printf '%s\n' '<!-- Adapted from upstream/skills/example/SKILL.md, MIT -->'
+  cat "$Q/low.md"
+} > "$QH/low.md"
+render_with low "$T/hdr-low-with.md"
+if ! cmp -s "$T/hdr-without.md" "$T/hdr-with.md" || ! cmp -s "$T/hdr-low-without.md" "$T/hdr-low-with.md" \
+    || grep -q -e 'Adapted from' -e 'bogus' "$T/hdr-with.md" "$T/hdr-low-with.md"; then
+  ok=0
+  detail="$(cat "$T/hdr-with.md")
+$(cat "$T/hdr-low-with.md")"
+fi
+OUT=$(CORTEX_QUALITY_DIR=$QH "$BASH" "$CQ" check "$T/no-evidence.md" --level high --base main --repo "$R" 2>&1)
+if [ "$ok" -eq 1 ] && has_line "$OUT" "item=blast-radius missing" && has_line "$OUT" "item=rollback missing" \
+    && ! printf '%s\n' "$OUT" | grep -q 'bogus'; then
+  pass "render: a leading comment block is skipped, so the section is the same as without it"
+else
+  fail "render: a leading comment block is skipped, so the section is the same as without it" "$detail
+$OUT"
+fi
+
+mkdir -p "$T/quality-open"
+{
+  printf '%s\n' '<!-- Adapted from upstream/skills/example/SKILL.md' 'License: MIT'
+  cat "$Q/low.md"
+} > "$T/quality-open/low.md"
+printf '# Task\nWork.\n' > "$T/open.md"
+cp "$T/open.md" "$T/open.orig"
+run_open=$(CORTEX_QUALITY_DIR=$T/quality-open "$BASH" "$CQ" render "$T/open.md" low 2>&1)
+rc_open=$?
+if [ "$rc_open" -eq 2 ] && cmp -s "$T/open.md" "$T/open.orig" \
+    && printf '%s' "$run_open" | grep -q "opens a comment on line 1 that no line closes with '-->'"; then
+  pass "render: a leading comment that never closes is refused with a clear message"
+else
+  fail "render: a leading comment that never closes is refused with a clear message" "rc=$rc_open $run_open"
+fi
+
+# --- C4: no model, agent or network program is started ----------------------
+
+STUBS=$T/stubs
+mkdir -p "$STUBS"
+: > "$T/stub.log"
+for name in claude codex opencode pi omp gemini cursor-agent cursor grok kimi agy muse rovo acli devin commandcode polytoken cortex kiro kiro-cli hermes abacusai no-mistakes gh gh-axi curl wget ssh nc python3 node; do
+  printf '#!/bin/sh\necho %s >> "%s"\nexit 1\n' "$name" "$T/stub.log" > "$STUBS/$name"
+  chmod +x "$STUBS/$name"
+done
+printf '# Task\nRotate a password.\n' > "$T/c4.md"
+write_evidence "$C3"
+(
+  PATH=$STUBS:$PATH
+  export PATH CORTEX_PRIVATE_DIR=$P
+  "$BASH" "$CQ" resolve --home-id main --project core
+  "$BASH" "$CQ" floor --text "$T/c4.md"
+  "$BASH" "$CQ" floor --diff main..feature --repo "$R"
+  "$BASH" "$CQ" render "$T/c4.md" off
+  "$BASH" "$CQ" render "$T/c4.md" high --task-data "$T/data/c4"
+  "$BASH" "$CQ" render "$T/c4.md" low
+  "$BASH" "$CQ" check "$E" --level high --base main --repo "$R"
+  "$BASH" "$CQ" --help
+) > "$T/c4.out" 2>&1
+if [ ! -s "$T/stub.log" ] && grep -q '^verdict=pass' "$T/c4.out"; then
+  pass "C4: no subcommand starts a model, an agent or a network program"
+else
+  fail "C4: no subcommand starts a model, an agent or a network program" "started: $(tr '\n' ' ' < "$T/stub.log")
+$(cat "$T/c4.out")"
+fi
+
+run --help
+if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q '^Usage: cortex-quality.sh resolve'; then
+  pass "help: --help prints the usage"
+else
+  fail "help: --help prints the usage" "$OUT$ERR"
+fi
+
+echo "$((CASES - FAILS)) of $CASES cases passed"
+[ "$FAILS" -eq 0 ]

@@ -1,0 +1,900 @@
+#!/usr/bin/env bash
+# cortex-quality.sh - the deterministic half of the Cortex quality layer:
+# which quality mode applies, which risk level a task or a diff implies,
+# appending a level's text to worker instructions once, and whether a
+# worker's evidence still matches the code being delivered.
+#
+# Usage: cortex-quality.sh resolve [--home-id <id>] [--project <name>]
+#        cortex-quality.sh floor --text <file>
+#        cortex-quality.sh floor --diff <range> [--repo <dir>]
+#        cortex-quality.sh render <instruction-file> <level> [--task-data <dir>]
+#        cortex-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
+#        cortex-quality.sh -h | --help
+#
+#   resolve  the mode (off, auto, strict) and minimum level from quality.conf
+#            in the private layer; no private layer or no file means off
+#   floor    the level implied by the words of a task text, or by the paths
+#            and lines of a diff, matched against the rule lists
+#   render   append one `# Quality: <level>` section to an instruction file;
+#            a no-op when one is already there, and under level off
+#   check    verdict on an evidence file: failed, stale, missing or
+#            unreadable items are reported and exit 1
+#
+# Levels are low, standard and high. Output is one `key=value` line per fact.
+#
+# Exit status:
+#   0  done (check: every required item is fresh or n/a)
+#   1  check only: at least one item failed, is stale, unproven, missing or
+#      unreadable
+#   2  usage error, malformed settings, rules or level text, or a git failure
+#
+# Environment:
+#   CORTEX_QUALITY_DIR      folder holding rules.default and the level texts
+#                           (default: the quality/ folder beside this bin/)
+#   CORTEX_PRIVATE_DIR      the private layer folder; when set, the pointer
+#                           file is not read
+#   CORTEX_PRIVATE_POINTER  the pointer file naming the private layer
+#                           (default: <config>/cortex-private)
+#   FM_HOME                 the home whose config holds the pointer (default:
+#                           the repository root above cortex/)
+#   FM_CONFIG_OVERRIDE      that home's config folder (default: $FM_HOME/config)
+#
+# cortex/docs/quality-script.md owns the complete interface: every argument,
+# output line, file format and exit code. This script starts no model, no
+# agent and no network request, and writes nothing except render's append.
+set -eu
+export LC_ALL=C
+
+usage() {
+  # The whole leading comment block, ending at the first non-comment line.
+  sed -n '2,${/^#/!q;p;}' "$0" | sed 's/^# \{0,1\}//'
+}
+
+die() {  # <message>
+  echo "cortex-quality: $1" >&2
+  exit 2
+}
+
+die_usage() {  # <message>
+  echo "cortex-quality: $1" >&2
+  echo "usage: cortex-quality.sh resolve|floor|render|check ... (see --help)" >&2
+  exit 2
+}
+
+CQ_SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+CQ_CORTEX_DIR=$(cd "$CQ_SCRIPT_DIR/.." && pwd)
+CQ_CODE_ROOT=$(cd "$CQ_CORTEX_DIR/.." && pwd)
+CQ_QUALITY_DIR=${CORTEX_QUALITY_DIR:-$CQ_CORTEX_DIR/quality}
+
+CQ_HEADING_LIB=$CQ_CODE_ROOT/bin/fm-brief-heading-lib.sh
+[ -f "$CQ_HEADING_LIB" ] || die "missing $CQ_HEADING_LIB, which reads instruction sections"
+# shellcheck source=bin/fm-brief-heading-lib.sh
+. "$CQ_HEADING_LIB"
+
+CQ_TMP=
+cq_cleanup() {
+  [ -z "$CQ_TMP" ] || rm -rf "$CQ_TMP"
+}
+trap cq_cleanup EXIT
+
+cq_tmpdir() {
+  [ -n "$CQ_TMP" ] || CQ_TMP=$(mktemp -d "${TMPDIR:-/tmp}/cortex-quality.XXXXXX") \
+    || die "cannot create a temporary folder"
+}
+
+# Level ordering.
+cq_level_rank() {  # <level>
+  case $1 in
+    low) echo 1 ;;
+    standard) echo 2 ;;
+    high) echo 3 ;;
+    *) echo 0 ;;
+  esac
+}
+
+cq_is_level() {  # <word>
+  case $1 in
+    low|standard|high) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+cq_lower() {  # <text>
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+cq_trim() {  # <text> - strips leading and trailing blanks; sets CQ_TRIMMED
+  CQ_TRIMMED=$1
+  CQ_TRIMMED=${CQ_TRIMMED#"${CQ_TRIMMED%%[![:space:]]*}"}
+  CQ_TRIMMED=${CQ_TRIMMED%"${CQ_TRIMMED##*[![:space:]]}"}
+}
+
+# --- private layer ---------------------------------------------------------
+
+# Sets CQ_PRIVATE_DIR to the private layer folder, or to empty when the home
+# has none. A pointer that exists but does not name a folder is an error.
+cq_private_resolve() {
+  local home config pointer path extra
+  CQ_PRIVATE_DIR=
+  if [ -n "${CORTEX_PRIVATE_DIR:-}" ]; then
+    [ -d "$CORTEX_PRIVATE_DIR" ] || die "CORTEX_PRIVATE_DIR '$CORTEX_PRIVATE_DIR' is not a folder"
+    CQ_PRIVATE_DIR=$CORTEX_PRIVATE_DIR
+    return 0
+  fi
+  home=${FM_HOME:-$CQ_CODE_ROOT}
+  config=${FM_CONFIG_OVERRIDE:-$home/config}
+  pointer=${CORTEX_PRIVATE_POINTER:-$config/cortex-private}
+  if [ ! -e "$pointer" ] && [ ! -L "$pointer" ]; then
+    return 0
+  fi
+  [ -f "$pointer" ] && [ -r "$pointer" ] || die "private layer pointer '$pointer' is not a readable file"
+  path=$(sed -n '1p' "$pointer" | tr -d '\r')
+  extra=$(sed -n '2,$p' "$pointer" | tr -d '[:space:]')
+  [ -z "$extra" ] || die "private layer pointer '$pointer' must hold one line, the folder's absolute path"
+  case $path in
+    /*) ;;
+    *) die "private layer pointer '$pointer' must hold an absolute path, found '$path'" ;;
+  esac
+  [ -d "$path" ] || die "private layer pointer '$pointer' names '$path', which is not a folder"
+  CQ_PRIVATE_DIR=$path
+}
+
+# --- resolve ---------------------------------------------------------------
+
+cq_conf_error() {  # <line-number> <message> - about the file in CQ_CONF
+  die "$CQ_CONF:$1: $2"
+}
+
+cmd_resolve() {
+  local home_id='' project='' conf n line kw name mode min tok
+  local default_mode='' default_min='' home_mode='' home_min='' project_mode='' project_min=''
+  local default_seen=0 seen_homes=' ' seen_projects=' '
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      -h|--help) usage; exit 0 ;;
+      --home-id)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--home-id requires a value"
+        home_id=$2; shift 2 ;;
+      --project)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--project requires a value"
+        project=$2; shift 2 ;;
+      *) die_usage "resolve: unexpected argument '$1'" ;;
+    esac
+  done
+
+  cq_private_resolve
+  if [ -z "$CQ_PRIVATE_DIR" ]; then
+    printf 'mode=off\nmin=none\nsource=none (no private layer)\n'
+    return 0
+  fi
+  conf=$CQ_PRIVATE_DIR/quality.conf
+  CQ_CONF=$conf
+  if [ ! -e "$conf" ] && [ ! -L "$conf" ]; then
+    printf 'mode=off\nmin=none\nsource=none (no quality.conf)\n'
+    return 0
+  fi
+  [ -f "$conf" ] && [ -r "$conf" ] || die "'$conf' is not a readable file"
+
+  # Every line is validated, including lines for other homes and projects, so
+  # a mistake anywhere in the file is reported on the first run that reads it.
+  n=0
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line=${line%$'\r'}
+    cq_trim "$line"
+    line=$CQ_TRIMMED
+    case $line in
+      ''|'#'*) continue ;;
+    esac
+    set -f
+    # shellcheck disable=SC2086 # Deliberate word split of one settings line.
+    set -- $line
+    set +f
+    kw=$1
+    shift
+    name=
+    case $kw in
+      default) ;;
+      home|project)
+        [ "$#" -ge 1 ] || cq_conf_error "$n" "'$kw' needs a name and a mode"
+        name=$1
+        shift ;;
+      *) cq_conf_error "$n" "unknown keyword '$kw' (expected default, home or project)" ;;
+    esac
+    [ "$#" -ge 1 ] || cq_conf_error "$n" "'$kw' needs a mode (off, auto or strict)"
+    mode=$1
+    shift
+    case $mode in
+      off|auto|strict) ;;
+      *) cq_conf_error "$n" "unknown mode '$mode' (expected off, auto or strict)" ;;
+    esac
+    min=
+    if [ "$#" -ge 1 ]; then
+      tok=$1
+      shift
+      case $tok in
+        min=*) min=${tok#min=} ;;
+        *) cq_conf_error "$n" "unexpected '$tok' (expected min=<level> or nothing)" ;;
+      esac
+      cq_is_level "$min" || cq_conf_error "$n" "unknown level '$min' (expected low, standard or high)"
+      [ "$mode" != off ] || cq_conf_error "$n" "min= has no effect under off"
+      [ "$mode" != strict ] || [ "$min" != low ] \
+        || cq_conf_error "$n" "strict means a minimum of at least standard; min=low contradicts it"
+    fi
+    [ "$#" -eq 0 ] || cq_conf_error "$n" "unexpected '$1' after the mode and minimum"
+    case $kw in
+      default)
+        [ "$default_seen" -eq 0 ] || cq_conf_error "$n" "a second default line"
+        default_seen=1
+        default_mode=$mode
+        default_min=$min ;;
+      home)
+        case $seen_homes in
+          *" $name "*) cq_conf_error "$n" "a second line for home '$name'" ;;
+        esac
+        seen_homes="$seen_homes$name "
+        if [ "$name" = "$home_id" ]; then
+          home_mode=$mode
+          home_min=$min
+        fi ;;
+      project)
+        case $seen_projects in
+          *" $name "*) cq_conf_error "$n" "a second line for project '$name'" ;;
+        esac
+        seen_projects="$seen_projects$name "
+        if [ "$name" = "$project" ]; then
+          project_mode=$mode
+          project_min=$min
+        fi ;;
+    esac
+  done < "$conf"
+
+  local source
+  if [ -n "$project_mode" ]; then
+    mode=$project_mode; min=$project_min; source="project $project"
+  elif [ -n "$home_mode" ]; then
+    mode=$home_mode; min=$home_min; source="home $home_id"
+  elif [ "$default_seen" -eq 1 ]; then
+    mode=$default_mode; min=$default_min; source=default
+  else
+    mode=off; min=; source="none (no matching line)"
+  fi
+  case $mode in
+    off) min=none ;;
+    auto) [ -n "$min" ] || min=low ;;
+    strict) [ -n "$min" ] || min=standard ;;
+  esac
+  printf 'mode=%s\nmin=%s\nsource=%s\n' "$mode" "$min" "$source"
+}
+
+# --- rules -----------------------------------------------------------------
+
+# Validates one rules file and appends its rules to $CQ_TMP/rules as
+# class<TAB>kind<TAB>label<TAB>pattern lines.
+cq_rules_load() {  # <file>
+  local file=$1 n=0 line class kind label pattern rc
+  [ -f "$file" ] && [ -r "$file" ] || die "rules file '$file' is not a readable file"
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line=${line%$'\r'}
+    cq_trim "$line"
+    line=$CQ_TRIMMED
+    case $line in
+      ''|'#'*) continue ;;
+    esac
+    class='' kind='' label='' pattern=''
+    read -r class kind label pattern <<EOF
+$line
+EOF
+    case $class in
+      low|standard|high|benchmark) ;;
+      *) die "$file:$n: unknown class '$class' (expected low, standard, high or benchmark)" ;;
+    esac
+    case $kind in
+      word|path|line) ;;
+      *) die "$file:$n: unknown kind '$kind' (expected word, path or line)" ;;
+    esac
+    [ "$class" != benchmark ] || [ "$kind" = word ] \
+      || die "$file:$n: a benchmark rule must be a word rule"
+    [ "$kind" != line ] || [ "$class" = high ] || [ "$class" = standard ] \
+      || die "$file:$n: a line rule must be high or standard"
+    case $label in
+      ''|-*|*[!a-z0-9-]*) die "$file:$n: label '$label' must be lowercase letters, digits and hyphens" ;;
+    esac
+    [ -n "$pattern" ] || die "$file:$n: rule '$label' has no pattern"
+    rc=0
+    grep -E -e "$pattern" </dev/null >/dev/null 2>&1 || rc=$?
+    [ "$rc" -ne 2 ] || die "$file:$n: rule '$label' has an invalid extended regular expression"
+    if printf '\n' | grep -E -x -e "$pattern" >/dev/null 2>&1; then
+      die "$file:$n: rule '$label' matches the empty string, so it would match everything"
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$class" "$kind" "$label" "$pattern" >> "$CQ_TMP/rules"
+  done < "$file"
+}
+
+cq_rules_all() {
+  cq_tmpdir
+  : > "$CQ_TMP/rules"
+  cq_rules_load "$CQ_QUALITY_DIR/rules.default"
+  cq_private_resolve
+  if [ -n "$CQ_PRIVATE_DIR" ] && { [ -e "$CQ_PRIVATE_DIR/quality-rules" ] || [ -L "$CQ_PRIVATE_DIR/quality-rules" ]; }; then
+    cq_rules_load "$CQ_PRIVATE_DIR/quality-rules"
+  fi
+}
+
+# Word and line patterns match whole words: not preceded or followed by a
+# letter, digit or underscore.
+cq_whole_word() {  # <pattern>
+  printf '(^|[^[:alnum:]_])(%s)([^[:alnum:]_]|$)' "$1"
+}
+
+# First match of a whole-word pattern in a file, with the boundary trimmed.
+cq_first_word_match() {  # <pattern> <file>
+  local raw hit
+  raw=$(grep -o -i -E -e "$(cq_whole_word "$1")" "$2" 2>/dev/null | sed -n '1p') || true
+  hit=${raw#[^[:alnum:]_]}
+  hit=${hit%[^[:alnum:]_]}
+  printf '%s' "${hit:-$raw}"
+}
+
+# --- floor --text ----------------------------------------------------------
+
+cq_floor_text() {  # <file>
+  local file=$1 scope class kind label pattern hit
+  local has_high=0 has_standard=0 has_low=0 has_bench=0
+  [ -f "$file" ] && [ -r "$file" ] || die "task text '$file' is not a readable file"
+  cq_rules_all
+
+  if fm_brief_heading_present "$file" "# Task"; then
+    scope='task-section'
+    fm_brief_heading_body "$file" "# Task" > "$CQ_TMP/text"
+  else
+    scope='whole-file'
+    cat "$file" > "$CQ_TMP/text"
+  fi
+
+  # The declaration: an optional list marker or bold, then `Quality:`.
+  local decl_re='^[[:space:]]*([-*+][[:space:]]+)?(\*\*)?Quality:(\*\*)?'
+  local declared='' reason='' count decl rest
+  count=$(grep -c -E -e "$decl_re" "$CQ_TMP/text" || true)
+  [ "$count" -le 1 ] || die "task text '$file' has $count Quality: lines; keep one"
+  if [ "$count" -eq 1 ]; then
+    decl=$(grep -E -e "$decl_re" "$CQ_TMP/text" | tr -d '\r')
+    rest=${decl#*Quality:}
+    rest=${rest#\*\*}
+    cq_trim "$rest"
+    rest=$CQ_TRIMMED
+    declared=${rest%%[[:space:]]*}
+    rest=${rest#"$declared"}
+    declared=$(cq_lower "$declared")
+    cq_is_level "$declared" \
+      || die "task text '$file': 'Quality: $declared' names no level (expected low, standard or high)"
+    cq_trim "$rest"
+    rest=$CQ_TRIMMED
+    case $rest in
+      '') ;;
+      -*)
+        cq_trim "${rest#-}"
+        reason=$CQ_TRIMMED
+        [ -n "$reason" ] || die "task text '$file': 'Quality: $declared -' has an empty reason" ;;
+      *) die "task text '$file': expected 'Quality: <level> - <reason>', found 'Quality: $declared $rest'" ;;
+    esac
+  fi
+
+  # Word rules read the text as one line, without the declaration, so a phrase
+  # broken across lines still matches and a reason never sets the floor.
+  grep -v -E -e "$decl_re" "$CQ_TMP/text" | tr '\n\r' '  ' > "$CQ_TMP/joined" || true
+  printf '\n' >> "$CQ_TMP/joined"
+  : > "$CQ_TMP/matches"
+  while IFS="$(printf '\t')" read -r class kind label pattern; do
+    [ "$kind" = word ] || continue
+    hit=$(cq_first_word_match "$pattern" "$CQ_TMP/joined")
+    [ -n "$hit" ] || continue
+    printf 'match=%s word %s: %s\n' "$class" "$label" "$hit" >> "$CQ_TMP/matches"
+    case $class in
+      high) has_high=1 ;;
+      standard) has_standard=1 ;;
+      low) has_low=1 ;;
+      benchmark) has_bench=1 ;;
+    esac
+  done < "$CQ_TMP/rules"
+
+  local floor level note=''
+  if [ "$has_high" -eq 1 ]; then
+    floor=high
+  elif [ "$has_standard" -eq 1 ] || [ "$has_bench" -eq 1 ]; then
+    floor=standard
+  elif [ "$has_low" -eq 1 ]; then
+    floor=low
+  else
+    floor=standard
+  fi
+  level=$floor
+  if [ -n "$declared" ]; then
+    if [ "$(cq_level_rank "$declared")" -gt "$(cq_level_rank "$floor")" ]; then
+      level=$declared
+    elif [ "$(cq_level_rank "$declared")" -lt "$(cq_level_rank "$floor")" ]; then
+      if [ -n "$reason" ]; then
+        level=$declared
+      else
+        note="declared $declared ignored: lowering below the $floor floor needs a reason"
+      fi
+    fi
+  fi
+
+  printf 'level=%s\nfloor=%s\nscope=%s\n' "$level" "$floor" "$scope"
+  [ -z "$declared" ] || printf 'declared=%s\n' "$declared"
+  [ -z "$reason" ] || printf 'reason=%s\n' "$reason"
+  [ -z "$note" ] || printf 'note=%s\n' "$note"
+  if [ "$has_bench" -eq 1 ]; then
+    echo "benchmark=yes"
+  else
+    echo "benchmark=no"
+  fi
+  cat "$CQ_TMP/matches"
+}
+
+# --- floor --diff ----------------------------------------------------------
+
+cq_git_repo() {  # <dir>
+  [ -d "$1" ] || die "repository '$1' is not a folder"
+  git -C "$1" rev-parse --git-dir >/dev/null 2>&1 || die "'$1' is not inside a git repository"
+}
+
+cq_floor_diff() {  # <range> <repo>
+  local range=$1 repo=$2 err class kind label pattern
+  local has_high=0 has_standard=0 total pure_low
+  cq_git_repo "$repo"
+  cq_rules_all
+
+  if ! git -C "$repo" diff --name-only --no-renames --no-ext-diff -z "$range" -- \
+      > "$CQ_TMP/paths0" 2> "$CQ_TMP/err"; then
+    err=$(sed -n '1p' "$CQ_TMP/err")
+    die "git diff '$range' failed: $err"
+  fi
+  tr '\0' '\n' < "$CQ_TMP/paths0" | sed '/^$/d' > "$CQ_TMP/paths"
+  git -C "$repo" diff -U0 --no-color --no-ext-diff --no-textconv --no-renames \
+      --src-prefix=a/ --dst-prefix=b/ "$range" -- 2> "$CQ_TMP/err" \
+    | awk -v pathsfile="$CQ_TMP/line-paths" -v contentfile="$CQ_TMP/line-content" '
+        /^diff --git / { inhunk = 0; path = ""; next }
+        !inhunk && /^--- / { p = substr($0, 5); if (p != "/dev/null") { sub(/^a\//, "", p); path = p }; next }
+        !inhunk && /^\+\+\+ / { p = substr($0, 5); if (p != "/dev/null") { sub(/^b\//, "", p); path = p }; next }
+        /^@@/ { inhunk = 1; next }
+        inhunk && /^[-+]/ { print path > pathsfile; print substr($0, 2) > contentfile; next }
+      ' || die "git diff '$range' failed: $(sed -n '1p' "$CQ_TMP/err")"
+  [ -f "$CQ_TMP/line-paths" ] || : > "$CQ_TMP/line-paths"
+  [ -f "$CQ_TMP/line-content" ] || : > "$CQ_TMP/line-content"
+
+  : > "$CQ_TMP/matches"
+  : > "$CQ_TMP/low-files"
+  : > "$CQ_TMP/other-files"
+  while IFS="$(printf '\t')" read -r class kind label pattern; do
+    case $kind in
+      path)
+        grep -i -E -e "$pattern" "$CQ_TMP/paths" > "$CQ_TMP/hits" 2>/dev/null || true
+        [ -s "$CQ_TMP/hits" ] || continue
+        sed "s|^|match=$class path $label: |" "$CQ_TMP/hits" >> "$CQ_TMP/matches"
+        case $class in
+          low) cat "$CQ_TMP/hits" >> "$CQ_TMP/low-files" ;;
+          high) has_high=1; cat "$CQ_TMP/hits" >> "$CQ_TMP/other-files" ;;
+          *) has_standard=1; cat "$CQ_TMP/hits" >> "$CQ_TMP/other-files" ;;
+        esac ;;
+      line)
+        grep -n -i -E -e "$(cq_whole_word "$pattern")" "$CQ_TMP/line-content" 2>/dev/null \
+          | cut -d: -f1 > "$CQ_TMP/nums" || true
+        [ -s "$CQ_TMP/nums" ] || continue
+        # The first matching changed line in each file.
+        awk -v class="$class" -v label="$label" \
+            -v pathsfile="$CQ_TMP/line-paths" -v contentfile="$CQ_TMP/line-content" '
+          FNR == NR { want[$1] = 1; next }
+          END {
+            n = 0
+            while ((getline p < pathsfile) > 0) {
+              n++
+              getline c < contentfile
+              if (!(n in want) || (p in seen)) continue
+              seen[p] = 1
+              sub(/^[ \t]+/, "", c)
+              if (length(c) > 120) c = substr(c, 1, 117) "..."
+              printf "match=%s line %s: %s: %s\n", class, label, p, c
+            }
+          }
+        ' "$CQ_TMP/nums" /dev/null >> "$CQ_TMP/matches"
+        awk 'FNR == NR { want[$1] = 1; next } (FNR in want) { print }' \
+          "$CQ_TMP/nums" "$CQ_TMP/line-paths" >> "$CQ_TMP/other-files"
+        if [ "$class" = high ]; then
+          has_high=1
+        else
+          has_standard=1
+        fi ;;
+    esac
+  done < "$CQ_TMP/rules"
+
+  total=$(sort -u "$CQ_TMP/paths" | wc -l | tr -d ' ')
+  sort -u "$CQ_TMP/low-files" > "$CQ_TMP/low-sorted"
+  sort -u "$CQ_TMP/other-files" > "$CQ_TMP/other-sorted"
+  pure_low=$(comm -23 "$CQ_TMP/low-sorted" "$CQ_TMP/other-sorted" | wc -l | tr -d ' ')
+
+  local level
+  if [ "$has_high" -eq 1 ]; then
+    level=high
+  elif [ "$total" -gt 0 ] && [ "$pure_low" -eq "$total" ]; then
+    level=low
+  else
+    level=standard
+  fi
+  printf 'level=%s\nfiles=%s\nlow-files=%s\n' "$level" "$total" "$pure_low"
+  cat "$CQ_TMP/matches"
+}
+
+cmd_floor() {
+  local text='' range='' repo=. mode=''
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      -h|--help) usage; exit 0 ;;
+      --text)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--text requires a file"
+        [ -z "$mode" ] || die_usage "floor takes one of --text or --diff"
+        mode='text'; text=$2; shift 2 ;;
+      --diff)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--diff requires a revision range"
+        [ -z "$mode" ] || die_usage "floor takes one of --text or --diff"
+        mode='diff'; range=$2; shift 2 ;;
+      --repo)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--repo requires a folder"
+        repo=$2; shift 2 ;;
+      *) die_usage "floor: unexpected argument '$1'" ;;
+    esac
+  done
+  case $mode in
+    text)
+      [ "$repo" = . ] || die_usage "--repo applies only to floor --diff"
+      cq_floor_text "$text" ;;
+    diff) cq_floor_diff "$range" "$repo" ;;
+    *) die_usage "floor needs --text <file> or --diff <range>" ;;
+  esac
+}
+
+# --- render ----------------------------------------------------------------
+
+# Sets CQ_QUALITY_ABS to the absolute path of the quality folder.
+cq_quality_abs() {
+  [ -d "$CQ_QUALITY_DIR" ] || die "quality folder '$CQ_QUALITY_DIR' is not a folder"
+  CQ_QUALITY_ABS=$(cd "$CQ_QUALITY_DIR" && pwd) || die "cannot enter quality folder '$CQ_QUALITY_DIR'"
+}
+
+# Replaces every occurrence of a token; no character in the value is special.
+cq_subst() {  # <text> <token> <value>
+  local text=$1 token=$2 value=$3 out=''
+  while :; do
+    case $text in
+      *"$token"*) ;;
+      *) break ;;
+    esac
+    out=$out${text%%"$token"*}$value
+    text=${text#*"$token"}
+  done
+  printf '%s' "$out$text"
+}
+
+# Reads a level text into $CQ_TMP/level.md and sets CQ_LEVEL_TEXT to that
+# path. A leading attribution block is not part of the text: when line 1
+# starts with `<!--`, every line through the first one ending with `-->` is
+# dropped, with the blank lines right after it. The rest must start with its
+# own heading and hold no other top-level heading; dies otherwise.
+cq_level_text() {  # <file> <level>
+  local file=$1 level=$2 text rc=0 first body rest
+  [ -f "$file" ] && [ -r "$file" ] || die "level text '$file' is not a readable file"
+  cq_tmpdir
+  text=$CQ_TMP/level.md
+  tr -d '\r' < "$file" | awk '
+    NR == 1 && substr($0, 1, 4) == "<!--" { inside = 1 }
+    inside { if ($0 ~ /-->$/) { inside = 0; after = 1 }; next }
+    after && $0 ~ /^[ \t]*$/ { next }
+    { after = 0; print }
+    END { if (inside) exit 3 }
+  ' > "$text" || rc=$?
+  [ "$rc" -ne 3 ] || die "level text '$file' opens a comment on line 1 that no line closes with '-->'"
+  [ "$rc" -eq 0 ] || die "cannot read level text '$file'"
+  first=$(sed -n '1p' "$text")
+  [ "$first" = "# Quality: $level" ] \
+    || die "level text '$file' must start with the line '# Quality: $level', after any leading comment block"
+  body=$(fm_brief_heading_body "$text" "# Quality: $level")
+  rest=$(sed '1d' "$text")
+  [ "$body" = "$rest" ] || die "level text '$file' holds a second top-level heading; it must be one section"
+  CQ_LEVEL_TEXT=$text
+}
+
+cmd_render() {
+  local file='' level='' task_data='' positional=0
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      -h|--help) usage; exit 0 ;;
+      --task-data)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--task-data requires a folder"
+        task_data=$2; shift 2 ;;
+      -*) die_usage "render: unexpected option '$1'" ;;
+      *)
+        positional=$((positional + 1))
+        case $positional in
+          1) file=$1 ;;
+          2) level=$1 ;;
+          *) die_usage "render: unexpected argument '$1'" ;;
+        esac
+        shift ;;
+    esac
+  done
+  [ -n "$file" ] && [ -n "$level" ] || die_usage "render needs <instruction-file> <level>"
+  case $level in
+    off) echo "render=off"; return 0 ;;
+    low|standard|high) ;;
+    *) die_usage "render: unknown level '$level' (expected off, low, standard or high)" ;;
+  esac
+  [ -f "$file" ] && [ -r "$file" ] && [ -w "$file" ] \
+    || die "instruction file '$file' is not a readable and writable file"
+
+  local present
+  for present in low standard high; do
+    if fm_brief_heading_present "$file" "# Quality: $present"; then
+      echo "render=present $present"
+      return 0
+    fi
+  done
+
+  local quality text_file content unknown sep=''
+  cq_quality_abs
+  quality=$CQ_QUALITY_ABS
+  text_file=$quality/$level.md
+  cq_level_text "$text_file" "$level"
+  content=$(cat "$CQ_LEVEL_TEXT")
+  content=$(cq_subst "$content" '{QUALITY}' "$quality")
+  case $content in
+    *'{TASK_DATA}'*)
+      [ -n "$task_data" ] || die "level text '$text_file' names {TASK_DATA}; pass --task-data <dir>"
+      case $task_data in
+        /*) ;;
+        *) die "--task-data must be an absolute path, found '$task_data'" ;;
+      esac
+      content=$(cq_subst "$content" '{TASK_DATA}' "${task_data%/}") ;;
+  esac
+  unknown=$(printf '%s\n' "$content" | grep -o -E -e '[{][A-Z][A-Z_]*[}]' | sed -n '1p') || true
+  [ -z "$unknown" ] || die "level text '$text_file' holds the unknown placeholder $unknown"
+
+  if [ -s "$file" ]; then
+    if [ "$(tail -c 1 "$file" | wc -l | tr -d ' ')" -eq 0 ]; then
+      sep=$'\n\n'
+    else
+      sep=$'\n'
+    fi
+  fi
+  printf '%s%s\n' "$sep" "$content" >> "$file"
+  echo "render=added $level"
+}
+
+# --- check -----------------------------------------------------------------
+
+# Sets CQ_REQUIRED to the evidence items a level text names on its
+# `Evidence items:` line, separated by spaces; empty when it names none.
+cq_required_items() {  # <level>
+  local file count line list item
+  CQ_REQUIRED=
+  cq_quality_abs
+  file=$CQ_QUALITY_ABS/$1.md
+  cq_level_text "$file" "$1"
+  count=$(grep -c -E -e '^[[:space:]]*([-*+][[:space:]]+)?Evidence items:' "$CQ_LEVEL_TEXT" || true)
+  [ "$count" -le 1 ] || die "level text '$file' has $count Evidence items: lines; keep one"
+  [ "$count" -eq 1 ] || return 0
+  line=$(grep -E -e '^[[:space:]]*([-*+][[:space:]]+)?Evidence items:' "$CQ_LEVEL_TEXT")
+  list=${line#*Evidence items:}
+  list=$(printf '%s' "$list" | tr ',`' '  ')
+  list=${list%.}
+  set -f
+  for item in $list; do
+    item=${item%.}
+    case $item in
+      ''|-*|*[!a-z0-9-]*) set +f; die "level text '$file': evidence item '$item' must be lowercase letters, digits and hyphens" ;;
+    esac
+    CQ_REQUIRED="$CQ_REQUIRED $item"
+  done
+  set +f
+}
+
+# The patch id of the branch diff at <commit>: the diff from its merge base
+# with the base commit to it. Prints "none" for an empty diff.
+cq_patch_id() {  # <repo> <base-commit> <commit>
+  local mb id
+  mb=$(git -C "$1" merge-base "$2" "$3" 2>/dev/null) || return 1
+  id=$(git -C "$1" diff --no-color --no-ext-diff --no-textconv --no-renames --binary \
+        --src-prefix=a/ --dst-prefix=b/ "$mb" "$3" -- | git -C "$1" patch-id --stable | awk '{print $1}') || return 1
+  printf '%s\n' "${id:-none}"
+}
+
+cmd_check() {
+  local evidence='' level='' base='' repo=.
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      -h|--help) usage; exit 0 ;;
+      --level)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--level requires a level"
+        level=$2; shift 2 ;;
+      --base)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--base requires a ref"
+        base=$2; shift 2 ;;
+      --repo)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--repo requires a folder"
+        repo=$2; shift 2 ;;
+      -*) die_usage "check: unexpected option '$1'" ;;
+      *)
+        [ -z "$evidence" ] || die_usage "check: unexpected argument '$1'"
+        evidence=$1; shift ;;
+    esac
+  done
+  [ -n "$evidence" ] || die_usage "check needs <evidence-file>"
+  [ -n "$level" ] || die_usage "check needs --level <low|standard|high>"
+  [ -n "$base" ] || die_usage "check needs --base <ref>"
+  cq_is_level "$level" || die_usage "check: unknown level '$level' (expected low, standard or high)"
+  cq_git_repo "$repo"
+
+  local required head base_commit current
+  cq_required_items "$level"
+  required=$CQ_REQUIRED
+  head=$(git -C "$repo" rev-parse --verify --quiet 'HEAD^{commit}') || die "'$repo' has no HEAD commit"
+  base_commit=$(git -C "$repo" rev-parse --verify --quiet "$base^{commit}") \
+    || die "base '$base' is not a commit in '$repo'"
+  current=$(cq_patch_id "$repo" "$base_commit" "$head") \
+    || die "cannot compute the patch id of HEAD against '$base' (no merge base?)"
+  printf 'head=%s\npatch=%s\n' "$head" "$current"
+
+  if [ ! -e "$evidence" ] && [ -z "$required" ]; then
+    echo "verdict=pass: no evidence required at $level and no evidence file"
+    return 0
+  fi
+
+  # Parallel arrays: item ids in first-seen order and the last line for each.
+  local ids=() kinds=() details=() commits=() bad=()
+  local n=0 line t item f2 rest result commit command i found
+  if [ -e "$evidence" ]; then
+    [ -f "$evidence" ] && [ -r "$evidence" ] || die "evidence file '$evidence' is not a readable file"
+    while IFS= read -r line || [ -n "$line" ]; do
+      n=$((n + 1))
+      line=${line%$'\r'}
+      cq_trim "$line"
+      t=$CQ_TRIMMED
+      case $t in
+        ''|'#'*) continue ;;
+        '- '*|'* '*) t=${t#??} ;;
+      esac
+      case $t in
+        *'|'*) ;;
+        *) bad+=("line=$n unreadable: expected '<item> | <result> | <commit> | <command>' or '<item> | n/a: <reason>'"); continue ;;
+      esac
+      cq_trim "${t%%|*}"
+      item=$(cq_lower "$CQ_TRIMMED")
+      rest=${t#*|}
+      case $item in
+        ''|-*|*[!a-z0-9-]*) bad+=("line=$n unreadable: item '$item' must be lowercase letters, digits and hyphens"); continue ;;
+      esac
+      cq_trim "${rest%%|*}"
+      f2=$CQ_TRIMMED
+      case $(cq_lower "$f2") in
+        n/a:*)
+          cq_trim "${rest#*[nN]/[aA]:}"
+          if [ -z "$CQ_TRIMMED" ]; then
+            bad+=("line=$n unreadable: n/a for '$item' needs a reason"); continue
+          fi
+          result=n/a; commit=; command=$CQ_TRIMMED ;;
+        *)
+          result=$(cq_lower "$f2")
+          case $result in
+            pass|fail|stale|unproven) ;;
+            *) bad+=("line=$n unreadable: result '$f2' for '$item' (expected pass, fail, stale, unproven or n/a: <reason>)"); continue ;;
+          esac
+          case $rest in
+            *'|'*'|'*) ;;
+            *) bad+=("line=$n unreadable: '$item' needs '<result> | <commit> | <command>'"); continue ;;
+          esac
+          rest=${rest#*|}
+          cq_trim "${rest%%|*}"
+          commit=$(cq_lower "$CQ_TRIMMED")
+          cq_trim "${rest#*|}"
+          command=$CQ_TRIMMED
+          case $commit in
+            *[!0-9a-f]*|'') bad+=("line=$n unreadable: commit '$commit' for '$item' must be a hexadecimal commit id"); continue ;;
+          esac
+          if [ "${#commit}" -lt 7 ] || [ "${#commit}" -gt 64 ]; then
+            bad+=("line=$n unreadable: commit '$commit' for '$item' must be 7 to 64 hexadecimal characters"); continue
+          fi
+          if [ -z "$command" ]; then
+            bad+=("line=$n unreadable: '$item' has no command"); continue
+          fi ;;
+      esac
+      found=-1
+      i=0
+      while [ "$i" -lt "${#ids[@]}" ]; do
+        if [ "${ids[$i]}" = "$item" ]; then
+          found=$i
+          break
+        fi
+        i=$((i + 1))
+      done
+      if [ "$found" -lt 0 ]; then
+        found=${#ids[@]}
+        ids+=("$item")
+      fi
+      kinds[found]=$result
+      commits[found]=$commit
+      details[found]=$command
+    done < "$evidence"
+  fi
+
+  local fresh=0 failed=0 stale=0 unproven=0 missing=0 na=0 full pid cache=''
+  i=0
+  while [ "$i" -lt "${#ids[@]}" ]; do
+    item=${ids[$i]}
+    commit=${commits[$i]}
+    case ${kinds[$i]} in
+      n/a) na=$((na + 1)); echo "item=$item n/a: ${details[$i]}" ;;
+      fail) failed=$((failed + 1)); echo "item=$item failed at $commit: ${details[$i]}" ;;
+      stale) stale=$((stale + 1)); echo "item=$item stale at $commit: marked stale by the worker" ;;
+      unproven) unproven=$((unproven + 1)); echo "item=$item unproven at $commit: ${details[$i]}" ;;
+      pass)
+        full=$(git -C "$repo" rev-parse --verify --quiet "$commit^{commit}" 2>/dev/null) || full=
+        if [ -z "$full" ]; then
+          stale=$((stale + 1))
+          echo "item=$item stale at $commit: commit not found or ambiguous"
+        else
+          pid=$(printf '%s' "$cache" | awk -v c="$full" '$1 == c { print $2; exit }')
+          if [ -z "$pid" ]; then
+            pid=$(cq_patch_id "$repo" "$base_commit" "$full") || pid=unknown
+            cache="$cache$full $pid
+"
+          fi
+          if [ "$pid" = "$current" ]; then
+            fresh=$((fresh + 1))
+            echo "item=$item fresh at $commit"
+          else
+            stale=$((stale + 1))
+            echo "item=$item stale at $commit: the branch diff changed since this commit"
+          fi
+        fi ;;
+    esac
+    i=$((i + 1))
+  done
+
+  local req present_id
+  for req in $required; do
+    present_id=0
+    for item in ${ids[@]+"${ids[@]}"}; do
+      [ "$item" != "$req" ] || present_id=1
+    done
+    if [ "$present_id" -eq 0 ]; then
+      missing=$((missing + 1))
+      echo "item=$req missing"
+    fi
+  done
+  for line in ${bad[@]+"${bad[@]}"}; do
+    printf '%s\n' "$line"
+  done
+
+  local problems=$((failed + stale + unproven + missing + ${#bad[@]}))
+  if [ "$problems" -eq 0 ]; then
+    echo "verdict=pass: $fresh fresh, $na n/a"
+    return 0
+  fi
+  echo "verdict=fail: $failed failed, $stale stale, $unproven unproven, $missing missing, ${#bad[@]} unreadable"
+  return 1
+}
+
+# --- main ------------------------------------------------------------------
+
+[ "$#" -gt 0 ] || die_usage "a subcommand is required"
+cmd=$1
+shift
+case $cmd in
+  -h|--help) usage ;;
+  resolve) cmd_resolve "$@" ;;
+  floor) cmd_floor "$@" ;;
+  render) cmd_render "$@" ;;
+  check) cmd_check "$@" ;;
+  *) die_usage "unknown subcommand '$cmd'" ;;
+esac
