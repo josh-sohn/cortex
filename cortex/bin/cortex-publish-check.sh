@@ -140,7 +140,7 @@ physical_dir() {
 
 # find_pointer: print the first pointer file of a home that owns this repository.
 find_pointer() {
-  local top= common= main= parent= candidate=
+  local top='' common='' main='' parent='' candidate=''
   top=$(git_ rev-parse --show-toplevel 2>/dev/null) || top=
   common=$(git_ rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=
   case "$common" in
@@ -328,16 +328,18 @@ while IFS= read -r commit; do
   fi
   awk -F '\t' -v c="$short" '{ print c "\t" $0 }' "$WORK/raw" >> "$WORK/entries"
   # Scanned text: kind, commit, where, text.
-  awk -F '\t' -v c="$short" '$1 == "A" { print "name\t" c "\tpath " $4 "\t" $4 }' "$WORK/raw" >> "$WORK/lines"
-  awk -F '\t' -v c="$short" '{
-    t = $0
-    sub(/^[^\t]*\t[^\t]*\t/, "", t)
-    print "file\t" c "\t" $1 ":" $2 "\t" t
-  }' "$WORK/add" >> "$WORK/lines"
-  git_ log -1 --no-show-signature --format='%an <%ae>%x09%cn <%ce>' "$commit" |
-    awk -F '\t' -v c="$short" '{ print "identity\t" c "\tcommit author\t" $1; print "identity\t" c "\tcommit committer\t" $2 }' >> "$WORK/lines"
-  git_ log -1 --no-show-signature --format='%B' "$commit" | tr -d '\000' |
-    awk -v c="$short" '{ print "message\t" c "\tcommit message line " NR "\t" $0 }' >> "$WORK/lines"
+  {
+    awk -F '\t' -v c="$short" '$1 == "A" { print "name\t" c "\tpath " $4 "\t" $4 }' "$WORK/raw"
+    awk -F '\t' -v c="$short" '{
+      t = $0
+      sub(/^[^\t]*\t[^\t]*\t/, "", t)
+      print "file\t" c "\t" $1 ":" $2 "\t" t
+    }' "$WORK/add"
+    git_ log -1 --no-show-signature --format='%an <%ae>%x09%cn <%ce>' "$commit" |
+      awk -F '\t' -v c="$short" '{ print "identity\t" c "\tcommit author\t" $1; print "identity\t" c "\tcommit committer\t" $2 }'
+    git_ log -1 --no-show-signature --format='%B' "$commit" | tr -d '\000' |
+      awk -v c="$short" '{ print "message\t" c "\tcommit message line " NR "\t" $0 }'
+  } >> "$WORK/lines"
 done < "$WORK/commits"
 
 # --- the four checks ---------------------------------------------------------

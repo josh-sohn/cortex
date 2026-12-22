@@ -84,7 +84,7 @@ physical_dir() {
 
 # home_id <home>: print the home id, or fail with a message on stderr.
 home_id() {
-  local marker="$1/$MARKER" id=
+  local marker="$1/$MARKER" id=''
   if [ -L "$marker" ]; then
     err "$marker is a symbolic link; refusing to guess this home's id"
     return 1
@@ -110,7 +110,7 @@ home_id() {
 # records an absolute path (which may no longer exist), 3 when there is no
 # pointer, 1 with a reason on stdout when the pointer is unusable.
 pointer_value() {
-  local file="$1/$POINTER_REL" dir=
+  local file="$1/$POINTER_REL" dir=''
   if [ ! -e "$file" ] && [ ! -L "$file" ]; then
     return 3
   fi
@@ -131,7 +131,7 @@ pointer_value() {
 # map_skills <private-dir> <home-id>: print the skills the map gives the home,
 # one per line, in first-occurrence order. Fails on a malformed map.
 map_skills() {
-  local map="$1/skills.map" want=$2 n=0 line= id= name= seen=' '
+  local map="$1/skills.map" want=$2 n=0 line='' id='' name='' seen=' '
   if [ ! -f "$map" ]; then
     err "$map is missing"
     return 1
@@ -175,7 +175,7 @@ map_skills() {
 # a git work tree, IN_GIT=0 when it is in none; fail when it is nested inside
 # another work tree.
 git_context() {
-  local home=$1 top= excl=
+  local home=$1 top='' excl=''
   IN_GIT=0
   EXCLUDE=
   if [ "$(git -C "$home" rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
@@ -214,7 +214,7 @@ is_ignored() {
 
 # is_layer_link <path> <name>: the path is a link of the shape link makes.
 is_layer_link() {
-  local v=
+  local v=''
   [ -L "$1" ] || return 1
   v=$(readlink "$1")
   case "$v" in
@@ -225,7 +225,7 @@ is_layer_link() {
 
 # resolve_home <arg>: print the home's physical path after checking its layout.
 resolve_home() {
-  local arg=$1 home=
+  local arg=$1 home=''
   [ -n "$arg" ] || die "a home directory is required"
   home=$(physical_dir "$arg") || die "$arg is not a directory"
   if [ -L "$home/.agents" ] || [ -L "$home/.agents/skills" ] || [ ! -d "$home/.agents/skills" ]; then
@@ -235,7 +235,7 @@ resolve_home() {
 }
 
 cmd_link() {
-  local home_arg= private_arg= home= private= old= old_status=0 names= name= t= v= changed=0
+  local home_arg='' private_arg='' home='' private='' old='' old_status=0 names='' name='' t='' v='' changed=0
   local -a create=() relink=() conflicts=() add_exclude=()
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -368,7 +368,7 @@ EOF
 }
 
 cmd_verify() {
-  local home_arg= home= private= msg= status=0 names= name= t= v= listed=' '
+  local home_arg='' home='' private='' msg='' status=0 names='' name='' t='' v='' listed=' '
   PROBLEMS=0
   while [ "$#" -gt 0 ]; do
     case "$1" in

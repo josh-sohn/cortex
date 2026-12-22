@@ -13,6 +13,8 @@
 #
 # Every home, repository and private folder is a fake under a temporary root.
 # Run from the repository root: bash cortex/tests/private-layer.test.sh
+# Every case runs through run_case by name, which shellcheck cannot follow.
+# shellcheck disable=SC2329
 set -u
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
