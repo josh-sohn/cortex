@@ -21,12 +21,14 @@
 #      The ceiling is also the longest a held notification can lag behind a
 #      recovery, which is why its default is short.
 #
-#   2. Sign-in failure. A retry cannot repair an expired sign-in; a person
-#      has to. When a continuation ends in a sign-in failure, the next
-#      continuation is the last automatic one and carries one line saying so.
-#      If that one fails the same way, later firings end silently and nothing
-#      more fires until a person acts: an ordinary Stop, or an error of another
-#      kind, ends the wait.
+#   2. Sign-in failure. A retry cannot repair an expired sign-in; somebody
+#      has to sign in. Supervision must still come back by itself once
+#      somebody has, in every home, without a message typed into each session.
+#      So a sign-in failure keeps being retried, but only at the ceiling: when
+#      a continuation ends in a sign-in failure the pause goes straight to the
+#      ceiling and stays there, and the first continuation paced that way
+#      carries one line saying so. An ordinary Stop ends it, and an error of
+#      another kind goes back to the growing pause.
 #
 # What stays upstream's, including the "delayed, never dropped" guarantee:
 #   - The wait itself. This file only sets the number of seconds the hook's own
@@ -40,12 +42,8 @@
 #     timeout loses its continuation.
 #   - Every ordinary Stop. It is never paced, here or upstream.
 #
-# The one continuation that is deliberately not scheduled is the one after a
-# repeated sign-in failure. Nothing is lost by it: the wake stays in the
-# durable queue, and the first turn that ends after a person signs in and
-# sends a message arms supervision again. What is given up is recovery with
-# nobody at the keyboard, which a sign-in failure does not have anyway until
-# somebody signs in.
+# Nothing here ever ends a firing or withholds a continuation. The hook's one
+# call can only set the number of seconds to wait and print one line.
 #
 # What it owns:
 #   - The count of consecutive error-ended continuations. It is read from
@@ -53,10 +51,11 @@
 #     StopFailure-driven continuation is committed, so a StopFailure firing that
 #     finds it moved since the last look follows a continuation that ended in an
 #     error.
-#   - The sign-in decision above.
+#   - The sign-in line: printed when the pause first goes to the ceiling for
+#     a sign-in failure, and not again once a continuation has delivered it.
 #   - Its record, state/.cortex-error-pause, kept beside upstream's
 #     state/.claude-autoarm-stopfailure-rewake. One line:
-#       count=<n> marker=<mtime> signin=<none|announced|waiting> pause=<seconds>
+#       count=<n> marker=<mtime> signin=<none|announced|told> pause=<seconds>
 #     It reads upstream's marker and never writes it. A record that is missing,
 #     unreadable or cannot be written leaves upstream's fixed pause in force.
 #
@@ -68,7 +67,8 @@
 #
 # It reads the hook's STATE, HOOK_EVENT_NAME, PAYLOAD and STOPFAIL_REWAKE_MARKER,
 # and sets STOPFAIL_REWAKE_COOLDOWN for the firing that called it. If any of
-# them is missing it changes nothing.
+# them is missing it changes nothing, and with upstream's cooldown set to 0,
+# which is "no pacing", it paces nothing either.
 #
 # Settings (environment of the Claude Code session):
 #   CORTEX_ERROR_PAUSE_MAX   ceiling of the growing pause in seconds; default
@@ -89,8 +89,8 @@ cortex-error-pause-lib.sh - Cortex pause for bin/fm-claude-stop-autoarm.sh (IP6)
 Sourced by bin/fm-claude-stop-autoarm.sh when present; never run on its own.
 Claude Code primary only. After consecutive error-ended continuations the
 pause doubles up to CORTEX_ERROR_PAUSE_MAX (default 900 seconds), and one
-ordinary Stop resets it. After a repeated sign-in failure nothing more fires
-until a person signs in and sends a message. Its record is
+ordinary Stop resets it. A sign-in failure is retried at that ceiling, with
+one line saying so, until somebody signs in. Its record is
 state/.cortex-error-pause.
 EOF
       exit 0
@@ -168,7 +168,7 @@ cortex_error_pause_read() {  # <record>
         case "$value" in *[!0-9]*) : ;; *) CORTEX_ERROR_PAUSE_MARKER=$value ;; esac
         ;;
       signin=*)
-        case "$value" in announced|waiting) CORTEX_ERROR_PAUSE_SIGNIN=$value ;; esac
+        case "$value" in announced|told) CORTEX_ERROR_PAUSE_SIGNIN=$value ;; esac
         ;;
     esac
   done
@@ -187,10 +187,10 @@ cortex_error_pause_write() {  # <record> <count> <marker> <signin> <pause>
   return 1
 }
 
-# The hook's one call. Returns 0 when the firing goes on, 1 when it must end
-# silently because supervision is waiting for a person after a sign-in failure.
+# The hook's one call. It always returns 0: it sets the pause for this firing
+# and may print the sign-in line, and never ends the firing.
 cortex_error_pause_turn_end() {
-  local record base max marker_now error_kind count signin pause advanced=0
+  local record base max marker_now error_kind count told signin pause advanced=0
   [ -n "${STATE:-}" ] || return 0
   record="$STATE/.cortex-error-pause"
 
@@ -205,6 +205,8 @@ cortex_error_pause_turn_end() {
 
   base=${STOPFAIL_REWAKE_COOLDOWN:-}
   case "$base" in ''|*[!0-9]*) return 0 ;; esac
+  base=$((10#$base))
+  [ "$base" -gt 0 ] || return 0
   [ -n "${STOPFAIL_REWAKE_MARKER:-}" ] || return 0
   command -v fm_sup_stat_mtime >/dev/null 2>&1 || return 0
 
@@ -214,7 +216,7 @@ cortex_error_pause_turn_end() {
 
   cortex_error_pause_read "$record"
   count=$CORTEX_ERROR_PAUSE_COUNT
-  signin=$CORTEX_ERROR_PAUSE_SIGNIN
+  told=$CORTEX_ERROR_PAUSE_SIGNIN
   # Upstream's marker moved since the last look: a continuation was committed,
   # and this StopFailure says a turn after it ended in an error. With no record
   # there was no last look: this firing only notes where the marker stands.
@@ -223,28 +225,28 @@ cortex_error_pause_turn_end() {
     advanced=1
   fi
 
-  if [ "$error_kind" = "$CORTEX_ERROR_PAUSE_SIGNIN_ERROR" ]; then
-    [ "$signin" != waiting ] || return 1
-    if [ "$signin" = announced ] && [ "$advanced" -eq 1 ]; then
-      # The announced last retry was delivered and failed the same way.
-      cortex_error_pause_write "$record" "$count" "$marker_now" waiting "$base" || true
-      return 1
-    fi
-  fi
-
   if [ "$advanced" -eq 1 ] && [ "$count" -lt 999 ]; then
     count=$((count + 1))
   fi
+  max=$(cortex_error_pause_max)
+  pause=$(cortex_error_pause_seconds "$count" "$base" "$max")
+
   signin=none
   if [ "$error_kind" = "$CORTEX_ERROR_PAUSE_SIGNIN_ERROR" ] && [ "$count" -ge 1 ]; then
-    signin=announced
-    # Text on stderr reaches the session only with the exit-2 continuation this
-    # firing ends in, so the line is delivered with the last retry or not at all.
-    printf 'firstmate sign-in failure - the last automatic continuation ended in %s, so this one is the final automatic retry. If it fails the same way, nothing more fires until a person signs in and sends any message in this session; queued wakes stay durable until then.\n' "$error_kind" >&2
+    # A continuation ended in a sign-in failure: straight to the ceiling.
+    [ "$pause" -ge "$max" ] || pause=$max
+    if [ "$told" = told ] || { [ "$told" = announced ] && [ "$advanced" -eq 1 ]; }; then
+      # A continuation committed since the line was printed has delivered it.
+      signin=told
+    else
+      signin=announced
+      # Text on stderr reaches the session only with the exit-2 continuation
+      # this firing ends in, so a firing that ends silently has said nothing
+      # and the next one prints the line again.
+      printf 'firstmate sign-in failure - the last automatic continuation ended in %s. A retry cannot repair that, so from now on one is made only every %s seconds until somebody signs in; supervision then resumes by itself, and queued wakes stay durable until then.\n' "$error_kind" "$pause" >&2
+    fi
   fi
 
-  max=$(cortex_error_pause_max)
-  pause=$(cortex_error_pause_seconds "$count" "$((10#$base))" "$max")
   cortex_error_pause_write "$record" "$count" "$marker_now" "$signin" "$pause" || true
   # shellcheck disable=SC2034 # Read by the hook's stopfailure_pace.
   STOPFAIL_REWAKE_COOLDOWN=$pause

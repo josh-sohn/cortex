@@ -16,18 +16,17 @@ Cortex keeps the first two of those turns exactly as they are and changes what f
   The ceiling is short on purpose: it is also the longest a held notification can lag behind a recovery.
 - **One answered turn resets it.**
   Any turn the API answers puts the pause back to five minutes.
-- **A sign-in failure waits for a person.**
-  A retry cannot repair an expired sign-in.
-  When a retry ends in a sign-in failure, the next retry is the last one, and it carries one line that says so.
-  If that retry fails the same way, nothing more fires.
-  Supervision starts again with the first turn that ends after somebody signs in and sends any message in that session.
+- **A sign-in failure is retried at the ceiling, and says so once.**
+  A retry cannot repair an expired sign-in, so there is no point in building up to the ceiling step by step.
+  When a retry ends in a sign-in failure, the pause goes straight to fifteen minutes and stays there, and the first retry spaced that way carries one line that says so.
+  It is still retried, because supervision has to come back by itself: once somebody signs in, every home recovers within fifteen minutes with no message typed into any session.
 
 ## What does not change
 
 - A notification is still delayed and never dropped by the growing pause.
   The hook waits in the same place as before, for longer, and then delivers.
-- Nothing is lost while supervision waits for a person.
-  Queued notifications stay in the durable queue and are delivered with the first turn after the wait ends.
+- Nothing is ever withheld.
+  Cortex only changes how long the hook waits and adds the one sign-in line; every held notification is delivered when its pause ends.
 - An ordinary turn end is never paused, and it prints and records exactly what it did before.
 - Without the Cortex file the hook is Firstmate's, unchanged.
   A Cortex file that cannot be loaded has the same effect.
@@ -37,11 +36,8 @@ Cortex keeps the first two of those turns exactly as they are and changes what f
 - A pause that has already started runs to its end.
   If the API recovers and a person's own turn is answered while the hook is still waiting, the held notification arrives when that pause ends, at most fifteen minutes later.
   A turn that runs a command is told about queued notifications by Firstmate's command guard in the meantime, and the next pause starts from five minutes again.
-- After a sign-in failure, recovery needs that one message.
-  Signing in from another terminal, or signing in and walking away, leaves the session waiting.
-  A second mate in the same state resumes when its parent rings it or when it is sent work.
 - The sign-in case is recognized by the `authentication_failed` value Claude Code puts in the hook's input.
-  If a later Claude Code release names it differently, a sign-in failure is treated like any other error: retried, with the pause growing to fifteen minutes.
+  If a later Claude Code release names it differently, a sign-in failure is treated like any other error: it reaches the same ceiling two retries later and does not print the line.
 - Other errors that need a person, such as an exhausted balance, are not singled out and get the growing pause.
 
 ## Setting

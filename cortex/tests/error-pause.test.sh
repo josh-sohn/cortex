@@ -8,8 +8,8 @@
 # and no end, and an expired sign-in was retried the same way although no retry
 # can repair it. These cases pin the changed behavior: consecutive errors are
 # spaced further and further apart up to a ceiling, one ordinary Stop puts the
-# spacing back, and a repeated sign-in failure stops firing until a person
-# acts. They also pin what must not change: an ordinary Stop behaves as it
+# spacing back, and a sign-in failure is retried only at that ceiling, with one
+# line saying so. They also pin what must not change: an ordinary Stop behaves as it
 # always did, a paused continuation is still delivered, and without the Cortex
 # file the hook is exactly upstream's.
 #
@@ -186,23 +186,6 @@ age_marker() {
   seen=$(record_field "$dir" marker || true)
   [ "$target" != "$seen" ] || target=$((target - 1))
   fm_touch_epoch "$target" "$dir/state/.claude-autoarm-stopfailure-rewake"
-}
-
-# pass_time <dir> <seconds>: let <seconds> pass with no continuation committed
-# since the record's last look, as while supervision waits for a person. The
-# marker ages and the record keeps naming it, so the next firing sees no new
-# continuation, which is what a quiet stretch of real time looks like.
-pass_time() {
-  local dir=$1 target record
-  record=$(record_of "$dir")
-  target=$(( $(date +%s) - $2 ))
-  fm_touch_epoch "$target" "$dir/state/.claude-autoarm-stopfailure-rewake"
-  printf 'count=%s marker=%s signin=%s pause=%s\n' \
-    "$(record_field "$dir" count)" "$target" "$(record_field "$dir" signin)" "$(record_field "$dir" pause)" > "$record"
-}
-
-mtime_of() {
-  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"
 }
 
 # One error-ended turn: the hook must deliver its continuation (exit 2 with the
@@ -410,91 +393,112 @@ test_a_stop_that_defers_to_a_parked_firing_still_resets() {
 
 # --- sign-in failure ----------------------------------------------------------
 
-test_signin_failure_waits_for_a_person() {
-  local dir payload out status epoch_before marker_before runs_before
+sign_in_lines() {  # <hook output>
+  printf '%s\n' "$1" | grep -c '^firstmate sign-in failure - ' || true
+}
+
+# A sign-in failure is never given up on: supervision has to come back by
+# itself once somebody signs in. It is retried at the ceiling from the first
+# continuation that failed that way, and that one continuation says so.
+test_signin_failure_is_retried_at_the_ceiling_and_says_so_once() {
+  local dir payload out status step
   dir=$(make_home signin cortex) || fail "could not build the fixture home"
   payload=$(failure_payload authentication_failed)
 
   # The first sign-in failure is retried like any other error, and says nothing.
   expect_delivered_at_once "$dir" "$payload" "first sign-in failure"
   expect_record "$dir" 0 300 none "first sign-in failure"
-  assert_not_contains "$LAST_OUT" "sign-in failure" "a first sign-in failure must not announce a last retry"
+  [ "$(sign_in_lines "$LAST_OUT")" -eq 0 ] || fail "a first sign-in failure must not print the sign-in line: $LAST_OUT"
 
-  # That continuation failed the same way: the next one is the last, and says so once.
+  # That continuation failed the same way: straight to the ceiling, not to the
+  # next step of the growing pause, with the one line.
   age_marker "$dir" "$LONG_AGO"
   expect_delivered_at_once "$dir" "$payload" "second sign-in failure"
-  expect_record "$dir" 1 300 announced "second sign-in failure"
-  [ "$(printf '%s\n' "$LAST_OUT" | grep -c '^firstmate sign-in failure - ')" -eq 1 ] \
-    || fail "the last automatic retry must carry exactly one sign-in line: $LAST_OUT"
-  assert_contains "$LAST_OUT" "final automatic retry" "the line must say that no further retry follows"
-  assert_contains "$LAST_OUT" "until a person signs in and sends any message" "the line must say what ends the wait"
+  expect_record "$dir" 1 900 announced "second sign-in failure"
+  [ "$(sign_in_lines "$LAST_OUT")" -eq 1 ] || fail "the first continuation paced at the ceiling must carry exactly one sign-in line: $LAST_OUT"
+  assert_contains "$LAST_OUT" "only every 900 seconds until somebody signs in" "the line must say how often a retry is made and what ends it"
+  assert_contains "$LAST_OUT" "resumes by itself" "the line must say that no message is needed"
 
-  # The last retry failed too. From here on nothing fires: no arm, no claim,
-  # no continuation, and no change to upstream's records.
-  epoch_before=$(cat "$dir/state/.claude-autoarm-epoch")
-  runs_before=$(arm_runs "$dir")
-  out=$(run_hook "$dir" "$payload"); status=$?
-  expect_code 0 "$status" "after the announced last retry failed, the hook must stop retrying"
-  [ -z "$out" ] || fail "a firing that waits for a person must be silent: $out"
-  expect_record "$dir" 1 300 waiting "third sign-in failure"
+  # Every later sign-in failure is still retried, at the ceiling, and silently.
+  for step in 3 4 5 6; do
+    age_marker "$dir" "$LONG_AGO"
+    expect_delivered_at_once "$dir" "$payload" "sign-in failure $step"
+    expect_record "$dir" $(( step - 1 )) 900 told "sign-in failure $step"
+    [ "$(sign_in_lines "$LAST_OUT")" -eq 0 ] || fail "sign-in failure $step: the line must not be repeated: $LAST_OUT"
+  done
+  [ "$(arm_runs "$dir")" -eq 6 ] || fail "every one of the 6 sign-in failures must have armed, saw $(arm_runs "$dir")"
 
-  # A message sent before signing in fails the same way and changes nothing,
-  # however much time has passed.
-  pass_time "$dir" "$LONG_AGO"
-  marker_before=$(mtime_of "$dir/state/.claude-autoarm-stopfailure-rewake")
-  out=$(run_hook "$dir" "$payload"); status=$?
-  expect_code 0 "$status" "a later sign-in failure must keep waiting"
-  [ -z "$out" ] || fail "a later firing that waits for a person must be silent: $out"
-  [ "$(arm_runs "$dir")" = "$runs_before" ] || fail "a firing that waits for a person must not arm"
-  [ "$(cat "$dir/state/.claude-autoarm-epoch")" = "$epoch_before" ] || fail "a firing that waits for a person must not take a claim"
-  [ "$(mtime_of "$dir/state/.claude-autoarm-stopfailure-rewake")" = "$marker_before" ] \
-    || fail "a firing that waits for a person must not touch upstream's pacing marker"
-
-  # A person signs in and sends a message: that turn ends in an ordinary Stop,
-  # which arms and rewakes as usual and ends the wait.
+  # Somebody signs in. The next retry is answered and ends in an ordinary
+  # Stop, with nobody typing into the session, and the episode is over.
   out=$(run_hook "$dir" "$STOP_PAYLOAD"); status=$?
-  expect_code 2 "$status" "the first ordinary Stop after the wait must arm and rewake"
-  assert_contains "$out" "stale: fixture-win actionable" "the queued wake must be delivered once a person is back"
-  assert_absent "$(record_of "$dir")" "an ordinary Stop must end the wait for a person"
+  expect_code 2 "$status" "the first ordinary Stop after the sign-in failures must arm and rewake"
+  assert_absent "$(record_of "$dir")" "an ordinary Stop must end the sign-in episode"
 
-  # A later sign-in failure is a new episode and is retried from the start.
+  # A later sign-in failure is a new episode: retried at once, then the line again.
+  age_marker "$dir" "$LONG_AGO"
   expect_delivered_at_once "$dir" "$payload" "sign-in failure in a new episode"
   expect_record "$dir" 0 300 none "sign-in failure in a new episode"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "second sign-in failure in a new episode"
+  [ "$(sign_in_lines "$LAST_OUT")" -eq 1 ] || fail "a new episode must print the sign-in line again: $LAST_OUT"
 
-  pass "error pause: a repeated sign-in failure says so once, then waits for a person"
+  pass "error pause: a sign-in failure is retried at the ceiling and says so once"
 }
 
-# Waiting ends as soon as the error is no longer a sign-in failure: an error of
-# another kind can clear by itself, so it is retried under the growing pause.
-test_another_error_ends_the_signin_wait() {
-  local dir payload out status
+# The ceiling for a sign-in failure is really waited. With a 2 second cooldown
+# and a 6 second ceiling the second sign-in failure waits 6 seconds from the
+# last continuation, where the growing pause alone would have waited 2.
+test_signin_ceiling_is_waited_then_delivered() {
+  local dir payload out status t0 elapsed
+  dir=$(make_home signin-wait cortex) || fail "could not build the fixture home"
+  payload=$(failure_payload authentication_failed)
+  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=2 CORTEX_ERROR_PAUSE_MAX=6
+
+  expect_delivered_at_once "$dir" "$payload" "first sign-in failure"
+  t0=$(date +%s)
+  age_marker "$dir" 2
+  out=$(run_hook "$dir" "$payload"); status=$?
+  elapsed=$(( $(date +%s) - t0 ))
+  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN CORTEX_ERROR_PAUSE_MAX
+  expect_record "$dir" 1 6 announced "second sign-in failure"
+  [ "$elapsed" -ge 4 ] || fail "the second sign-in failure must wait out the ceiling, took ${elapsed}s"
+  expect_code 2 "$status" "a sign-in retry that waited out the ceiling must still be delivered"
+  [ "$(sign_in_lines "$out")" -eq 1 ] || fail "the delayed retry must carry the sign-in line: $out"
+  assert_contains "$out" "stale: fixture-win actionable" "the delayed retry must carry the arm's reason"
+
+  pass "error pause: a sign-in retry waits out the ceiling and is still delivered"
+}
+
+# An error of another kind can clear by itself, so it goes back to the growing
+# pause; a sign-in failure after it is announced again.
+test_another_error_goes_back_to_the_growing_pause() {
+  local dir payload
   dir=$(make_home signin-other cortex) || fail "could not build the fixture home"
   payload=$(failure_payload authentication_failed)
 
   expect_delivered_at_once "$dir" "$payload" "first sign-in failure"
   age_marker "$dir" "$LONG_AGO"
   expect_delivered_at_once "$dir" "$payload" "second sign-in failure"
-  out=$(run_hook "$dir" "$payload"); status=$?
-  expect_code 0 "$status" "the third sign-in failure must wait for a person"
-  expect_record "$dir" 1 300 waiting "third sign-in failure"
+  expect_record "$dir" 1 900 announced "second sign-in failure"
 
-  pass_time "$dir" "$LONG_AGO"
-  payload=$(failure_payload server_error)
-  expect_delivered_at_once "$dir" "$payload" "an error of another kind"
-  assert_not_contains "$LAST_OUT" "sign-in failure" "an error of another kind must not carry the sign-in line"
-  expect_record "$dir" 1 300 none "an error of another kind"
   age_marker "$dir" "$LONG_AGO"
-  expect_delivered_at_once "$dir" "$payload" "a second error of another kind"
-  expect_record "$dir" 2 600 none "a second error of another kind"
+  expect_delivered_at_once "$dir" "$(failure_payload server_error)" "an error of another kind"
+  [ "$(sign_in_lines "$LAST_OUT")" -eq 0 ] || fail "an error of another kind must not carry the sign-in line: $LAST_OUT"
+  expect_record "$dir" 2 600 none "an error of another kind"
 
-  pass "error pause: an error of another kind ends the wait and is retried under the growing pause"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "a sign-in failure after the other error"
+  [ "$(sign_in_lines "$LAST_OUT")" -eq 1 ] || fail "a sign-in failure after another kind of error must be announced again: $LAST_OUT"
+  expect_record "$dir" 3 900 announced "a sign-in failure after the other error"
+
+  pass "error pause: an error of another kind goes back to the growing pause"
 }
 
 # --- the supervision host -----------------------------------------------------
 
 # A Claude home runs the supervision host in the arm's place unless it opts
-# out. The pause and the sign-in wait sit in front of that choice, so a
-# hand-back from the host is spaced, and withheld, exactly like an arm's close.
+# out. The pause sits in front of that choice, so a hand-back from the host is
+# spaced exactly like an arm's close.
 test_the_supervision_host_path_is_paced_the_same() {
   local dir payload out status runs_before
   dir=$(make_home host cortex) || fail "could not build the fixture home"
@@ -516,22 +520,23 @@ test_the_supervision_host_path_is_paced_the_same() {
   expect_record "$dir" 2 600 none "third error"
   [ ! -e "$dir/state/arm-ran" ] || fail "with the supervision host enabled the hook must not run the plain arm"
 
-  # A sign-in failure after those errors: one announced last retry, then the wait.
+  # A sign-in failure after those errors: the line once, and still retried.
   payload=$(failure_payload authentication_failed)
   age_marker "$dir" "$LONG_AGO"
   out=$(run_hook "$dir" "$payload"); status=$?
-  expect_code 2 "$status" "the announced last retry must be delivered through the host path"
-  [ "$(printf '%s\n' "$out" | grep -c '^firstmate sign-in failure - ')" -eq 1 ] \
-    || fail "the last automatic retry must carry exactly one sign-in line: $out"
-  assert_contains "$out" "supervision-host: the away session could not take this wake" "the last retry must still carry the host's hand-back"
+  expect_code 2 "$status" "a sign-in failure must be retried through the host path"
+  [ "$(sign_in_lines "$out")" -eq 1 ] || fail "the first sign-in retry at the ceiling must carry exactly one sign-in line: $out"
+  assert_contains "$out" "supervision-host: the away session could not take this wake" "the retry must still carry the host's hand-back"
   expect_record "$dir" 3 900 announced "sign-in failure after three errors"
   runs_before=$(wc -l < "$dir/state/host-ran" | tr -d ' ')
+  age_marker "$dir" "$LONG_AGO"
   out=$(run_hook "$dir" "$payload"); status=$?
-  expect_code 0 "$status" "after the announced last retry failed, the hook must stop retrying"
-  [ -z "$out" ] || fail "a firing that waits for a person must be silent: $out"
-  [ "$(wc -l < "$dir/state/host-ran" | tr -d ' ')" = "$runs_before" ] || fail "a firing that waits for a person must not start the supervision host"
+  expect_code 2 "$status" "a later sign-in failure must still be retried through the host path"
+  [ "$(sign_in_lines "$out")" -eq 0 ] || fail "the sign-in line must not be repeated: $out"
+  expect_record "$dir" 4 900 told "second sign-in failure"
+  [ "$(wc -l < "$dir/state/host-ran" | tr -d ' ')" -eq $(( runs_before + 1 )) ] || fail "a later sign-in failure must run the supervision host again"
 
-  pass "error pause: with the supervision host running the cycle, the pause and the sign-in wait are the same"
+  pass "error pause: with the supervision host running the cycle, the pause and the sign-in retry are the same"
 }
 
 # --- what must not change -----------------------------------------------------
@@ -627,8 +632,9 @@ fm_test_run \
   test_grown_pause_is_waited_then_delivered \
   test_one_ordinary_stop_resets_the_pause \
   test_a_stop_that_defers_to_a_parked_firing_still_resets \
-  test_signin_failure_waits_for_a_person \
-  test_another_error_ends_the_signin_wait \
+  test_signin_failure_is_retried_at_the_ceiling_and_says_so_once \
+  test_signin_ceiling_is_waited_then_delivered \
+  test_another_error_goes_back_to_the_growing_pause \
   test_the_supervision_host_path_is_paced_the_same \
   test_an_ordinary_stop_is_unchanged \
   test_without_the_cortex_file_the_hook_is_upstream \

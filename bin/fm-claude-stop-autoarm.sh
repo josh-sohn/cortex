@@ -269,7 +269,7 @@ fi
 
 # cortex:IP6 - Cortex's pause after error-ended continuations, loaded only when present.
 # shellcheck source=cortex/bin/cortex-error-pause-lib.sh
-[ ! -f "$SCRIPT_DIR/../cortex/bin/cortex-error-pause-lib.sh" ] || { . "$SCRIPT_DIR/../cortex/bin/cortex-error-pause-lib.sh" && { cortex_error_pause_turn_end || exit 0; }; }
+[ ! -f "$SCRIPT_DIR/../cortex/bin/cortex-error-pause-lib.sh" ] || { . "$SCRIPT_DIR/../cortex/bin/cortex-error-pause-lib.sh" && cortex_error_pause_turn_end; }
 
 # --- AFK: the away daemon owns the watcher and triage; never rewake ----------
 [ -e "$STATE/.afk" ] && exit 0
