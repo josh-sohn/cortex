@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "original": {
+    "repository": "github.com/kunchenguid/firstmate",
+    "branch": "main"
+  },
+  "cortex": {
+    "repository": "github.com/josh-sohn/cortex",
+    "branch": "main"
+  }
+}

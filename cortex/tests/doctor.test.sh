@@ -1,0 +1,417 @@
+#!/usr/bin/env bash
+# cortex/tests/doctor.test.sh - cortex doctor's checks, and where both update commands take a home.
+#
+# Run from the repository root: bash cortex/tests/doctor.test.sh
+# Offline. Every case builds a disposable world in a temporary folder: a bare
+# repository standing in for the original, one standing in for Cortex (the
+# original plus Cortex-only commits, among them a provenance record naming the
+# two stand-ins), a primary checkout that has adopted Cortex the way the
+# cutover does, and a separate home folder with config/, data/ and state/.
+# The doctor runs through the launcher with FM_ROOT_OVERRIDE and FM_HOME
+# pointing at that world; the update cases run the real bin/fm-update.sh the
+# same way, with tmux and herdr replaced by stubs that do nothing. Prints one
+# line per case and exits non-zero when any case fails.
+set -u
+
+ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+LAUNCHER=$ROOT/cortex/bin/cortex
+UPDATE=$ROOT/bin/fm-update.sh
+
+# Nothing from the shell that started the suite may point a case at a real home.
+unset FM_HOME FM_ROOT FM_ROOT_OVERRIDE FM_STATE_OVERRIDE FM_DATA_OVERRIDE FM_CONFIG_OVERRIDE \
+  FM_PROJECTS_OVERRIDE FM_TASK_ID FM_TASK_INBOX FM_BACKEND HERDR_ENV HERDR_PANE_ID \
+  HERDR_SOCKET_PATH HERDR_SESSION TMUX TMUX_PANE
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-doctor-test.XXXXXX")
+TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
+trap 'rm -rf "$TMP_ROOT"' EXIT
+
+# Fixture git sees no user or system configuration.
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=$TMP_ROOT/gitconfig
+git config --file "$GIT_CONFIG_GLOBAL" user.name cortex-test
+git config --file "$GIT_CONFIG_GLOBAL" user.email cortex-test@example.invalid
+git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
+git config --file "$GIT_CONFIG_GLOBAL" advice.detachedHead false
+
+# Terminal-session tools are stubs, so nothing here can reach a live session.
+FAKEBIN=$TMP_ROOT/fakebin
+mkdir -p "$FAKEBIN"
+for tool in tmux herdr zellij; do
+  printf '#!/bin/sh\nexit 1\n' > "$FAKEBIN/$tool"
+  chmod +x "$FAKEBIN/$tool"
+done
+
+FAILURES=0
+CASE_ERRORS=
+
+pass() { printf 'ok - %s\n' "$1"; }
+fail() { printf 'not ok - %s\n' "$1"; FAILURES=$((FAILURES + 1)); }
+has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
+lacks() { ! has "$1" "$2"; }
+exits() {  # <status> <command>...
+  local rc=0
+  "${@:2}" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq "$1" ]
+}
+expect() {  # <what> <command>...
+  "${@:2}" || CASE_ERRORS="$CASE_ERRORS; $1"
+}
+finish() {  # <case>
+  if [ -z "$CASE_ERRORS" ]; then pass "$1"; else fail "$1:${CASE_ERRORS#;}"; fi
+  CASE_ERRORS=
+}
+
+commit_all() {  # <repo> <message>
+  git -C "$1" add -A
+  git -C "$1" commit -qm "$2"
+}
+
+# Build a world that has adopted Cortex. Echoes its folder. Layout:
+#   original.git  the original's stand-in
+#   cortex.git    the Cortex stand-in: original's main plus one Cortex commit
+#   useed, cseed  working clones used to advance each stand-in
+#   main          the primary checkout: origin = original.git, cortex = cortex.git
+#   home          FM_HOME, with config/self-update-source = "cortex main"
+new_world() {  # <name>
+  local w=$TMP_ROOT/$1
+  mkdir -p "$w"
+  git init -q --bare "$w/original.git"
+  git -C "$w/original.git" symbolic-ref HEAD refs/heads/main
+  git init -q --bare "$w/cortex.git"
+  git -C "$w/cortex.git" symbolic-ref HEAD refs/heads/main
+
+  git clone -q "$w/original.git" "$w/useed" 2>/dev/null
+  printf 'upstream instructions\n' > "$w/useed/AGENTS.md"
+  mkdir -p "$w/useed/bin"
+  printf 'echo upstream\n' > "$w/useed/bin/tool.sh"
+  commit_all "$w/useed" "upstream c1"
+  git -C "$w/useed" push -q origin main
+
+  git clone -q "$w/original.git" "$w/cseed" 2>/dev/null
+  git -C "$w/cseed" remote set-url --push origin no-push
+  git -C "$w/cseed" remote add cortex "$w/cortex.git"
+  printf 'cortex integration marker\n' >> "$w/cseed/AGENTS.md"
+  mkdir -p "$w/cseed/cortex/provenance" "$w/cseed/cortex/integration-points"
+  cat > "$w/cseed/cortex/provenance/firstmate.json" <<EOF
+{
+  "schema": 1,
+  "original": { "repository": "$w/original.git", "branch": "main" },
+  "cortex": { "repository": "$w/cortex.git", "branch": "main" }
+}
+EOF
+  printf 'AGENTS.md\tcortex integration marker\ttest identity line\tcortex/tests/doctor.test.sh\n' \
+    > "$w/cseed/cortex/integration-points/IPT"
+  commit_all "$w/cseed" "cortex c1"
+  git -C "$w/cseed" push -q cortex main
+
+  git clone -q "$w/original.git" "$w/main" 2>/dev/null
+  git -C "$w/main" remote add cortex "$w/cortex.git"
+  git -C "$w/main" fetch -q cortex
+  git -C "$w/main" merge -q --ff-only cortex/main
+  git -C "$w/main" config branch.main.remote cortex
+  git -C "$w/main" config branch.main.merge refs/heads/main
+  git -C "$w/main" config pull.ff only
+
+  mkdir -p "$w/home/config" "$w/home/data" "$w/home/state"
+  printf 'cortex main\n' > "$w/home/config/self-update-source"
+  # A fresh watcher beacon keeps the updater's guard quiet.
+  touch "$w/home/state/.last-watcher-beat"
+  printf '%s\n' "$w"
+}
+
+# Advance a stand-in by one commit through its seed clone.
+advance() {  # <world> <useed|cseed> <message>
+  local seed=$1/$2 remote=origin
+  [ "$2" = cseed ] && remote=cortex
+  printf '%s\n' "$3" >> "$seed/bin/tool.sh"
+  commit_all "$seed" "$3"
+  git -C "$seed" push -q "$remote" main
+}
+
+register_local() {  # <world> <id> <home>
+  printf -- '- %s - Test mate (home: %s; scope: test work; projects: none; added 2026-12-22)\n' \
+    "$2" "$3" >> "$1/home/data/secondmates.md"
+}
+
+OUT=
+RC=
+
+doctor() {  # <world>
+  OUT=$(PATH="$FAKEBIN:$PATH" FM_ROOT_OVERRIDE="$1/main" FM_HOME="$1/home" "$LAUNCHER" doctor 2>&1)
+  RC=$?
+}
+
+update() {  # <world>
+  OUT=$(PATH="$FAKEBIN:$PATH" FM_ROOT_OVERRIDE="$1/main" FM_HOME="$1/home" "$UPDATE" 2>&1)
+  RC=$?
+}
+
+head_of() { git -C "$1" rev-parse "${2:-HEAD}"; }
+
+# Every path under a world with its mode, size and modification time, then
+# every file's checksum.
+snapshot() {  # <world>
+  find "$1" -exec ls -ld {} + | sort
+  find "$1" -type f -exec cksum {} + | sort
+}
+
+test_adopted_world_passes_every_check() {
+  local w
+  w=$(new_world pass)
+  git -C "$w/main" worktree add -q --detach "$w/sm1" main
+  register_local "$w" sm1 "$w/sm1"
+  printf -- '- far - Remote mate (host: build-box; root: /srv/fm; home: /srv/fm-home; scope: remote work; projects: none; added 2026-12-22)\n' \
+    >> "$w/home/data/secondmates.md"
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "provenance" has "$OUT" "pass provenance: original path:$w/original.git main, Cortex path:$w/cortex.git main"
+  expect "source" has "$OUT" "pass source: config/self-update-source follows cortex main"
+  expect "address" has "$OUT" "pass address: remote cortex is path:$w/cortex.git, as recorded"
+  expect "not-original" has "$OUT" "pass not-original: the update source, remote cortex"
+  expect "branch remote" has "$OUT" "pass git branch.main.remote: cortex"
+  expect "branch merge" has "$OUT" "pass git branch.main.merge: refs/heads/main"
+  expect "pull.ff" has "$OUT" "pass git pull.ff: only"
+  expect "local mate" has "$OUT" "pass secondmate sm1: at the primary's commit"
+  expect "remote mate skipped" has "$OUT" "skip secondmate far: remote home on build-box"
+  expect "integration point" has "$OUT" "pass integration IPT: AGENTS.md carries its marker"
+  expect "no failure" lacks "$OUT" "fail "
+  expect "summary" has "$OUT" "summary: 9 passed, 0 failed, 1 skipped"
+  finish "an adopted home passes every doctor check, skipping only a remote second-mate home"
+}
+
+test_not_adopted_home_says_so_once() {
+  local w
+  w=$(new_world plain)
+  git -C "$w/main" remote remove cortex
+  rm "$w/home/config/self-update-source"
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 3 ]
+  expect "says not adopted" has "$OUT" "not adopted: this home has no config/self-update-source"
+  expect "no failure lines" lacks "$OUT" "fail "
+  expect "no pass lines" lacks "$OUT" "pass "
+  finish "a home that has not adopted Cortex gets one plain line and exit 3, not a list of failures"
+}
+
+test_source_check_fails() {
+  local w content label
+  w=$(new_world source)
+  rm "$w/home/config/self-update-source"
+  doctor "$w"
+  expect "absent: exit $RC" [ "$RC" -eq 1 ]
+  expect "absent: source fails" has "$OUT" "fail source: config/self-update-source is absent"
+  expect "absent: origin is the original" has "$OUT" "fail not-original: the update source, remote origin, is the original"
+  for content in 'origin main' 'cortex dev' $'cortex main\ncortex main' 'cortex' 'cortex -x'; do
+    label=${content//$'\n'/\\n}
+    printf '%s\n' "$content" > "$w/home/config/self-update-source"
+    doctor "$w"
+    expect "'$label': exit $RC" [ "$RC" -eq 1 ]
+    expect "'$label': source fails" has "$OUT" "fail source: config/self-update-source"
+  done
+  printf 'origin main\n' > "$w/home/config/self-update-source"
+  doctor "$w"
+  expect "origin named: not-original fails too" has "$OUT" "fail not-original: the update source, remote origin, is the original"
+  printf 'cortex dev\n' > "$w/home/config/self-update-source"
+  doctor "$w"
+  expect "other branch: named in the failure" has "$OUT" "follows cortex dev, but Cortex's recorded branch is main"
+  finish "the source check fails for an absent, other-remote, other-branch or malformed config/self-update-source"
+}
+
+test_address_check_fails() {
+  local w
+  w=$(new_world address)
+  git init -q --bare "$w/elsewhere.git"
+  git -C "$w/main" remote set-url cortex "$w/elsewhere.git"
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 1 ]
+  expect "address fails" has "$OUT" "fail address: remote cortex is path:$w/elsewhere.git, but the provenance record names path:$w/cortex.git"
+  expect "not the original still passes" has "$OUT" "pass not-original"
+  finish "the address check fails when the cortex remote is not the recorded Cortex repository"
+}
+
+test_not_original_check_fails() {
+  local w
+  w=$(new_world original)
+  git -C "$w/main" remote set-url cortex "$w/original.git"
+  doctor "$w"
+  expect "plain address: not-original fails" has "$OUT" "fail not-original: the update source, remote cortex, is the original path:$w/original.git"
+  expect "plain address: address fails" has "$OUT" "fail address"
+  expect "plain address: exit $RC" [ "$RC" -eq 1 ]
+
+  w=$(new_world insteadof)
+  git -C "$w/main" config "url.$w/original.git.insteadOf" "$w/cortex.git"
+  doctor "$w"
+  expect "insteadOf rewrite: not-original fails" has "$OUT" "fail not-original: the update source, remote cortex, is the original"
+
+  w=$(new_world mirror)
+  git clone -q "$w/original.git" "$w/mirror" 2>/dev/null
+  git -C "$w/main" remote set-url cortex "$w/mirror"
+  doctor "$w"
+  expect "local copy of the original: not-original fails" has "$OUT" "fail not-original: the update source, remote cortex, is the original"
+  finish "not-original fails for the original's address, for a url.insteadOf rewrite to it, and for a local copy of it"
+}
+
+test_git_settings_fail() {
+  local w
+  w=$(new_world settings)
+  git -C "$w/main" config --unset branch.main.remote
+  git -C "$w/main" config branch.main.merge refs/heads/other
+  git -C "$w/main" config pull.ff false
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 1 ]
+  expect "branch remote" has "$OUT" "fail git branch.main.remote: is 'unset', expected 'cortex'"
+  expect "branch merge" has "$OUT" "fail git branch.main.merge: is 'refs/heads/other', expected 'refs/heads/main'"
+  expect "pull.ff" has "$OUT" "fail git pull.ff: is 'false', expected 'only'"
+  finish "each of the three local git settings fails on its own line when it is missing or wrong"
+}
+
+test_secondmate_check_fails() {
+  local w
+  w=$(new_world mates)
+  git -C "$w/main" worktree add -q --detach "$w/old" HEAD~1
+  register_local "$w" old "$w/old"
+  register_local "$w" gone "$w/gone"
+  printf -- '- broken entry without fields\n' >> "$w/home/data/secondmates.md"
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 1 ]
+  expect "behind" has "$OUT" "fail secondmate old: at $(head_of "$w/old" | cut -c1-12), the primary is at $(head_of "$w/main" | cut -c1-12)"
+  expect "missing home" has "$OUT" "fail secondmate gone: home $w/gone is missing"
+  expect "malformed entry" has "$OUT" "fail secondmate registry: malformed entry: - broken entry without fields"
+  finish "a second-mate home behind the primary, a missing home and a malformed registry entry each fail"
+}
+
+test_integration_check_fails() {
+  local w
+  w=$(new_world points)
+  printf 'AGENTS.md\tmarker that is not there\tpurpose\ttest\n' > "$w/main/cortex/integration-points/IPX"
+  printf 'bin/missing.sh\tmarker\tpurpose\ttest\n' > "$w/main/cortex/integration-points/IPY"
+  printf 'AGENTS.md cortex integration marker without a tab\n' > "$w/main/cortex/integration-points/IPZ"
+  printf '../outside\tmarker\tpurpose\ttest\n' > "$w/main/cortex/integration-points/IPW"
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 1 ]
+  expect "recorded point still passes" has "$OUT" "pass integration IPT"
+  expect "missing marker" has "$OUT" "fail integration IPX: AGENTS.md no longer contains its marker: marker that is not there"
+  expect "missing file" has "$OUT" "fail integration IPY: upstream file bin/missing.sh is missing"
+  expect "no tab" has "$OUT" "fail integration IPZ: must start with an upstream file and its marker text"
+  expect "path outside" has "$OUT" "fail integration IPW: upstream file '../outside' must be a path inside the repository"
+
+  w=$(new_world nopoints)
+  rm -r "$w/main/cortex/integration-points"
+  doctor "$w"
+  expect "none recorded: exit $RC" [ "$RC" -eq 0 ]
+  expect "none recorded: says so" has "$OUT" "pass integration: no integration points recorded"
+  finish "an integration point whose marker or file is gone, or whose line is malformed, fails; none recorded passes"
+}
+
+test_provenance_check_fails() {
+  local w
+  w=$(new_world provenance)
+  rm "$w/main/cortex/provenance/firstmate.json"
+  doctor "$w"
+  expect "missing: exit $RC" [ "$RC" -eq 1 ]
+  expect "missing: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json is missing"
+  expect "missing: address not compared" has "$OUT" "fail address: remote cortex is path:$w/cortex.git; not compared"
+  printf '{"original": {"repository": "github.com/example/upstream"}}\n' > "$w/main/cortex/provenance/firstmate.json"
+  doctor "$w"
+  expect "incomplete: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json must name"
+  finish "a missing or incomplete provenance record fails, and the checks that need it say they were not compared"
+}
+
+test_doctor_changes_nothing() {
+  local w before after
+  w=$(new_world readonly)
+  git -C "$w/main" worktree add -q --detach "$w/sm1" main
+  register_local "$w" sm1 "$w/sm1"
+  before=$(snapshot "$w")
+  doctor "$w"
+  after=$(snapshot "$w")
+  expect "passing run: exit $RC" [ "$RC" -eq 0 ]
+  expect "passing run: nothing changed" [ "$before" = "$after" ]
+  printf 'origin main\n' > "$w/home/config/self-update-source"
+  git -C "$w/main" config --unset pull.ff
+  before=$(snapshot "$w")
+  doctor "$w"
+  after=$(snapshot "$w")
+  expect "failing run: exit $RC" [ "$RC" -eq 1 ]
+  expect "failing run: nothing changed" [ "$before" = "$after" ]
+  finish "the doctor changes no file, folder, git setting or reference, passing or failing"
+}
+
+test_doctor_usage() {
+  local out rc
+  out=$("$LAUNCHER" doctor --help 2>&1)
+  rc=$?
+  expect "help: exit $rc" [ "$rc" -eq 0 ]
+  expect "help: usage line" has "$out" "Usage: cortex-doctor.sh [--help]"
+  out=$("$LAUNCHER" doctor extra 2>&1)
+  rc=$?
+  expect "extra argument: exit $rc" [ "$rc" -eq 2 ]
+  finish "cortex doctor --help prints its header and an unknown argument exits 2"
+}
+
+# Specification F3 and F4: updatecortex is the doctor followed by the
+# updatefirstmate procedure, whose mechanical step is bin/fm-update.sh.
+test_both_update_commands_end_at_cortex() {
+  local w original_new
+  w=$(new_world routes)
+  advance "$w" cseed "cortex c2"
+  advance "$w" useed "upstream c2"
+  original_new=$(head_of "$w/original.git" main)
+
+  doctor "$w"
+  expect "updatecortex: doctor passes first (exit $RC)" [ "$RC" -eq 0 ]
+  update "$w"
+  expect "updatecortex: updater exit $RC" [ "$RC" -eq 0 ]
+  expect "updatecortex: reads the source" has "$OUT" "self-update source: cortex main (config/self-update-source)"
+  expect "updatecortex: advanced" has "$OUT" "firstmate: updated "
+  expect "updatecortex: at the Cortex stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/cortex.git" main)" ]
+  # Fetch the original's new commit so the ancestry question has an answer.
+  git -C "$w/main" fetch -q origin
+  expect "updatecortex: the original's new commit did not come in" \
+    exits 1 git -C "$w/main" merge-base --is-ancestor "$original_new" HEAD
+
+  advance "$w" cseed "cortex c3"
+  update "$w"
+  expect "updatefirstmate: updater exit $RC" [ "$RC" -eq 0 ]
+  expect "updatefirstmate: reads the source" has "$OUT" "self-update source: cortex main (config/self-update-source)"
+  expect "updatefirstmate: at the Cortex stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/cortex.git" main)" ]
+  finish "updatecortex and updatefirstmate both take the primary to the Cortex stand-in, not the original"
+}
+
+test_settings_file_removed_reports_diverged() {
+  local w before
+  w=$(new_world removed)
+  advance "$w" useed "upstream c2"
+  rm "$w/home/config/self-update-source"
+  before=$(head_of "$w/main")
+  update "$w"
+  expect "updater exit $RC" [ "$RC" -eq 0 ]
+  expect "no source line" lacks "$OUT" "self-update source:"
+  expect "reported as diverged" has "$OUT" "firstmate: skipped: diverged from origin/main"
+  expect "not moved" [ "$(head_of "$w/main")" = "$before" ]
+  expect "still on main" [ "$(git -C "$w/main" symbolic-ref --short HEAD)" = main ]
+  doctor "$w"
+  expect "doctor then fails (exit $RC)" [ "$RC" -eq 1 ]
+  expect "doctor names the original as the source" has "$OUT" "fail not-original: the update source, remote origin, is the original"
+  finish "with the settings file removed, a home holding a Cortex-only commit is reported diverged and left where it is"
+}
+
+test_adopted_world_passes_every_check
+test_not_adopted_home_says_so_once
+test_source_check_fails
+test_address_check_fails
+test_not_original_check_fails
+test_git_settings_fail
+test_secondmate_check_fails
+test_integration_check_fails
+test_provenance_check_fails
+test_doctor_changes_nothing
+test_doctor_usage
+test_both_update_commands_end_at_cortex
+test_settings_file_removed_reports_diverged
+
+if [ "$FAILURES" -ne 0 ]; then
+  printf '%s case(s) failed\n' "$FAILURES"
+  exit 1
+fi
