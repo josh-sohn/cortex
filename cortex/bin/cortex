@@ -26,8 +26,10 @@
 # Subcommands. Any other first word <name> (lowercase letters, digits and
 # dashes) runs cortex/bin/cortex-<name>.sh next to this file with the remaining
 # arguments and the environment unchanged, so a subcommand is added by adding
-# that file. Each such script owns its own --help. An unknown name, or an
-# option before any subcommand, prints the usage and exits 2.
+# that file. Each such script owns its own --help. A file named
+# cortex-<name>-lib.sh is a library other scripts source, never a subcommand:
+# it is not listed and not run. An unknown name, or an option before any
+# subcommand, prints the usage and exits 2.
 #
 # Exit status: that of the harness or subcommand it replaces itself with;
 # 2 for a usage error; 1 when the launch is refused; 127 when the harness
@@ -78,6 +80,7 @@ EOF
   local script name summary
   for script in "$BIN_DIR"/cortex-*.sh; do
     [ -f "$script" ] || continue
+    case "$script" in *-lib.sh) continue ;; esac
     name=${script##*/cortex-}
     name=${name%.sh}
     summary=$(sed -n '2s/^# *cortex-[a-z0-9-]*\.sh - //p' "$script" 2>/dev/null || true)
@@ -160,7 +163,8 @@ case "$name" in
     ;;
 esac
 script=$BIN_DIR/cortex-$name.sh
-if [ ! -f "$script" ]; then
+case "$script" in *-lib.sh) script= ;; esac
+if [ -z "$script" ] || [ ! -f "$script" ]; then
   echo "cortex: unknown command '$name'" >&2
   usage >&2
   exit 2

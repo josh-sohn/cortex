@@ -211,6 +211,33 @@ test_help_lists_what_exists() {
   finish "--help lists start and every cortex-<name>.sh present, with its summary"
 }
 
+test_libraries_are_not_commands() {
+  local home lib
+  home=$(make_home h10)
+  for lib in cortex-hello-lib.sh cortex-lib.sh; do
+    cat > "$home/cortex/bin/$lib" <<'SH'
+#!/bin/sh
+# cortex-hello-lib.sh - a library other scripts source, for the test.
+printf 'ran\n' > "$CORTEX_TEST_RECORD"
+SH
+    chmod +x "$home/cortex/bin/$lib"
+  done
+  run "$home/cortex/bin/cortex" --help
+  expect "help: exit $RC" [ "$RC" -eq 0 ]
+  expect "help does not list hello-lib" lacks "$OUT" "hello-lib"
+  expect "help does not list the library's summary" lacks "$OUT" "a library other scripts source"
+  expect "help does not list lib" lacks "$OUT" "  lib "
+  run "$home/cortex/bin/cortex" hello-lib
+  expect "hello-lib: exit $RC" [ "$RC" -eq 2 ]
+  expect "hello-lib: unknown command" has "$OUT" "unknown command 'hello-lib'"
+  expect "hello-lib: not run" [ ! -f "$RECORD" ]
+  run "$home/cortex/bin/cortex" lib
+  expect "lib: exit $RC" [ "$RC" -eq 2 ]
+  expect "lib: not run" [ ! -f "$RECORD" ]
+  expect "the repository's launcher lists no library" lacks "$("$LAUNCHER" --help 2>&1)" "-lib"
+  finish "a cortex-<name>-lib.sh library is neither listed nor run as a command"
+}
+
 test_start_runs_configured_harness_in_home
 test_no_argument_defaults_to_claude
 test_link_on_path_finds_home
@@ -220,6 +247,7 @@ test_missing_harness_exits_127
 test_fm_home_must_match
 test_subcommands_dispatch_by_file_name
 test_help_lists_what_exists
+test_libraries_are_not_commands
 
 if [ "$FAILURES" -ne 0 ]; then
   printf '%s case(s) failed\n' "$FAILURES"

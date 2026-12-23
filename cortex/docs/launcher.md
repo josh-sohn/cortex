@@ -15,6 +15,7 @@ A file that is not one plain command name stops the launch rather than falling b
 
 Any other first word runs the subcommand of that name: `cortex <name>` runs `cortex/bin/cortex-<name>.sh`.
 A new subcommand is added by adding that file; `cortex --help` lists the ones present.
+A `cortex-<name>-lib.sh` file is a library that other scripts source, so the launcher neither lists nor runs it.
 
 ## The doctor: `cortex doctor`
 
