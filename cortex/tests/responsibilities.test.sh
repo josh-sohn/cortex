@@ -24,6 +24,13 @@
 #     `gh api` request that asks for a review or starts a run;
 #   - a program that can reach a model or a review service without git or gh
 #     (DIRECT below).
+#   - a program that opens a session on another machine or copies to one
+#     (REMOTE below).
+# Two files, the two halves of the fleet view, are each admitted one thing
+# beyond that, by their own path and nothing wider (FLEET_GATE and
+# FLEET_CALLER below): the gate may run three of upstream's read-only views,
+# each with exactly the one argument listed for it, and the caller may run
+# ssh. Both stay held to every other rule, and so does every other file.
 # A command is found wherever the shell would run one: in a substitution, a
 # pipeline, a subshell, a condition, a loop, a case branch, a function body,
 # by path, as the default of ${NAME:-default}, and behind a command that runs
@@ -83,6 +90,19 @@ UPSTREAM_COMMANDS=''
 WORKFLOW_UPSTREAM_COMMANDS='fm-install-shellcheck.sh fm-install-actionlint.sh'
 # Actions a Cortex workflow may use.
 WORKFLOW_ACTIONS='actions/checkout'
+# Programs that open a session on another machine or copy to one. A Cortex
+# file may run one only as FLEET_CALLER_REMOTE admits.
+REMOTE='ssh scp sftp rsync'
+# Upstream's bounded runners, bin/fm-timeout-lib.sh, run their arguments too.
+WRAPPERS="$WRAPPERS fm_run_timed fm_exec_timed"
+# Reading other machines, as cortex/docs/responsibilities.md states it. The
+# gate may run these upstream commands, each as "<script>:<word>": that script
+# with exactly that first argument, and with no other. The caller may run
+# these programs of REMOTE. Each allowance belongs to the one path named.
+FLEET_GATE='cortex/bin/cortex-fleet-gate.sh'
+FLEET_GATE_READS='fm-inbox.sh:status fm-inbox.sh:ready fm-fleet-snapshot.sh:--contribution-input'
+FLEET_CALLER='cortex/bin/cortex-fleet.sh'
+FLEET_CALLER_REMOTE='ssh'
 
 FAILURES=0
 ok() { printf 'ok - %s\n' "$1"; }
@@ -114,6 +134,10 @@ BEGIN {
   list(wrappers, WRAP)
   list(shells, SHELLS)
   list(allowed, ALLOW)
+  # An allowed entry "<script>:<word>" admits that upstream command with
+  # exactly that first argument: the script is allowed, and held to its words.
+  for (entry in ALLOW) if (index(entry, ":") > 0) PAIR[entry] = substr(entry, 1, index(entry, ":") - 1)
+  for (entry in PAIR) { ALLOW[PAIR[entry]] = 1; WORDED[PAIR[entry]] = 1 }
   list("if then else elif fi do done while until ! { } time coproc", KEYWORD)
   NAME["c"] = "bracket or substitution"; NAME["b"] = "backtick"
   NAME["d"] = "double quote"; NAME["s"] = "single quote"
@@ -172,14 +196,26 @@ function check_gh_argument(b, f) {
   return 0
 }
 
+# The first argument of an upstream command that is allowed only with listed
+# words must be one of them, written out: a variable or a substitution is not.
+function check_word_argument(word, f,    name) {
+  if (needword[f] == "") return 0
+  name = needword[f]
+  needword[f] = ""
+  if (!((name ":" word) in ALLOW)) emit("runs upstream's " name " with an argument this file may not give it")
+  return 1
+}
+
 # Every word inside one argument of a wrapper, read as a command.
 function check_tokens(word, f,    n, part, k, b) {
   n = split(word, part, /[ \t\n;|&()<>'"`]+/)
   for (k = 1; k <= n; k++) {
     if (part[k] == "") continue
     b = base(part[k])
+    if (check_word_argument(b, f)) continue
     if (check_gh_argument(b, f)) continue
     check_name(b)
+    if (b in WORDED) needword[f] = b
     if (b == "gh") needapi[f] = 1
   }
 }
@@ -189,6 +225,8 @@ function is_redirection(word) {
 }
 
 function reset_command(f) {
+  if (needword[f] != "") emit("runs upstream's " needword[f] " without the argument this file must give it")
+  needword[f] = ""
   cmdset[f] = 0; cmdword[f] = ""; wrapf[f] = 0; needapi[f] = 0; ghapi[f] = 0
   skipnext[f] = 0; dbl[f] = 0; nargs[f] = 0; casehead[f] = 0
 }
@@ -229,9 +267,11 @@ function end_word(f,    word, b) {
     if (b == "[[") dbl[f] = 1
     if (b in WRAP) wrapf[f] = 1
     check_name(b)
+    if (b in WORDED) needword[f] = b
     if (b == "gh") needapi[f] = 1
     return
   }
+  if (check_word_argument(word, f)) { nargs[f]++; return }
   if (wrapf[f]) {
     # command -v only looks a name up.
     if (cmdword[f] == "command" && nargs[f] == 0 && (word == "-v" || word == "-V")) wrapf[f] = 0
@@ -577,6 +617,17 @@ AWK
 # no command at all.
 findings() {
   local file=$1 shown=$2 allowed=${3-} fragment=${4-} kind line what
+  # Reading other machines. The awk call below reads DIRECT, so this copy of
+  # it is what one file is held to: every program of REMOTE, less those the
+  # fleet view's caller may run. The gate alone is admitted its views.
+  local DIRECT=$DIRECT program
+  for program in $REMOTE; do
+    if [ "$shown" = "$FLEET_CALLER" ]; then
+      case " $FLEET_CALLER_REMOTE " in *" $program "*) continue ;; esac
+    fi
+    DIRECT="$DIRECT $program"
+  done
+  [ "$shown" != "$FLEET_GATE" ] || allowed="$allowed $FLEET_GATE_READS"
   while IFS=$'\t' read -r kind line what; do
     case $kind in
       flag)
@@ -991,6 +1042,131 @@ FIXTURE
     *) not_ok "a workflow that cannot be read fails instead of passing unread" "${FOUND:-no finding}" ;;
   esac
 fi
+
+# --- reading other machines -----------------------------------------------------------
+
+# marks_as <case> <path>, with a script on standard input: the scan, reading
+# it as the file at that path, flags exactly the lines that end with "# flag",
+# and follows the fixture to its end.
+marks_as() {
+  local name=$1 shown=$2 file=$TMP_ROOT/fleet-fixture.sh found want got other
+  cat > "$file"
+  if ! "$BASH" -n "$file" 2> /dev/null; then
+    not_ok "$name" "the fixture is not valid shell"
+    return
+  fi
+  found=$(findings "$file" "$shown" "$UPSTREAM_COMMANDS")
+  want=$(grep -n ' # flag$' "$file" | cut -d : -f 1 | tr '\n' ' ')
+  got=$(printf '%s\n' "$found" | sed -n "s|^$shown:\([0-9][0-9]*\): .*|\1|p" | sort -n -u | tr '\n' ' ')
+  other=$(printf '%s\n' "$found" | grep -v "^$shown:[0-9][0-9]*: " | grep -v '^$' || true)
+  if [ -n "$other" ]; then
+    not_ok "$name" "the scan did not read the fixture through: $(printf '%s\n' "$other" | join_findings)"
+  elif [ "$got" = "$want" ]; then
+    ok "$name"
+  else
+    not_ok "$name" "flagged lines [ $got], expected [ $want]: $(printf '%s\n' "$found" | join_findings)"
+  fi
+}
+
+# The fixture of each file, as that file writes its calls.
+gate_fixture() {
+  cat << 'FIXTURE'
+#!/usr/bin/env bash
+. "$HOME_DIR/bin/fm-timeout-lib.sh"
+"$HOME_DIR/bin/fm-inbox.sh" status
+"$HOME_DIR/bin/fm-inbox.sh" ready < /dev/null 2> /dev/null
+"$HOME_DIR/bin/fm-fleet-snapshot.sh" --contribution-input
+out=$(fm_run_timed 20 env -i "PATH=$GATE_PATH" "FM_HOME=$HOME_DIR" "$HOME_DIR/bin/fm-inbox.sh" status)
+out=$(
+  {
+    fm_run_timed "$VIEW_SECONDS" env -i "PATH=$GATE_PATH" "HOME=$GATE_HOME" "FM_HOME=$HOME_DIR" \
+      "$HOME_DIR/bin/fm-fleet-snapshot.sh" --contribution-input < /dev/null 2> /dev/null
+    printf '\n[rc=%s]' "$?"
+  } | head -c 100
+)
+FIXTURE
+}
+
+caller_fixture() {
+  cat << 'FIXTURE'
+#!/usr/bin/env bash
+. "$CODE_ROOT/bin/fm-timeout-lib.sh"
+ssh -T -o BatchMode=yes -- "$alias" "$REQUEST_WORD" "$home" < /dev/null
+fm_run_timed "$TOTAL_SECONDS" ssh -T -o BatchMode=yes -- "$alias" "$REQUEST_WORD" "$home" < /dev/null 2>&7
+fm_run_timed "$TOTAL_SECONDS" env -i "HOME=$HOME" "$BASH" "$GATE" "$home" < /dev/null
+FIXTURE
+}
+
+gate_fixture | marks_as "the fleet gate may run upstream's three read-only views, each with its one argument, bounded or not" "$FLEET_GATE"
+caller_fixture | marks_as "the fleet view's caller may run ssh, bounded or not, and the gate" "$FLEET_CALLER"
+
+marks_as "the fleet gate is still flagged for anything else: another argument, none, a variable, another upstream command, a harness, the pipeline, a network program" \
+  "$FLEET_GATE" << 'FIXTURE'
+#!/usr/bin/env bash
+"$HOME_DIR/bin/fm-inbox.sh" status
+"$HOME_DIR/bin/fm-inbox.sh" note "from another machine" # flag
+"$HOME_DIR/bin/fm-inbox.sh" receipts --all-pending # flag
+"$HOME_DIR/bin/fm-inbox.sh" drain --ack "$id" # flag
+"$HOME_DIR/bin/fm-inbox.sh" "$verb" # flag
+"$HOME_DIR/bin/fm-inbox.sh" "$(pick)" # flag
+"$HOME_DIR/bin/fm-inbox.sh" # flag
+"$HOME_DIR/bin/fm-inbox.sh" --json status # flag
+"$HOME_DIR/bin/fm-fleet-snapshot.sh" --json # flag
+"$HOME_DIR/bin/fm-fleet-snapshot.sh" # flag
+"$HOME_DIR/bin/fm-fleet-snapshot.sh" status # flag
+fm_run_timed 20 env -i "FM_HOME=$HOME_DIR" "$HOME_DIR/bin/fm-inbox.sh" note hello # flag
+bash -c "$HOME_DIR/bin/fm-inbox.sh note" # flag
+"$HOME_DIR/bin/fm-send.sh" fm-task 'do this' # flag
+"$HOME_DIR/bin/fm-spawn.sh" task # flag
+"$HOME_DIR/bin/fm-crew-state.sh" task # flag
+claude -p "summarise the fleet" # flag
+no-mistakes axi run # flag
+curl -s https://example.invalid/fleet # flag
+ssh other-host true # flag
+scp file other-host: # flag
+FIXTURE
+
+marks_as "the fleet view's caller is still flagged for anything else: an upstream command, a harness behind ssh, the pipeline, another network program" \
+  "$FLEET_CALLER" << 'FIXTURE'
+#!/usr/bin/env bash
+ssh -T -o BatchMode=yes -- "$alias" "$REQUEST_WORD" "$home"
+ssh "$alias" 'claude -p "what is waiting"' # flag
+ssh "$alias" bin/fm-send.sh fm-task hello # flag
+ssh "$alias" "bin/fm-inbox.sh note hello" # flag
+ssh "$alias" bin/fm-inbox.sh status # flag
+fm_run_timed 20 ssh "$alias" no-mistakes axi run # flag
+"$CODE_ROOT/bin/fm-inbox.sh" status # flag
+"$CODE_ROOT/bin/fm-inbox.sh" note hello # flag
+"$CODE_ROOT/bin/fm-send.sh" fm-task hello # flag
+claude -p "summarise the fleet" # flag
+no-mistakes axi status # flag
+curl -s https://example.invalid/fleet # flag
+scp "$alias:state/x.status" . # flag
+rsync -a "$alias:data/" data/ # flag
+sftp "$alias" # flag
+FIXTURE
+
+# What each fleet file may run, written in any other file, is flagged line
+# for line: the allowance is the path's, not the command's.
+# shellcheck disable=SC2016 # The sed addresses name the fixture's variables, not this script's.
+gate_fixture_flagged() {  # the gate's fixture, each call of an upstream view marked
+  gate_fixture | sed -e '/^"\$HOME_DIR\/bin\/fm-/s/$/ # flag/' -e '/^out=\$(fm_run_timed/s/$/ # flag/' \
+    -e '/--contribution-input < \/dev\/null 2> \/dev\/null$/s/$/ # flag/'
+}
+caller_fixture_flagged() {  # the caller's fixture, each ssh call marked
+  caller_fixture | sed -e '/ssh -T/s/$/ # flag/'
+}
+gate_fixture_flagged | marks_as "what the fleet gate may run is flagged in any other script" cortex/bin/cortex-status.sh
+gate_fixture_flagged | marks_as "and in the fleet view's caller" "$FLEET_CALLER"
+caller_fixture_flagged | marks_as "what the fleet view's caller may run is flagged in any other script" cortex/bin/cortex-status.sh
+caller_fixture_flagged | marks_as "and in the fleet gate" "$FLEET_GATE"
+
+marks_as "a bounded runner's arguments are read as a command in every file" cortex/bin/cortex-status.sh << 'FIXTURE'
+#!/usr/bin/env bash
+fm_run_timed 20 git -C "$dir" status
+fm_run_timed 20 claude -p x # flag
+fm_exec_timed 20 5 no-mistakes axi run # flag
+FIXTURE
 
 if [ "$FAILURES" -ne 0 ]; then
   printf '%s case(s) failed\n' "$FAILURES"
