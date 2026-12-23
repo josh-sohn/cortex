@@ -319,6 +319,31 @@ SH
   finish "the launcher replaces itself, so upstream's detector finds no process named cortex above the harness"
 }
 
+# bin/fm-spawn.sh starts its cortex worker runtime as
+#   cortex --dangerously-allow-all-tool-calls --plugin-dir <dir> [--model <m>] [--effort <e>] -- <brief>
+# (--bypass is that flag's alias). Through a link named cortex, that must stop
+# with one line and start nothing; an explicit start still passes it on.
+test_worker_runtime_arguments_are_refused() {
+  local home linkbin flag
+  home=$(make_home h13)
+  linkbin=$TMP_ROOT/linkbin-h13
+  mkdir -p "$linkbin"
+  ln -s "$home/cortex/bin/cortex" "$linkbin/cortex"
+  for flag in --dangerously-allow-all-tool-calls --bypass; do
+    run PATH="$linkbin:$SAFE_PATH" cortex "$flag" --plugin-dir "$TMP_ROOT/plugin" \
+      --model some-model --effort high -- 'the launch brief'
+    expect "$flag: exit $RC" [ "$RC" -eq 2 ]
+    expect "$flag: one line" [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" -eq 1 ]
+    expect "$flag: says why" has "$OUT" "not the Cortex Code worker runtime"
+    expect "$flag: names the argument" has "$OUT" "'$flag'"
+    expect "$flag: nothing started" [ ! -f "$RECORD" ]
+  done
+  run PATH="$linkbin:$SAFE_PATH" cortex start --bypass
+  expect "explicit start: exit $RC" [ "$RC" -eq 0 ]
+  expect "explicit start: passed to the harness" has "$(recorded)" "arg=--bypass"
+  finish "a worker runtime's launch arguments are refused in one line; an explicit start passes them on"
+}
+
 test_start_runs_configured_harness_in_home
 test_no_argument_defaults_to_claude
 test_link_on_path_finds_home
@@ -331,6 +356,7 @@ test_help_lists_what_exists
 test_libraries_are_not_commands
 test_help_column_fits_the_longest_name
 test_no_process_named_cortex_stays_above_the_harness
+test_worker_runtime_arguments_are_refused
 
 if [ "$FAILURES" -ne 0 ]; then
   printf '%s case(s) failed\n' "$FAILURES"

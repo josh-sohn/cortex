@@ -31,9 +31,19 @@
 # it is not listed and not run. An unknown name, or an option before any
 # subcommand, prints the usage and exits 2.
 #
+# The other cortex. Upstream ships a worker runtime also named cortex (Cortex
+# Code): bin/fm-spawn.sh finds it with `command -v cortex` and starts it as
+# `cortex --dangerously-allow-all-tool-calls --plugin-dir <dir> ...`, and
+# bin/fm-harness.sh recognizes it by a process named cortex. So this launcher
+# never stays a parent process: it replaces itself with what it starts. And a
+# first argument of --dangerously-allow-all-tool-calls, or its alias --bypass,
+# which only that runtime takes, is refused with one line and exit 2 instead
+# of the usage, so a worker launch that reaches this file by name stops with
+# the reason on its screen.
+#
 # Exit status: that of the harness or subcommand it replaces itself with;
-# 2 for a usage error; 1 when the launch is refused; 127 when the harness
-# command is not on the PATH.
+# 2 for a usage error, including a worker runtime's arguments; 1 when the
+# launch is refused; 127 when the harness command is not on the PATH.
 set -eu
 
 # The real location of this file, following each symbolic link by hand:
@@ -160,6 +170,10 @@ case "${1:-}" in
   -h | --help | help)
     usage
     exit 0
+    ;;
+  --dangerously-allow-all-tool-calls | --bypass)
+    echo "cortex: refusing '$1': this is the Cortex launcher, not the Cortex Code worker runtime of the same name, so no session was started; that runtime needs its own cortex first on the PATH" >&2
+    exit 2
     ;;
   -*)
     echo "cortex: unknown option '$1'; arguments for the harness go after 'start'" >&2
