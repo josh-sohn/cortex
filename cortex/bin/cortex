@@ -66,6 +66,20 @@ HOME_DIR=$(CDPATH='' cd -P -- "$BIN_DIR/../.." && pwd -P) || {
   exit 1
 }
 
+# Print the name of every subcommand present, one per line.
+subcommand_names() {
+  local script name
+  for script in "$BIN_DIR"/cortex-*.sh; do
+    [ -f "$script" ] || continue
+    case "$script" in *-lib.sh) continue ;; esac
+    name=${script##*/cortex-}
+    name=${name%.sh}
+    # Only a name the dispatcher below accepts is a command.
+    case "$name" in '' | *[!a-z0-9-]*) continue ;; esac
+    printf '%s\n' "$name"
+  done
+}
+
 usage() {
   cat <<EOF
 usage: cortex [start] [<harness-arg>...]
@@ -75,17 +89,18 @@ usage: cortex [start] [<harness-arg>...]
 home: $HOME_DIR
 
 commands:
-  start      start the primary harness in this home (the default)
 EOF
-  local script name summary
-  for script in "$BIN_DIR"/cortex-*.sh; do
-    [ -f "$script" ] || continue
-    case "$script" in *-lib.sh) continue ;; esac
-    name=${script##*/cortex-}
-    name=${name%.sh}
-    summary=$(sed -n '2s/^# *cortex-[a-z0-9-]*\.sh - //p' "$script" 2>/dev/null || true)
+  local names name summary width=5
+  names=$(subcommand_names)
+  # The column fits the longest name, so every summary starts in it.
+  for name in $names; do
+    [ "${#name}" -le "$width" ] || width=${#name}
+  done
+  printf '  %-*s %s\n' "$width" start "start the primary harness in this home (the default)"
+  for name in $names; do
+    summary=$(sed -n '2s/^# *cortex-[a-z0-9-]*\.sh - //p' "$BIN_DIR/cortex-$name.sh" 2>/dev/null || true)
     summary=${summary%.}
-    printf '  %-10s %s\n' "$name" "$summary"
+    printf '  %-*s %s\n' "$width" "$name" "$summary"
   done
   echo
   echo "Run 'cortex <name> --help' for a subcommand's own help."

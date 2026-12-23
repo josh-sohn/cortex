@@ -204,11 +204,36 @@ test_help_lists_what_exists() {
   run "$home/cortex/bin/cortex" --help
   expect "exit $RC" [ "$RC" -eq 0 ]
   expect "lists start" has "$OUT" "start"
-  expect "lists hello with its summary" has "$OUT" "hello      says hello for the test"
+  expect "lists hello with its summary" has "$OUT" "hello says hello for the test"
   expect "nothing started" [ ! -f "$RECORD" ]
   out=$("$LAUNCHER" --help 2>&1)
   expect "the repository's launcher lists doctor" has "$out" "doctor"
   finish "--help lists start and every cortex-<name>.sh present, with its summary"
+}
+
+# The column each command line's summary starts in, one per line.
+summary_columns() {  # <help text>
+  printf '%s\n' "$1" | sed -n '/^commands:$/,/^$/p' | sed -n 's/^\(  [a-z0-9-]* *\)[^ ].*/\1/p' |
+    while IFS= read -r lead; do printf '%s\n' "${#lead}"; done | sort -u
+}
+
+test_help_column_fits_the_longest_name() {
+  local home columns
+  home=$(make_home h11)
+  printf '#!/bin/sh\n# cortex-a.sh - the shortest name.\n' > "$home/cortex/bin/cortex-a.sh"
+  printf '#!/bin/sh\n# cortex-a-much-longer-name.sh - the longest name.\n' \
+    > "$home/cortex/bin/cortex-a-much-longer-name.sh"
+  chmod +x "$home/cortex/bin/cortex-a.sh" "$home/cortex/bin/cortex-a-much-longer-name.sh"
+  run "$home/cortex/bin/cortex" --help
+  columns=$(summary_columns "$OUT")
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "every summary starts in one column, found: $columns" [ "$columns" = 21 ]
+  expect "the longest name is listed" has "$OUT" "  a-much-longer-name the longest name"
+  expect "the short name is padded" has "$OUT" "  a                  the shortest name"
+  expect "start is padded" has "$OUT" "  start              start the primary harness"
+  columns=$(summary_columns "$("$LAUNCHER" --help 2>&1)")
+  expect "the repository's launcher keeps one column, found: $columns" [ "$(printf '%s\n' "$columns" | wc -l | tr -d ' ')" -eq 1 ]
+  finish "--help sizes its column to the longest command name"
 }
 
 test_libraries_are_not_commands() {
@@ -248,6 +273,7 @@ test_fm_home_must_match
 test_subcommands_dispatch_by_file_name
 test_help_lists_what_exists
 test_libraries_are_not_commands
+test_help_column_fits_the_longest_name
 
 if [ "$FAILURES" -ne 0 ]; then
   printf '%s case(s) failed\n' "$FAILURES"
