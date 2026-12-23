@@ -13,7 +13,7 @@ When a ship task is launched for the first time, the hook:
 
 1. asks the quality script for the mode that applies to this home and project;
 2. asks it for the level the task text implies, from its words and the paths it names, and takes the higher of that level and the configured minimum;
-3. has it copy the files that level's text names into `data/<task-id>/quality/`, filled in, and append the section `# Quality: <level>`, which names those copies, to the task's instruction file, `data/<task-id>/brief.md`;
+3. has it copy that level's text and the files it names into `data/<task-id>/quality/`, filled in, and append the section `# Quality: <level>`, which names those copies, to the task's instruction file, `data/<task-id>/brief.md`;
 4. writes `data/<task-id>/quality.record`, which says which level was chosen and why;
 5. prints one line naming the level and the reason.
 
@@ -23,6 +23,7 @@ The section therefore reaches the worker on every harness, with no step that is 
 Every file the section sends a worker to is inside the task's own data folder.
 A launch grants a worker's file tools that folder and not the code root's `cortex/quality/` folder, where a read can stop for a question or be refused.
 The copies include the high text a worker follows when it raises its own level, with its paths filled in, and the files that text names.
+The copy of the level's own text is the one the quality script's evidence check reads, so a task is judged by the text it was launched with.
 The one path a section names outside the folder is the quality script, which a worker runs and does not read.
 
 The hook names the home the way [`private-layer.md`](private-layer.md) does, as `main` or as the second mate's id, and names the project by its folder name, which is how the Firstmate registry spells it.
@@ -93,7 +94,8 @@ A home that never opted in to the private layer has nothing to turn off.
 - At launch there is no diff yet, so the level comes from the task text alone: its words, and the paths it names.
   A risky file the text does not name counts only later, through the worker's own check of the real diff, which the standard and high texts ask for.
 - The copies are taken at launch.
-  A text that changes in the code root afterwards reaches a task that is under way only through the quality script, which reads the stored text for its evidence check.
+  A text that changes in the code root afterwards does not reach a task that is under way: the worker reads its copies, and the evidence check reads the copy of the level's text.
+  A task launched before the hook copied that text has no such copy, and its evidence is checked against the stored text.
 
 ## Where the line sits
 

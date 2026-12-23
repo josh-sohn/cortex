@@ -632,9 +632,11 @@ test_every_named_path_is_inside_the_task_data() {
     REACHED_FILE="$TMP_ROOT/unit/names$n/reached"
     : > "$REACHED_FILE"
     check_named_paths "$level" "$section"
-    # What was copied is exactly what the section leads to.
-    assert_equals "$(sort "$REACHED_FILE")" "$(find "$UNIT_DATA/quality" -type f | sort)" \
-      "level $level: the copies in the task data folder are not exactly the files the section leads to"
+    # What was copied is exactly what the section leads to, and the level's
+    # own text, which the evidence check reads.
+    assert_equals "$( { cat "$REACHED_FILE"; printf '%s\n' "$UNIT_DATA/quality/$level.md"; } | sort -u)" \
+      "$(find "$UNIT_DATA/quality" -type f | sort)" \
+      "level $level: the copies in the task data folder are not exactly the level's text and the files the section leads to"
     # A worker that raises its level follows the high text, so one of the
     # copies the section leads to must be it.
     high_text=''

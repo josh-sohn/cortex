@@ -274,12 +274,14 @@ A level text names other files in the quality folder, such as `{QUALITY}/benchma
 Without `--references` the section names them where they are stored.
 With `--references <dir>`, an absolute path, `render` first copies them into `<dir>` and the section names the copies, so a caller can put them in a folder the worker is allowed to read.
 
+- The level's own text is copied first, as `<level>.md`.
+  It is the record of the text the section was made from, and `check` reads the required items from it (see "Which text is read").
 - Every file the level text names is copied, and every file a copied file names in turn, each once.
   A low text that names the high text therefore brings the files the high text names.
 - A copy is the stored file with its placeholders filled in as in the section, `{QUALITY}` standing for `<dir>`, so a worker sent to a copy finds real paths in it.
   A leading attribution block stays in a copy.
 - `<dir>` is created when it is missing, and a copy left there by an earlier run is replaced.
-- After `render=added <level>` it prints one `reference=<path>` line per copy.
+- After `render=added <level>` it prints one `reference=<path>` line per copy, the level's own text first.
 - Nothing is copied under `off`, or when the file already holds a quality section.
 - Every copy is prepared before the first is written.
   A `{QUALITY}` that is not followed by the name of a file in the quality folder, an unknown placeholder in a named file, `{TASK_DATA}` in one without `--task-data`, or a `<dir>` that is a file or the quality folder itself is an error that writes nothing.
@@ -322,6 +324,25 @@ The required items are those the level's text names on its `Evidence items:` lin
 A level text without that line requires nothing.
 When nothing is required and the evidence file does not exist, the verdict is a pass.
 
+### Which text is read
+
+A worker is judged by the text it was given, not by what the stored text says later.
+`check` looks for `quality/<level>.md` in the folder that holds the evidence file.
+That is where `render --references <task-data>/quality` leaves a copy of the level's text when a task is launched, for the level it is launched at and for the high text a raise leads to.
+
+- **A copy is there.**
+  The required items are read from it, by the same contract as a stored text.
+  The stored text is not needed, so a home that was updated while the task was under way changes nothing for it.
+- **No copy is there.**
+  The stored text `<level>.md` in `CORTEX_QUALITY_DIR` is read.
+  That is the case for a task launched before copies existed, for a level the launch never copied, and for an evidence file kept somewhere else.
+- **The copy was edited.**
+  `check` cannot tell an edited copy from an older text, so it reads the copy as it stands.
+  It always prints which text it read, and when the stored text names other items than the copy it prints one `note=` line with both lists, so whoever reads the verdict can see that the two differ.
+- **The copy is no longer a level text.**
+  A copy that breaks the level text contract, or a folder or a link in its place, is an error (exit 2).
+  The verdict is never handed to the stored text in silence.
+
 ### The evidence file
 
 ```
@@ -356,6 +377,8 @@ A commit that does not exist, or an abbreviation that is ambiguous, is stale.
 | --- | --- |
 | `head=<commit>` | The `HEAD` commit checked against. |
 | `patch=<id\|none>` | The patch id at `HEAD`; `none` for an empty branch diff. |
+| `text=<path>` | The level text the required items were read from: the copy beside the evidence file, or the stored text. |
+| `note=the stored text for <level> names other evidence items (<ids>) than this copy (<ids>)` | Only when a copy was read and the stored text names a different list; `none` stands for an empty list. |
 | `item=<id> fresh at <commit>` | A passing line for the current patch. |
 | `item=<id> n/a: <reason>` | An `n/a` line. |
 | `item=<id> failed at <commit>: <command>` | A `fail` line. |
@@ -378,10 +401,10 @@ The launch hook, the worker and a ready-claim gate use the subcommands together 
    Under `mode=off` stop: write nothing, add nothing.
 2. `floor --text` on the instruction file.
    The task's level is the higher of `resolve`'s `min` and `floor`'s `level`; a reasoned declaration can go below the word floor but never below the minimum.
-3. `render` the instruction file at that level, with `--task-data` set to the task's data folder and `--references` set to a folder inside it, so every file the section names is one the worker may read.
+3. `render` the instruction file at that level, with `--task-data` set to the task's data folder and `--references` set to `quality` inside it, so every file the section names is one the worker may read, and `check` later finds the copy of the level's text beside the evidence file.
    On a relaunch it prints `render=present <level>` and changes nothing.
 4. Before calling the work ready, the worker runs `floor --diff <base>...HEAD`; a level above the recorded one means the work deserves the higher level's checks.
-5. `check <task-data>/evidence.md --level <level> --base <base>` gives the evidence verdict.
+5. `check <task-data>/evidence.md --level <level> --base <base>` gives the evidence verdict, by the copy of the level's text that step 3 left in `<task-data>/quality/`.
 
 What is mechanical here: `off` leaves instructions untouched, a section is added at most once, the floor from words, paths and lines, the reason needed to lower it, and the evidence verdict on presence, results and freshness.
 What stays advisory: whether the matched words describe the real risk, whether a stated reason is a good one, and whether the worker ran what its evidence line says, since `check` can only read what was recorded.

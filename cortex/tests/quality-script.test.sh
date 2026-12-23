@@ -871,17 +871,20 @@ REFS=$T/data/refs/quality
 printf '# Task\nWork.\n' > "$T/refs.md"
 run render "$T/refs.md" low --task-data "$T/data/refs" --references "$REFS"
 WANT_OUT="render=added low
+reference=$REFS/low.md
 reference=$REFS/high.md
 reference=$REFS/benchmark.md"
 WANT_HIGH=$(sed -e "s|{QUALITY}|$REFS|g" -e "s|{TASK_DATA}|$T/data/refs|g" "$Q/high.md")
+WANT_LOW=$(sed -e "s|{QUALITY}|$REFS|g" "$Q/low.md")
 if [ "$RC" -eq 0 ] && [ "$OUT" = "$WANT_OUT" ] \
     && [ "$(tail -n 1 "$T/refs.md")" = "If the code touches more, follow \`$REFS/high.md\`." ] \
     && [ "$(cat "$REFS/high.md")" = "$WANT_HIGH" ] && cmp -s "$REFS/benchmark.md" "$Q/benchmark.md" \
-    && [ "$(find "$REFS" -type f | sort | tr '\n' ' ')" = "$REFS/benchmark.md $REFS/high.md " ] \
-    && ! grep -q -F -e "$QABS" "$T/refs.md" "$REFS/high.md"; then
-  pass "D26: render --references copies the files a text names, and those they name in turn, filled in, and the section names the copies"
+    && [ "$(cat "$REFS/low.md")" = "$WANT_LOW" ] \
+    && [ "$(find "$REFS" -type f | sort | tr '\n' ' ')" = "$REFS/benchmark.md $REFS/high.md $REFS/low.md " ] \
+    && ! grep -q -F -e "$QABS" "$T/refs.md" "$REFS/high.md" "$REFS/low.md"; then
+  pass "D26: render --references copies the files a text names, those they name in turn and the level's own text, filled in, and the section names the copies"
 else
-  fail "D26: render --references copies the files a text names, and those they name in turn, filled in, and the section names the copies" "rc=$RC
+  fail "D26: render --references copies the files a text names, those they name in turn and the level's own text, filled in, and the section names the copies" "rc=$RC
 $OUT$ERR
 $(cat "$T/refs.md")
 $(find "$T/data/refs" -type f 2>/dev/null)"
@@ -986,7 +989,10 @@ g "$R" checkout -q -b feature
 printf 'a\nb\nc\nd\ne\nf\ng\nh\ni\nJ\n' > "$R/lib.txt"
 commit_all "$R" "feature change"
 C1=$(g "$R" rev-parse HEAD)
-E=$T/evidence.md
+# The evidence file sits in a folder of its own: check looks for a copy of the
+# level text in quality/ beside it, and here there is none.
+mkdir -p "$T/task"
+E=$T/task/evidence.md
 
 write_evidence() {  # <commit> [extra lines...]
   local c=$1
@@ -1085,9 +1091,9 @@ fi
 } > "$E"
 run check "$E" --level high --base main --repo "$R"
 OUT_MISS=$OUT RC_MISS=$RC
-run check "$T/no-evidence.md" --level high --base main --repo "$R"
+run check "$T/task/no-evidence.md" --level high --base main --repo "$R"
 OUT_ABSENT=$OUT RC_ABSENT=$RC
-run check "$T/no-evidence.md" --level standard --base main --repo "$R"
+run check "$T/task/no-evidence.md" --level standard --base main --repo "$R"
 if [ "$RC_MISS" -eq 1 ] && has_line "$OUT_MISS" "item=safety-fact missing" \
     && has_line "$OUT_MISS" "item=rollback missing" \
     && printf '%s\n' "$OUT_MISS" | grep -q '^verdict=fail: .* 2 missing' \
@@ -1143,6 +1149,139 @@ else
   fail "check: a missing level or base, an unknown base or a non-repository is a usage error" "$detail"
 fi
 
+# --- check: the text the worker was given -------------------------------------
+
+# A task's data folder as a launch leaves it: render --references has put the
+# level's text and the files it names into quality/ beside the evidence file.
+given_task() {  # <name> <level> <quality-dir> - sets TD
+  TD=$T/data/$1
+  mkdir -p "$TD"
+  printf '# Task\nWork.\n' > "$TD/brief.md"
+  CORTEX_QUALITY_DIR=$3 "$BASH" "$CQ" render "$TD/brief.md" "$2" --task-data "$TD" --references "$TD/quality" > "$TD/render.out" 2>&1
+}
+check_given() {  # <quality-dir> <level> [evidence file] - sets OUT and RC
+  OUT=$(CORTEX_QUALITY_DIR=$1 "$BASH" "$CQ" check "${3:-$TD/evidence.md}" --level "$2" --base main --repo "$R" 2>&1)
+  RC=$?
+}
+
+# After the launch the stored high text asks for one more item.
+QL=$T/quality-later
+mkdir -p "$QL"
+cp "$Q/rules.default" "$Q/low.md" "$Q/standard.md" "$Q/benchmark.md" "$QL/"
+sed 's/^Evidence items: .*/Evidence items: blast-radius, safety-fact, rollback, twice-run/' "$Q/high.md" > "$QL/high.md"
+QLABS=$(cd "$QL" && pwd)
+
+given_task given high "$Q"
+{
+  echo "blast-radius | pass | $C3 | grep -rn lib.txt ."
+  echo "safety-fact | pass | $C3 | bash tests/lib.test.sh"
+  echo "rollback | n/a: nothing to roll back"
+} > "$TD/evidence.md"
+cp "$TD/evidence.md" "$E"
+check_given "$Q" high
+OUT_SAME=$OUT RC_SAME=$RC
+check_given "$QL" high
+OUT_COPY=$OUT RC_COPY=$RC
+check_given "$QL" high "$E"
+if [ "$RC_SAME" -eq 0 ] && has_line "$OUT_SAME" "text=$TD/quality/high.md" && ! printf '%s\n' "$OUT_SAME" | grep -q '^note=' \
+    && [ "$RC_COPY" -eq 0 ] && has_line "$OUT_COPY" "text=$TD/quality/high.md" \
+    && has_line "$OUT_COPY" "verdict=pass: 2 fresh, 1 n/a" && ! has_line "$OUT_COPY" "item=twice-run missing" \
+    && [ "$RC" -eq 1 ] && has_line "$OUT" "text=$QLABS/high.md" && has_line "$OUT" "item=twice-run missing"; then
+  pass "O5: check reads the required items from the copy of the level text beside the evidence file and names the text it read; without a copy it reads the stored text"
+else
+  fail "O5: check reads the required items from the copy of the level text beside the evidence file and names the text it read; without a copy it reads the stored text" "rc=$RC_SAME
+$OUT_SAME
+rc=$RC_COPY
+$OUT_COPY
+rc=$RC
+$OUT"
+fi
+
+if has_line "$OUT_COPY" "note=the stored text for high names other evidence items (blast-radius safety-fact rollback twice-run) than this copy (blast-radius safety-fact rollback)"; then
+  pass "O5: when the stored text names other items than the copy, check says so and still judges by the copy"
+else
+  fail "O5: when the stored text names other items than the copy, check says so and still judges by the copy" "$OUT_COPY"
+fi
+
+# The level a task is launched at has a copy too: here standard, whose stored
+# text later asks for more.
+QS=$T/quality-standard
+mkdir -p "$QS" "$T/quality-standard-later"
+cp "$Q/rules.default" "$Q/low.md" "$Q/high.md" "$Q/benchmark.md" "$QS/"
+cp "$Q/rules.default" "$Q/low.md" "$Q/high.md" "$Q/benchmark.md" "$T/quality-standard-later/"
+{ cat "$Q/standard.md"; echo "Evidence items: verification"; } > "$QS/standard.md"
+{ cat "$Q/standard.md"; echo "Evidence items: verification, regression"; } > "$T/quality-standard-later/standard.md"
+given_task given-standard standard "$QS"
+echo "verification | pass | $C3 | bash tests/lib.test.sh" > "$TD/evidence.md"
+check_given "$T/quality-standard-later" standard
+if grep -q -F -x -e "reference=$TD/quality/standard.md" "$TD/render.out" \
+    && [ "$RC" -eq 0 ] && has_line "$OUT" "text=$TD/quality/standard.md" && has_line "$OUT" "verdict=pass: 1 fresh, 0 n/a" \
+    && has_line "$OUT" "note=the stored text for standard names other evidence items (verification regression) than this copy (verification)"; then
+  pass "O5: the level a task was launched at is copied too, so a task launched at standard is judged by its own text"
+else
+  fail "O5: the level a task was launched at is copied too, so a task launched at standard is judged by its own text" "$(cat "$TD/render.out")
+rc=$RC
+$OUT"
+fi
+
+# An edited copy cannot be told from an older text: it is read as it stands,
+# and the difference from the stored text is reported.
+given_task given-edited high "$Q"
+sed 's/^Evidence items: .*/Evidence items: blast-radius/' "$TD/quality/high.md" > "$TD/high.edited"
+mv "$TD/high.edited" "$TD/quality/high.md"
+echo "blast-radius | pass | $C3 | grep -rn lib.txt ." > "$TD/evidence.md"
+check_given "$Q" high
+if [ "$RC" -eq 0 ] && has_line "$OUT" "verdict=pass: 1 fresh, 0 n/a" \
+    && has_line "$OUT" "note=the stored text for high names other evidence items (blast-radius safety-fact rollback) than this copy (blast-radius)"; then
+  pass "O5: an edited copy is read as it stands, and check reports that the stored text names other items"
+else
+  fail "O5: an edited copy is read as it stands, and check reports that the stored text names other items" "rc=$RC
+$OUT"
+fi
+
+# A copy that is no longer a level text, or is not a regular file, is an
+# error: the verdict is never handed to another list in silence.
+ok=1 detail=
+given_task given-broken high "$Q"
+cp "$E" "$TD/evidence.md"
+sed '1d' "$TD/quality/high.md" > "$TD/high.broken"
+mv "$TD/high.broken" "$TD/quality/high.md"
+check_given "$Q" high
+{ [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q -F -e "$TD/quality/high.md"; } || { ok=0; detail="no heading: rc=$RC $OUT"; }
+rm -f "$TD/quality/high.md"
+mkdir "$TD/quality/high.md"
+check_given "$Q" high
+{ [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q -F -e "'$TD/quality/high.md', where the copy of the level text belongs, is not a regular file"; } \
+  || { ok=0; detail="$detail
+a folder: rc=$RC $OUT"; }
+rmdir "$TD/quality/high.md"
+ln -s "$Q/high.md" "$TD/quality/high.md"
+check_given "$Q" high
+{ [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q -F -e "is not a regular file"; } || { ok=0; detail="$detail
+a link: rc=$RC $OUT"; }
+if [ "$ok" -eq 1 ]; then
+  pass "O5: a copy that is no longer a level text, a folder or a link in its place, is an error, not a fall back to the stored text"
+else
+  fail "O5: a copy that is no longer a level text, a folder or a link in its place, is an error, not a fall back to the stored text" "$detail"
+fi
+
+# With a copy, the stored text is not needed at all.
+given_task given-alone high "$Q"
+cp "$E" "$TD/evidence.md"
+check_given "$T/no-such-quality-folder" high
+OUT_ALONE=$OUT RC_ALONE=$RC
+check_given "$T/no-such-quality-folder" high "$E"
+if [ "$RC_ALONE" -eq 0 ] && has_line "$OUT_ALONE" "verdict=pass: 2 fresh, 1 n/a" && ! printf '%s\n' "$OUT_ALONE" | grep -q '^note=' \
+    && [ "$RC" -eq 2 ]; then
+  pass "O5: with a copy, a stored text that cannot be read changes nothing; without one it is an error"
+else
+  fail "O5: with a copy, a stored text that cannot be read changes nothing; without one it is an error" "rc=$RC_ALONE
+$OUT_ALONE
+rc=$RC
+$OUT"
+fi
+write_evidence "$C3"
+
 # --- level texts with a leading attribution block ---------------------------
 
 QH=$T/quality-header
@@ -1175,7 +1314,7 @@ if ! cmp -s "$T/hdr-without.md" "$T/hdr-with.md" || ! cmp -s "$T/hdr-low-without
   detail="$(cat "$T/hdr-with.md")
 $(cat "$T/hdr-low-with.md")"
 fi
-OUT=$(CORTEX_QUALITY_DIR=$QH "$BASH" "$CQ" check "$T/no-evidence.md" --level high --base main --repo "$R" 2>&1)
+OUT=$(CORTEX_QUALITY_DIR=$QH "$BASH" "$CQ" check "$T/task/no-evidence.md" --level high --base main --repo "$R" 2>&1)
 if [ "$ok" -eq 1 ] && has_line "$OUT" "item=blast-radius missing" && has_line "$OUT" "item=rollback missing" \
     && ! printf '%s\n' "$OUT" | grep -q 'bogus'; then
   pass "render: a leading comment block is skipped, so the section is the same as without it"

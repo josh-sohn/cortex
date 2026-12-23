@@ -19,10 +19,13 @@
 #            or by the paths and lines of a diff, matched against the rule lists
 #   render   append one `# Quality: <level>` section to an instruction file;
 #            a no-op when one is already there, and under level off; with
-#            --references, first copy the files the section names into that
-#            folder, so the section names the copies
+#            --references, first copy the level's text and the files it names
+#            into that folder, so the section names the copies
 #   check    verdict on an evidence file: failed, stale, missing or
-#            unreadable items are reported and exit 1
+#            unreadable items are reported and exit 1; the required items
+#            come from the copy of the level's text in quality/ beside the
+#            evidence file when there is one, and from the stored text
+#            otherwise
 #
 # Levels are low, standard and high. Output is one `key=value` line per fact.
 #
@@ -687,18 +690,19 @@ $(printf '%s\n' "$1" | grep -o -E -e '[{]QUALITY[}](/[A-Za-z0-9._/-]*)?' | awk '
 EOF
 }
 
-# Copies into <dir> every file a text names under {QUALITY}, and every file
-# those name in turn, each once and with its placeholders filled so that
-# {QUALITY} is <dir>. Every copy is built before the first is written, so a
-# text that names something unusable writes nothing. Leaves one
-# `reference=<path>` line per copy in $CQ_TMP/references.
-cq_references() {  # <content> <what> <quality-folder> <dir> <task-data>
+# Copies into <dir> the level's text itself, every file it names under
+# {QUALITY} and every file those name in turn, each once and with its
+# placeholders filled so that {QUALITY} is <dir>. The copy of the level's text
+# is what check later reads the required items from. Every copy is built
+# before the first is written, so a text that names something unusable writes
+# nothing. Leaves one `reference=<path>` line per copy in $CQ_TMP/references.
+cq_references() {  # <content> <what> <quality-folder> <dir> <task-data> <level>
   local quality=$3 dir=$4 task_data=$5 tab=$'\t' entry name from source text done_names=' '
   cq_tmpdir
   mkdir -p "$CQ_TMP/refs" || die "cannot create a temporary folder"
   : > "$CQ_TMP/references"
   : > "$CQ_TMP/reference-names"
-  CQ_PENDING=
+  CQ_PENDING="{QUALITY}/$6.md$tab$2"
   cq_references_pending "$1" "$2"
   while [ -n "$CQ_PENDING" ]; do
     entry=${CQ_PENDING%%$'\n'*}
@@ -808,7 +812,7 @@ cmd_render() {
   cq_fill "$content" "$named" "$task_data" "level text '$text_file'"
   filled=$CQ_FILLED
   if [ -n "$references" ]; then
-    cq_references "$content" "level text '$text_file'" "$quality" "$named" "$task_data"
+    cq_references "$content" "level text '$text_file'" "$quality" "$named" "$task_data" "$level"
   fi
   content=$filled
 
@@ -828,12 +832,10 @@ cmd_render() {
 
 # Sets CQ_REQUIRED to the evidence items a level text names on its
 # `Evidence items:` line, separated by spaces; empty when it names none.
-cq_required_items() {  # <level>
-  local file count line list item
+cq_required_items() {  # <level-text-file> <level>
+  local file=$1 count line list item
   CQ_REQUIRED=
-  cq_quality_abs
-  file=$CQ_QUALITY_ABS/$1.md
-  cq_level_text "$file" "$1"
+  cq_level_text "$file" "$2"
   count=$(grep -c -E -e '^[[:space:]]*([-*+][[:space:]]+)?Evidence items:' "$CQ_LEVEL_TEXT" || true)
   [ "$count" -le 1 ] || die "level text '$file' has $count Evidence items: lines; keep one"
   [ "$count" -eq 1 ] || return 0
@@ -850,6 +852,15 @@ cq_required_items() {  # <level>
     CQ_REQUIRED="$CQ_REQUIRED $item"
   done
   set +f
+}
+
+# Prints the evidence items the stored text of a level names, one line. Run
+# in a command substitution, so a stored text that cannot be read ends only
+# that subshell.
+cq_stored_items() {  # <level>
+  cq_quality_abs
+  cq_required_items "$CQ_QUALITY_ABS/$1.md" "$1"
+  printf '%s\n' "$CQ_REQUIRED"
 }
 
 # The patch id of the branch diff at <commit>: the diff from its merge base
@@ -888,15 +899,39 @@ cmd_check() {
   cq_is_level "$level" || die_usage "check: unknown level '$level' (expected low, standard or high)"
   cq_git_repo "$repo"
 
-  local required head base_commit current
-  cq_required_items "$level"
-  required=$CQ_REQUIRED
+  # The text the worker was given: render --references leaves a copy of the
+  # level's text in quality/ beside the task's evidence file, and that copy is
+  # read as it stands. Without one, the stored text is read.
+  local required head base_commit current text_file stored note=''
+  case $evidence in
+    */*) text_file=${evidence%/*}/quality/$level.md ;;
+    *) text_file=quality/$level.md ;;
+  esac
+  if [ -e "$text_file" ] || [ -L "$text_file" ]; then
+    [ -f "$text_file" ] && [ ! -L "$text_file" ] \
+      || die "'$text_file', where the copy of the level text belongs, is not a regular file"
+    cq_required_items "$text_file" "$level"
+    required=$CQ_REQUIRED
+    # An edited copy cannot be told from an older text, so a difference from
+    # the stored text is only reported.
+    if stored=$(cq_stored_items "$level" 2>/dev/null) && [ "$stored" != "$required" ]; then
+      [ -n "$stored" ] || stored=' none'
+      note="the stored text for $level names other evidence items (${stored# }) than this copy (${required:- none})"
+      note=${note/( /(}
+    fi
+  else
+    cq_quality_abs
+    text_file=$CQ_QUALITY_ABS/$level.md
+    cq_required_items "$text_file" "$level"
+    required=$CQ_REQUIRED
+  fi
   head=$(git -C "$repo" rev-parse --verify --quiet 'HEAD^{commit}') || die "'$repo' has no HEAD commit"
   base_commit=$(git -C "$repo" rev-parse --verify --quiet "$base^{commit}") \
     || die "base '$base' is not a commit in '$repo'"
   current=$(cq_patch_id "$repo" "$base_commit" "$head") \
     || die "cannot compute the patch id of HEAD against '$base' (no merge base?)"
-  printf 'head=%s\npatch=%s\n' "$head" "$current"
+  printf 'head=%s\npatch=%s\ntext=%s\n' "$head" "$current" "$text_file"
+  [ -z "$note" ] || printf 'note=%s\n' "$note"
 
   if [ ! -e "$evidence" ] && [ -z "$required" ]; then
     echo "verdict=pass: no evidence required at $level and no evidence file"
