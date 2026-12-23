@@ -52,10 +52,10 @@ Five things to know when reading it.
 
 - A row labelled `automated test` in all three columns is a part that never meets a harness: a person, a workflow, another script or, for the fleet gate, an SSH server runs it.
   [`tests/responsibilities.test.sh`](../tests/responsibilities.test.sh) is the standing check that no Cortex script, hook line or workflow runs a harness command, the launcher's one start apart.
-- The launcher's cases start stand-ins named `claude`, `codex` and a neutral name.
-  The launcher treats the name as a command and nothing more, so the cases stand for any harness, and none of them starts a real one.
-- The launch hook's cases launch with the Codex command template.
-  The hook is not told which harness is launching, and its line runs before the launch script fills any harness's command, so the cases stand for all three; what each harness then does with the file is under [Worker instruction delivery](#worker-instruction-delivery).
+- The launcher's cases start stand-ins named `claude`, `codex`, `pi` and a neutral name, so each of its three cells stands on a stand-in of that harness's own name.
+  The launcher treats the name as a command and nothing more, and none of the cases starts a real harness.
+- The launch hook's cases that launch a worker run three times, with the launch script's Codex, Claude Code and Pi command templates in turn, and each run must leave the same result; the Pi template is given a stand-in executable, because it looks for one.
+  A template only builds the command that a fake terminal is handed, so no harness runs, and the hook is not told which harness is launching; what each harness then does with the file is under [Worker instruction delivery](#worker-instruction-delivery).
 - The two fleet rows are tested against a stand-in for `ssh` and for the server on the far machine, so no machine was reached for them.
   [Fleet](fleet.md#what-a-real-two-machine-trial-has-to-show) lists what a real connection still has to show, and none of it depends on a harness.
 - The error pause's hand-back cases run upstream's real supervision host and hand-back owner at a reduced time scale, against a stand-in session and pane, which is why they count as a `simulated test`.
@@ -177,6 +177,7 @@ Nothing Cortex gives a worker depends on a skill: the quality section is text in
 
 The launch file is a copy of the task's instruction file, taken after the Cortex hook has run.
 So the section is in the bytes each harness is handed, and no step of the delivery is Cortex's.
+The launch hook's test finds the section once in the launch file under each of the three command templates.
 What a real worker does with the section is not shown by any test here.
 
 ## What a worker can read

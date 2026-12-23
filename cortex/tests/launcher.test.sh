@@ -24,7 +24,7 @@ STUBS=$TMP_ROOT/stubs
 SAFE_PATH=$STUBS:/usr/bin:/bin
 ELSEWHERE=$TMP_ROOT/elsewhere
 mkdir -p "$STUBS" "$ELSEWHERE"
-for harness in claude codex; do
+for harness in claude codex pi; do
   cat > "$STUBS/$harness" <<'SH'
 #!/bin/sh
 {
@@ -75,15 +75,17 @@ run() {  # [VAR=value...] <launcher> [<arg>...]
 recorded() { [ -f "$RECORD" ] && cat "$RECORD"; }
 
 test_start_runs_configured_harness_in_home() {
-  local home
+  local home harness
   home=$(make_home h1)
-  printf 'codex\n' > "$home/config/cortex-primary"
-  run "$home/cortex/bin/cortex" start one 'two words'
-  expect "exit $RC" [ "$RC" -eq 0 ]
-  expect "harness is codex" has "$(recorded)" "name=codex"
-  expect "started in the home" has "$(recorded)" "cwd=$home"
-  expect "first argument passed" has "$(recorded)" "arg=one"
-  expect "argument with a space kept whole" has "$(recorded)" "arg=two words"
+  for harness in codex pi; do
+    printf '%s\n' "$harness" > "$home/config/cortex-primary"
+    run "$home/cortex/bin/cortex" start one 'two words'
+    expect "$harness: exit $RC" [ "$RC" -eq 0 ]
+    expect "$harness: it is the harness started" has "$(recorded)" "name=$harness"
+    expect "$harness: started in the home" has "$(recorded)" "cwd=$home"
+    expect "$harness: first argument passed" has "$(recorded)" "arg=one"
+    expect "$harness: argument with a space kept whole" has "$(recorded)" "arg=two words"
+  done
   finish "start changes to the home and runs config/cortex-primary's harness with the arguments"
 }
 

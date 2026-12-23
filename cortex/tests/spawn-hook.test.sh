@@ -20,6 +20,14 @@
 # temporary folder handed over through CORTEX_PRIVATE_DIR or
 # CORTEX_PRIVATE_POINTER, so no test home ever holds config/cortex-private.
 #
+# The hook is never told which harness is launching, so every case that
+# launches a worker runs three times: with the launch script's codex, claude
+# and pi command templates in turn, named by the home's config/crew-harness,
+# each time from an empty work folder. A template only builds the command the
+# fake terminal is handed. The pi template looks for its executable first, so
+# the stub folder holds a stand-in named pi that does nothing. The cases that
+# run the hook on its own launch nothing and run once.
+#
 # A launch leaves two folders under the fixed path /tmp/fm-<task-id>, so every
 # task id carries this run's process id and the exit trap removes them.
 #
@@ -64,6 +72,13 @@ spawn_hook_cleanup() {
 }
 trap spawn_hook_cleanup EXIT
 
+# The command templates the launching cases run with, the one in use, and
+# what a case line says about it.
+TEMPLATES='codex claude pi'
+TEMPLATE=codex
+CASE_NOTE=''
+pass() { printf 'ok - %s%s\n' "$1" "$CASE_NOTE"; }
+
 HIGH_TASK='Fix the migration that drops the orders table.'
 STANDARD_TASK='Fix the crash when the list is empty.'
 LOW_TASK='Fix a typo in the README.'
@@ -84,10 +99,10 @@ make_case() {
   HOME_DIR="$CASE_DIR/home"
   PROJECT_DIR="$CASE_DIR/project"
   POOL_DIR="$CASE_DIR/pool"
-  FAKEBIN_DIR=$(make_spawn_fakebin "$CASE_DIR/fake" no-mistakes gh gh-axi)
+  FAKEBIN_DIR=$(make_spawn_fakebin "$CASE_DIR/fake" no-mistakes gh gh-axi pi)
   fm_test_fake_sleep_noop "$FAKEBIN_DIR"
   "$ROOT/bin/fm-lab-home.sh" create "$HOME_DIR" >/dev/null || fail "$name: the lab home was not created"
-  printf 'codex\n' > "$HOME_DIR/config/crew-harness"
+  printf '%s\n' "$TEMPLATE" > "$HOME_DIR/config/crew-harness"
   registry=$mode
   [ "$mode" != scout ] || registry=no-mistakes
   printf -- '- project [%s] - fixture (added 2026-01-01)\n' "$registry" > "$HOME_DIR/data/projects.md"
@@ -137,6 +152,12 @@ launch() {
   OUT=$(ROOT="$code" CORTEX_PRIVATE_DIR="$dir" CORTEX_PRIVATE_POINTER="$pointer" \
     fm_test_run_spawn "$HOME_DIR" "$POOL_DIR" "$FAKEBIN_DIR" "$@")
   STATUS=$?
+  # A launch that started a worker says which template it used.
+  case $OUT in
+    *"spawned $1 harness="*)
+      assert_contains "$OUT" "spawned $1 harness=$TEMPLATE kind=" \
+        "the launch of $1 should have used the $TEMPLATE template"$'\n'"$OUT" ;;
+  esac
 }
 
 # The number of quality section headings in a file.
@@ -917,23 +938,58 @@ test_usage() {
   pass "usage: --help prints the header, and a missing or malformed option is refused with status 2"
 }
 
-fm_test_run \
-  test_no_private_layer_is_byte_identical \
-  test_mode_off_is_byte_identical \
-  test_cortex_file_absent_behaves_as_upstream \
-  test_auto_adds_one_section_at_the_script_level \
-  test_auto_named_high_risk_path_gets_the_high_text \
-  test_generated_sections_are_unchanged \
-  test_relaunch_adds_nothing \
-  test_relaunch_of_an_unsectioned_task_adds_nothing \
-  test_scout_is_untouched \
-  test_secondmate_launch_is_untouched \
-  test_every_other_kind_and_relaunch_is_a_silent_no_op \
-  test_every_named_path_is_inside_the_task_data \
-  test_malformed_setting_stops_the_launch \
-  test_strict_refuses_high_risk_outside_the_pipeline \
-  test_a_second_first_launch_keeps_the_section \
-  test_unwritable_task_data_stops_the_launch \
-  test_a_folder_in_the_records_place_stops_the_launch \
-  test_home_and_project_lines_select_the_mode \
+# use_template <template>: the launching cases that follow run with it. A
+# change of template empties the work folder first, so a case never meets what
+# the same case left under the template before; the code copy and the launch
+# script without its Cortex line are kept.
+TEMPLATE_IN_USE=''
+use_template() {
+  local entry
+  TEMPLATE=$1
+  CASE_NOTE=" [$1 template]"
+  [ "$TEMPLATE_IN_USE" != "$1" ] || return 0
+  TEMPLATE_IN_USE=$1
+  for entry in "$TMP_ROOT"/*; do
+    case ${entry##*/} in
+      code | fm-spawn.upstream) ;;
+      *) fm_test_remove_tree "$entry" ;;
+    esac
+  done
+}
+
+# The cases that launch a worker, and the cases that run the hook on its own.
+LAUNCH_CASES='
+  test_no_private_layer_is_byte_identical
+  test_mode_off_is_byte_identical
+  test_cortex_file_absent_behaves_as_upstream
+  test_auto_adds_one_section_at_the_script_level
+  test_auto_named_high_risk_path_gets_the_high_text
+  test_generated_sections_are_unchanged
+  test_relaunch_adds_nothing
+  test_relaunch_of_an_unsectioned_task_adds_nothing
+  test_scout_is_untouched
+  test_secondmate_launch_is_untouched
+  test_malformed_setting_stops_the_launch
+  test_strict_refuses_high_risk_outside_the_pipeline
+'
+HOOK_CASES='
+  test_every_other_kind_and_relaunch_is_a_silent_no_op
+  test_every_named_path_is_inside_the_task_data
+  test_a_second_first_launch_keeps_the_section
+  test_unwritable_task_data_stops_the_launch
+  test_a_folder_in_the_records_place_stops_the_launch
+  test_home_and_project_lines_select_the_mode
   test_usage
+'
+
+# fm_test_run takes function names, so each launching case gets one function
+# for each template, which sets the template and runs the case.
+CASES=()
+for template in $TEMPLATES; do
+  for name in $LAUNCH_CASES; do
+    eval "${name}_on_${template}() { use_template ${template}; ${name}; CASE_NOTE=''; }"
+    CASES+=("${name}_on_${template}")
+  done
+done
+# shellcheck disable=SC2086 # The list is split into its function names on purpose.
+fm_test_run "${CASES[@]}" $HOOK_CASES
