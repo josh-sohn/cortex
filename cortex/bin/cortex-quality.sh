@@ -427,7 +427,7 @@ cq_floor_text() {  # <file>
   printf '\n' >> "$CQ_TMP/joined"
   cq_named_paths "$CQ_TMP/joined" > "$CQ_TMP/named"
   : > "$CQ_TMP/matches"
-  while IFS="$(printf '\t')" read -r class kind label pattern; do
+  while IFS=$'\t' read -r class kind label pattern; do
     case $kind in
       word)
         hit=$(cq_first_word_match "$pattern" "$CQ_TMP/joined")
@@ -518,7 +518,7 @@ cq_floor_diff() {  # <range> <repo>
   : > "$CQ_TMP/matches"
   : > "$CQ_TMP/low-files"
   : > "$CQ_TMP/other-files"
-  while IFS="$(printf '\t')" read -r class kind label pattern; do
+  while IFS=$'\t' read -r class kind label pattern; do
     case $kind in
       path)
         grep -i -E -e "$pattern" "$CQ_TMP/paths" > "$CQ_TMP/hits" 2>/dev/null || true

@@ -540,6 +540,49 @@ else
 $OUT"
 fi
 
+# --- floor: a rule a call does not read costs it no process ------------------
+
+# A traced run prints a line starting `++` for each command run inside a
+# command substitution. A task text that names no path reads no path rule, and
+# a diff reads no word rule, so twenty-five more rules of that kind must add
+# no such line: the loops start nothing for a rule line they only step over.
+substitutions() {  # <quality dir> <floor args...>
+  local dir=$1
+  shift
+  CORTEX_QUALITY_DIR=$dir PS4='+ ' "$BASH" -x "$CQ" floor "$@" 2>&1 >/dev/null | grep -c '^++'
+}
+mkdir -p "$T/more-path" "$T/more-word"
+cp "$Q/rules.default" "$T/more-path/rules.default"
+cp "$Q/rules.default" "$T/more-word/rules.default"
+i=0
+while [ "$i" -lt 25 ]; do
+  i=$((i + 1))
+  printf 'high path extra-%s (^|/)extra-%s/\n' "$i" "$i" >> "$T/more-path/rules.default"
+  printf 'high word extra-%s extraword%s\n' "$i" "$i" >> "$T/more-word/rules.default"
+done
+text "$T/forks.txt" "Tidy the list."
+detail=
+few=$(substitutions "$Q" --text "$T/forks.txt")
+many=$(substitutions "$T/more-path" --text "$T/forks.txt")
+[ "$few" -gt 0 ] || detail="the trace shows no command substitution at all, so this case measures nothing"
+[ "$few" = "$many" ] || detail="$detail
+floor --text: $few traced substitution lines with the fixture rules, $many with 25 more path rules"
+few=$(substitutions "$Q" --diff HEAD~1..HEAD --repo "$T/backdrop")
+many=$(substitutions "$T/more-word" --diff HEAD~1..HEAD --repo "$T/backdrop")
+[ "$few" -gt 0 ] || detail="$detail
+floor --diff: the trace shows no command substitution at all"
+[ "$few" = "$many" ] || detail="$detail
+floor --diff: $few traced substitution lines with the fixture rules, $many with 25 more word rules"
+OUT_FEW=$(CORTEX_QUALITY_DIR=$Q "$BASH" "$CQ" floor --text "$T/forks.txt" 2>&1)
+OUT_MANY=$(CORTEX_QUALITY_DIR=$T/more-path "$BASH" "$CQ" floor --text "$T/forks.txt" 2>&1)
+[ "$OUT_FEW" = "$OUT_MANY" ] && has_line "$OUT_FEW" "level=standard" || detail="$detail
+the added rules changed the output: $OUT_MANY"
+if [ -z "$detail" ]; then
+  pass "floor: a rule a call does not read starts no process"
+else
+  fail "floor: a rule a call does not read starts no process" "$detail"
+fi
+
 # --- floor --text: paths the task text names --------------------------------
 
 # The named-path lines of a floor output, one path per line.
