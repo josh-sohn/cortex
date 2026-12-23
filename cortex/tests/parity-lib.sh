@@ -11,12 +11,13 @@
 # follows every sync. cortex/provenance/firstmate.json names the original's
 # repository and branch but no commit, so it cannot answer this offline.
 #
-# The rule is the one cortex/tests/identity.test.sh states: upstream's tree
-# never holds a cortex path and every Cortex commit's tree does, so walking
-# back from HEAD through commits that hold cortex stops at the upstream commits
-# Cortex is built on, and the newest of those is the original commit. Merging a
-# newer upstream commit adds it to that boundary. There must be exactly one
-# newest boundary commit. A shallow history hides the boundary and is refused.
+# This file owns the rule, and every Cortex test that needs the original
+# commit uses it. Upstream's tree never holds a cortex path and every Cortex
+# commit's tree does, so walking back from HEAD through commits that hold
+# cortex stops at the upstream commits Cortex is built on, and the newest of
+# those is the original commit. Merging a newer upstream commit adds it to that
+# boundary. There must be exactly one newest boundary commit. A shallow history
+# hides the boundary and is refused.
 
 # parity_original_base <repo>
 # shellcheck disable=SC2034 # PARITY_BASE and PARITY_REASON are the results

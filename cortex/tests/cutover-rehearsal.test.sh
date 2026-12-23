@@ -702,6 +702,45 @@ test_leaving_cortex_by_hand() {
   finish "leaving Cortex by hand, as the runbook states it, returns every home to the original's commit with its private folders intact, and a plain update follows the original again"
 }
 
+# --- the commits it rehearses from -------------------------------------------
+
+base_order_commit() {  # <repository> <date> <message>: commit everything with that date
+  git -C "$1" add -A
+  GIT_AUTHOR_DATE=$2 GIT_COMMITTER_DATE=$2 git -C "$1" commit -q -m "$3"
+}
+
+# The base is the newest upstream commit Cortex has merged, found by
+# cortex/tests/parity-lib.sh, even when a sync merged an upstream commit dated
+# before Cortex's own: then the newest commit without cortex/ by date is an
+# older one, which is what the rule must not pick.
+test_base_follows_a_merge_dated_earlier() {
+  local repo=$WORLD/base-order u0 u1 by_date base
+  git init -q "$repo"
+  printf 'upstream\n' > "$repo/README.md"
+  base_order_commit "$repo" 2026-01-01T00:00:00Z "upstream 0"
+  u0=$(head_of "$repo")
+  git -C "$repo" checkout -q -b upstream
+  printf 'notes\n' > "$repo/NOTES.md"
+  base_order_commit "$repo" 2025-06-01T00:00:00Z "upstream 1, dated earlier"
+  u1=$(head_of "$repo")
+  git -C "$repo" checkout -q main
+  mkdir -p "$repo/cortex"
+  printf 'cortex\n' > "$repo/cortex/README.md"
+  base_order_commit "$repo" 2026-01-02T00:00:00Z "cortex 1"
+  GIT_COMMITTER_DATE=2026-01-03T00:00:00Z git -C "$repo" merge -q --no-edit upstream
+  by_date=$(git -C "$repo" rev-list HEAD | while IFS= read -r c; do
+    git -C "$repo" cat-file -e "$c:cortex" 2>/dev/null || { printf '%s' "$c"; break; }
+  done)
+  expect "the newest commit without cortex/ by date is the older upstream commit" [ "$by_date" = "$u0" ]
+  base=$(
+    ROOT=$repo
+    unset CORTEX_REHEARSAL_INSTALLED CORTEX_REHEARSAL_LAGGING
+    rehearsal_choose_commits >/dev/null 2>&1 && printf '%s' "$REHEARSAL_BASE"
+  )
+  expect "the base is the merged upstream commit" [ "$base" = "$u1" ]
+  finish "the rehearsal's base is the newest upstream commit Cortex merged, even one dated before Cortex's own commits"
+}
+
 # --- the rehearsal itself ---------------------------------------------------
 
 test_nothing_reached_for_a_live_session() {
@@ -753,6 +792,7 @@ POOL_AT_START=$(pool_name "$(primary_of main)")
 MAIN_AT_START=$(snapshot_installation main)
 CONTROL_AT_START=$(snapshot_installation control)
 
+test_base_follows_a_merge_dated_earlier
 test_fixture_is_an_installation_that_has_run_for_a_while
 test_cutover_takes_every_home_to_cortex
 test_cutover_leaves_private_folders_alone

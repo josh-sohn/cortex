@@ -12,13 +12,10 @@
 # the Cortex section.
 #
 # "Upstream's file" is the file in the newest upstream Firstmate commit this
-# history has integrated, found from history alone so no remote is needed.
-# Upstream's tree never holds a cortex/ folder and every Cortex commit's tree
-# does, so walking back from HEAD through commits that hold cortex/ stops at the
-# upstream commits Cortex is built on; the newest of those is the reference.
-# Merging a newer upstream commit adds it to that boundary, so the reference
-# follows every integration. A shallow clone hides the boundary, and the cases
-# that need the reference then fail rather than pass.
+# history has integrated, which cortex/tests/parity-lib.sh finds from history
+# alone, so no remote is needed and the reference follows every integration.
+# A shallow clone hides it, and the cases that need the reference then fail
+# rather than pass.
 #
 # The fixture cases build disposable repositories in a temporary folder and show
 # that each check fails on the drift it exists to catch, and that the reference
@@ -26,6 +23,8 @@
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+# shellcheck source=cortex/tests/parity-lib.sh
+. "$ROOT/cortex/tests/parity-lib.sh"
 MARKER_TEXT='cortex:IP2'
 MARKER_LINE='<!-- cortex:IP2 - keep this section last -->'
 
@@ -43,48 +42,15 @@ not_ok() {
   FAILURES=$((FAILURES + 1))
 }
 
-# find_upstream <repo>: set FOUND to the newest integrated upstream commit, or
-# set REASON and return 1.
+# find_upstream <repo>: set FOUND to the newest integrated upstream commit, as
+# parity_original_base finds it, or set REASON and return 1.
 find_upstream() {
-  local dir=$1 commit parent heads i=0
-  local -a queue=() boundary=()
-  local seen=' '
   FOUND=
-  if [ "$(git -C "$dir" rev-parse --is-shallow-repository 2>/dev/null)" = true ]; then
-    REASON="the history is shallow, so the upstream commits cannot be found; use a full clone"
+  if ! parity_original_base "$1"; then
+    REASON=$PARITY_REASON
     return 1
   fi
-  if ! commit=$(git -C "$dir" rev-parse --verify -q 'HEAD^{commit}'); then
-    REASON="no HEAD commit"
-    return 1
-  fi
-  queue[0]=$commit
-  while [ "$i" -lt "${#queue[@]}" ]; do
-    commit=${queue[$i]}
-    i=$((i + 1))
-    case $seen in *" $commit "*) continue ;; esac
-    seen="$seen$commit "
-    if ! git -C "$dir" cat-file -e "$commit:cortex" 2>/dev/null; then
-      boundary[${#boundary[@]}]=$commit
-      continue
-    fi
-    for parent in $(git -C "$dir" rev-parse "$commit^@"); do
-      queue[${#queue[@]}]=$parent
-    done
-  done
-  if [ "${#boundary[@]}" -eq 0 ]; then
-    REASON="no commit without cortex/ is reachable from HEAD"
-    return 1
-  fi
-  heads=$(git -C "$dir" merge-base --independent "${boundary[@]}") || {
-    REASON="git merge-base failed"
-    return 1
-  }
-  if [ "$(printf '%s\n' "$heads" | grep -c .)" -ne 1 ]; then
-    REASON="more than one newest upstream commit: $(printf '%s' "$heads" | tr '\n' ' ')"
-    return 1
-  fi
-  FOUND=$heads
+  FOUND=$PARITY_BASE
 }
 
 # check_license <repo> <upstream>: LICENSE is upstream's, byte for byte.
