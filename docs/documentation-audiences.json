@@ -125,6 +125,25 @@
     }
   ],
   "surfaces": [
+    {"path": ".agents/skills/updatecortex/SKILL.md", "audience": "agent-runtime", "integrationPoint": "cortex:IP7"},
+    {"path": ".github/README.md", "audience": "public-product", "integrationPoint": "cortex:IP7"},
+    {"path": "THIRD_PARTY_NOTICES.md", "audience": "public-product", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/README.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/compatibility.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/cutover.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/error-pause.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/launcher.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/private-layer.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/provenance.md", "audience": "maintainer-architecture", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/quality-script.md", "audience": "maintainer-architecture", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/quality-texts.md", "audience": "maintainer-architecture", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/sync.md", "audience": "maintainer-architecture", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/update-notice.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/quality/benchmark.md", "audience": "agent-runtime", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/quality/blast-radius.md", "audience": "agent-runtime", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/quality/high.md", "audience": "agent-runtime", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/quality/low.md", "audience": "agent-runtime", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/quality/standard.md", "audience": "agent-runtime", "integrationPoint": "cortex:IP7"},
     {
       "path": ".agents/skills/afk/SKILL.md",
       "audience": "agent-runtime"
