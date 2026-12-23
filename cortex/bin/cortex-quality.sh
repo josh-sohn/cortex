@@ -14,8 +14,8 @@
 #
 #   resolve  the mode (off, auto, strict) and minimum level from quality.conf
 #            in the private layer; no private layer or no file means off
-#   floor    the level implied by the words of a task text, or by the paths
-#            and lines of a diff, matched against the rule lists
+#   floor    the level implied by the words and named paths of a task text,
+#            or by the paths and lines of a diff, matched against the rule lists
 #   render   append one `# Quality: <level>` section to an instruction file;
 #            a no-op when one is already there, and under level off
 #   check    verdict on an evidence file: failed, stale, missing or
@@ -345,6 +345,29 @@ cq_first_word_match() {  # <pattern> <file>
   printf '%s' "${hit:-$raw}"
 }
 
+# Prints the paths a one-line text names, one per line, in the order they
+# first appear. A candidate is a run of letters, digits and `. _ - / *`, so
+# quotes, backticks, brackets and commas around a path end it; `*` at either
+# end and full stops at the end are dropped. It is a path only when its shape
+# says so:
+#   - it holds a letter and does not start like a version number (1.2, v2.0);
+#   - with a slash, it also holds a dot or ends with the slash;
+#   - without one, it ends with an extension of lowercase letters and digits
+#     that starts with a letter (schema.sql, .env).
+# So and/or, input/output, 2026/12/23 and 1.2.3 are never paths, whatever the
+# rules say. A web address, with a scheme or a leading www., is dropped whole:
+# it names a place on a server, not a file in the repository.
+cq_named_paths() {  # <file>
+  sed -E -e 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]]*# #g' \
+      -e 's#(^|[^A-Za-z0-9._/*-])www\.[^[:space:]]*#\1 #g' "$1" \
+    | grep -o -E -e '[A-Za-z0-9._/*-]+' \
+    | sed -e 's/^[*]*//' -e 's/[.*]*$//' \
+    | grep -e '[A-Za-z]' \
+    | grep -v -E -e '^[vV]?[0-9]+[.][0-9]' \
+    | grep -E -e '/.*[.]|[.].*/|/$|^[^/]*[.][a-z][a-z0-9]*$' \
+    | awk '!seen[$0]++' || true
+}
+
 # --- floor --text ----------------------------------------------------------
 
 cq_floor_text() {  # <file>
@@ -390,15 +413,27 @@ cq_floor_text() {  # <file>
   fi
 
   # Word rules read the text as one line, without the declaration, so a phrase
-  # broken across lines still matches and a reason never sets the floor.
+  # broken across lines still matches and a reason never sets the floor. Path
+  # rules read the paths that line names. A named path can only raise the
+  # level, so a low path rule is not read here.
   grep -v -E -e "$decl_re" "$CQ_TMP/text" | tr '\n\r' '  ' > "$CQ_TMP/joined" || true
   printf '\n' >> "$CQ_TMP/joined"
+  cq_named_paths "$CQ_TMP/joined" > "$CQ_TMP/named"
   : > "$CQ_TMP/matches"
   while IFS="$(printf '\t')" read -r class kind label pattern; do
-    [ "$kind" = word ] || continue
-    hit=$(cq_first_word_match "$pattern" "$CQ_TMP/joined")
-    [ -n "$hit" ] || continue
-    printf 'match=%s word %s: %s\n' "$class" "$label" "$hit" >> "$CQ_TMP/matches"
+    case $kind in
+      word)
+        hit=$(cq_first_word_match "$pattern" "$CQ_TMP/joined")
+        [ -n "$hit" ] || continue
+        printf 'match=%s word %s: %s\n' "$class" "$label" "$hit" >> "$CQ_TMP/matches" ;;
+      path)
+        [ -s "$CQ_TMP/named" ] || continue
+        [ "$class" = high ] || [ "$class" = standard ] || continue
+        grep -i -E -e "$pattern" "$CQ_TMP/named" > "$CQ_TMP/hits" 2>/dev/null || true
+        [ -s "$CQ_TMP/hits" ] || continue
+        sed "s|^|match=$class named-path $label: |" "$CQ_TMP/hits" >> "$CQ_TMP/matches" ;;
+      *) continue ;;
+    esac
     case $class in
       high) has_high=1 ;;
       standard) has_standard=1 ;;

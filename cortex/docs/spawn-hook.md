@@ -12,7 +12,7 @@ The hook's own header, printed by `cortex/bin/cortex-spawn-hook.sh --help`, owns
 When a ship task is launched for the first time, the hook:
 
 1. asks the quality script for the mode that applies to this home and project;
-2. asks it for the level the task text implies, and takes the higher of that level and the configured minimum;
+2. asks it for the level the task text implies, from its words and the paths it names, and takes the higher of that level and the configured minimum;
 3. has it append the section `# Quality: <level>` to the task's instruction file, `data/<task-id>/brief.md`;
 4. writes `data/<task-id>/quality.record`, which says which level was chosen and why;
 5. prints one line naming the level and the reason.
@@ -84,8 +84,8 @@ A home that never opted in to the private layer has nothing to turn off.
 ## Limits to know
 
 - A scout that is promoted to a ship task gets no section, because promotion hands the worker its new instructions without a launch.
-- At launch there is no diff yet, so only the word rules can set the level, and a path counts only when a word rule lists it.
-  The worker's own check of the real diff, which the standard and high texts ask for, covers the rest.
+- At launch there is no diff yet, so the level comes from the task text alone: its words, and the paths it names.
+  A risky file the text does not name counts only later, through the worker's own check of the real diff, which the standard and high texts ask for.
 - The section names files in the code root's `cortex/quality/` folder by full path.
   A launch grants a Claude Code worker's file tools the task's own folders and not that one.
   That matters in a home that sets `config/claude-permission-mode` to `auto`, and on a machine whose user settings block reads outside the working directories, where such a read stops for a question or is refused.

@@ -540,6 +540,176 @@ else
 $OUT"
 fi
 
+# --- floor --text: paths the task text names --------------------------------
+
+# The named-path lines of a floor output, one path per line.
+named() {  # <text>
+  printf '%s\n' "$1" | sed -n 's/^match=[a-z]* named-path [a-z0-9-]*: //p'
+}
+
+WORKFLOW=.github/workflows/release.yml
+text "$T/np-bare.txt" "$WORKFLOW"
+OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-bare.txt" 2>&1)
+if has_line "$OUT" "level=high" && has_line "$OUT" "floor=high" \
+    && has_line "$OUT" "match=high named-path ci: $WORKFLOW" \
+    && ! printf '%s\n' "$OUT" | grep -q '^match=[a-z]* word '; then
+  pass "D27: a task text that names a path under a high path rule starts high, with no risky word in it"
+else
+  fail "D27: a task text that names a path under a high path rule starts high, with no risky word in it" "$OUT"
+fi
+
+ok=1 detail=
+while IFS= read -r sentence; do
+  text "$T/np-sentence.txt" "$sentence"
+  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-sentence.txt" 2>&1)
+  if [ "$(named "$out")" != "$WORKFLOW" ] || ! has_line "$out" "level=high"; then
+    ok=0
+    detail="$detail
+$sentence
+$out"
+  fi
+done <<'EOF'
+Pin the action in .github/workflows/release.yml.
+Pin the action in `.github/workflows/release.yml`.
+Pin the action in '.github/workflows/release.yml'.
+Pin the action in ".github/workflows/release.yml".
+Pin the action (.github/workflows/release.yml).
+Pin the action [.github/workflows/release.yml], then stop.
+Pin the action <.github/workflows/release.yml>; then stop.
+The step is at .github/workflows/release.yml:12, near the end.
+**.github/workflows/release.yml** is the file to change.
+EOF
+if [ "$ok" -eq 1 ]; then
+  pass "D27: a named path is found inside a sentence, with a full stop, backticks, quotes or brackets around it"
+else
+  fail "D27: a named path is found inside a sentence, with a full stop, backticks, quotes or brackets around it" "$detail"
+fi
+
+mkdir -p "$T/np-wild"
+printf 'high path ledger (^|/)services/ledger/.*[.]ts$\n' > "$T/np-wild/quality-rules"
+text "$T/np-wild.txt" "Rename the helper in services/ledger/api/format.ts."
+OUT_WITH=$(CORTEX_PRIVATE_DIR=$T/np-wild "$BASH" "$CQ" floor --text "$T/np-wild.txt" 2>&1)
+run floor --text "$T/np-wild.txt"
+OUT_WITHOUT=$OUT
+text "$T/np-glob.txt" "Reformat db/migrations/*.sql and every file under **/auth/**."
+run floor --text "$T/np-glob.txt"
+if has_line "$OUT_WITH" "level=high" && has_line "$OUT_WITH" "match=high named-path ledger: services/ledger/api/format.ts" \
+    && has_line "$OUT_WITHOUT" "level=standard" && [ -z "$(named "$OUT_WITHOUT")" ] \
+    && has_line "$OUT" "match=high named-path migration: db/migrations/*.sql" \
+    && has_line "$OUT" "match=high named-path auth: /auth/"; then
+  pass "D27: a path rule with a wildcard matches a named path, and a glob in the text matches by the folders it names"
+else
+  fail "D27: a path rule with a wildcard matches a named path, and a glob in the text matches by the folders it names" "$OUT_WITH
+$OUT_WITHOUT
+$OUT"
+fi
+
+# A rule that matches whatever is tested shows exactly which runs of the text
+# are taken for paths: its lines alone are read.
+mkdir -p "$T/np-any"
+printf 'high path any .\n' > "$T/np-any/quality-rules"
+named_by_any() {  # <text line>...
+  text "$T/np-any.txt" "$@"
+  CORTEX_PRIVATE_DIR=$T/np-any "$BASH" "$CQ" floor --text "$T/np-any.txt" 2>&1 \
+    | sed -n 's/^match=high named-path any: //p'
+}
+
+GOT=$(named_by_any "Handle and/or, input/output and read/write/execute; I/O, n/a, w/o and TCP/IP stay as they are." \
+  "Due 2026/12/23 or 12/23, at 24/7, for 1/2 of them, a ratio of 3/4.5." \
+  "Ships in 1.2.3, v2.0.1, 3.14, 1.2.3-rc1, 2.0.0rc1 or 2.1.0.dev1; moving from v1.2/v1.3.")
+CONTROL=$(named_by_any "Handle and/or in src/app.py.")
+text "$T/np-ordinary.txt" "Handle and/or in the input/output parser on 2026/12/23 for 1.2.3."
+OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-ordinary.txt" 2>&1)
+if [ -z "$GOT" ] && [ "$CONTROL" = "src/app.py" ] && has_line "$OUT" "level=standard" && [ -z "$(named "$OUT")" ]; then
+  pass "D27: ordinary words with a slash, a date and a version number are never tested as paths"
+else
+  fail "D27: ordinary words with a slash, a date and a version number are never tested as paths" "tested: $GOT
+control: $CONTROL
+$OUT"
+fi
+
+GOT=$(named_by_any "See https://example.com/blob/main/.github/workflows/release.yml and http://example.com/auth/login.html." \
+  "Also www.example.com/billing/plans.html and <https://example.com/deploy/Dockerfile.prod>.")
+text "$T/np-web.txt" "See https://example.com/blob/main/.github/workflows/release.yml for the layout."
+OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-web.txt" 2>&1)
+if [ -z "$GOT" ] && has_line "$OUT" "level=standard" && [ -z "$(named "$OUT")" ]; then
+  pass "D27: a web address is never tested as a path"
+else
+  fail "D27: a web address is never tested as a path" "tested: $GOT
+$OUT"
+fi
+
+GOT=$(named_by_any "Paths: src/auth/login.py, db/migrations/, .github/workflows, ./scripts/deploy, ../shared/schema.sql," \
+  "schema.sql, .env, .env.production, Dockerfile.prod and *.pem." \
+  "Not paths: src/auth, deploy/Dockerfile, Dockerfile, /login, event.Key, crypto.randomUUID and U.S. are left alone." \
+  "Named twice: src/auth/login.py.")
+WANT="src/auth/login.py
+db/migrations/
+.github/workflows
+./scripts/deploy
+../shared/schema.sql
+schema.sql
+.env
+.env.production
+Dockerfile.prod
+.pem"
+if [ "$GOT" = "$WANT" ]; then
+  pass "D27: a run of the text is a path by its shape, and a path named twice is listed once"
+else
+  fail "D27: a run of the text is a path by its shape, and a path named twice is listed once" "$GOT"
+fi
+
+text "$T/np-low.txt" "Fix the typo in docs/guide.md."
+run floor --text "$T/np-low.txt"
+OUT_LOW=$OUT
+text "$T/np-unmatched.txt" "Sort the entries in NOTES.md."
+run floor --text "$T/np-unmatched.txt"
+OUT_UNMATCHED=$OUT
+text "$T/np-raise.txt" "Fix the typo in AGENTS.md."
+OUT_RAISE=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-raise.txt" 2>&1)
+if has_line "$OUT_LOW" "level=low" && [ -z "$(named "$OUT_LOW")" ] \
+    && has_line "$OUT_UNMATCHED" "level=standard" && [ -z "$(named "$OUT_UNMATCHED")" ] \
+    && has_line "$OUT_RAISE" "level=standard" && has_line "$OUT_RAISE" "match=low word documentation: typo" \
+    && has_line "$OUT_RAISE" "match=standard named-path agent-instructions: AGENTS.md"; then
+  pass "D27: a named path only raises the level: a low path rule is not read, and a standard one lifts a low task"
+else
+  fail "D27: a named path only raises the level: a low path rule is not read, and a standard one lifts a low task" "$OUT_LOW
+$OUT_UNMATCHED
+$OUT_RAISE"
+fi
+
+text "$T/np-declared.txt" "Rename a local variable in src/auth/session.ts." "Quality: standard - only a local variable is renamed"
+run floor --text "$T/np-declared.txt"
+OUT_DECLARED=$OUT
+text "$T/np-reason.txt" "Fix the typo in the docs." "Quality: low - db/migrations/0001.sql is only quoted as an example"
+run floor --text "$T/np-reason.txt"
+if has_line "$OUT_DECLARED" "level=standard" && has_line "$OUT_DECLARED" "floor=high" \
+    && has_line "$OUT_DECLARED" "match=high named-path auth: src/auth/session.ts" \
+    && has_line "$OUT" "level=low" && has_line "$OUT" "floor=low" && [ -z "$(named "$OUT")" ]; then
+  pass "D27: a reasoned Quality: line lowers a named-path floor, and a path in the reason sets none"
+else
+  fail "D27: a reasoned Quality: line lowers a named-path floor, and a path in the reason sets none" "$OUT_DECLARED
+$OUT"
+fi
+
+cat > "$T/np-scoped.md" <<'EOF'
+# Task
+## Captain's intent
+Tidy the helper in src/auth/check.py.
+
+## Firstmate spec
+Keep src/auth/check.py small.
+
+# Rules
+Never edit db/migrations/0001.sql.
+EOF
+run floor --text "$T/np-scoped.md"
+if has_line "$OUT" "level=high" && has_line "$OUT" "scope=task-section" && [ "$(named "$OUT")" = "src/auth/check.py" ]; then
+  pass "D27: only paths named in the # Task section count"
+else
+  fail "D27: only paths named in the # Task section count" "$OUT$ERR"
+fi
+
 ok=1 detail=
 n=0
 while IFS= read -r bad; do

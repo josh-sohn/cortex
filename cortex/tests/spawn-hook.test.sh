@@ -318,25 +318,45 @@ test_auto_adds_one_section_at_the_script_level() {
   pass "auto: the section is present once, in the instruction file and the launch file, at the level the quality script gives the task (low, standard and high)"
 }
 
-test_auto_listed_high_risk_path_gets_the_high_text() {
-  local p="$TMP_ROOT/private-path" id="$ID_PREFIX-path" text
+test_auto_named_high_risk_path_gets_the_high_text() {
+  local p="$TMP_ROOT/private-path" id="$ID_PREFIX-path" text named
   text='Rename the helper in services/ledger/format.ts.'
   make_private "$p" 'default auto'
   make_case path "$id" local-only "$text"
   assert_not_equals high "$(script_level "$p")" "before the path is listed the task should not be high"
-  # The private rules list the path; task words are matched by word rules.
-  printf '%s\n' 'high word ledger-service services/ledger' > "$p/quality-rules"
-  assert_equals high "$(script_level "$p")" "the quality script should give the listed path the high level"
+  # The private rules list the folder as a path rule, and the task text names
+  # a file under it. There is no diff yet, so the name is all there is.
+  printf '%s\n' 'high path ledger-service (^|/)services/ledger/' > "$p/quality-rules"
+  assert_equals high "$(script_level "$p")" "the quality script should give the named path the high level"
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   expect_code 0 "$STATUS" "a high-risk task under auto still launches"$'\n'"$OUT"
   expected_brief "$ROOT" high "$CASE_DIR/brief.expected"
-  cmp -s "$CASE_DIR/brief.expected" "$BRIEF_FILE" || fail "the task under a listed path did not get the high text"
+  cmp -s "$CASE_DIR/brief.expected" "$BRIEF_FILE" || fail "the task that names a listed path did not get the high text"
   assert_equals 1 "$(quality_headings "$LAUNCH_FILE")" "quality sections in the launch file"
   assert_grep '# Quality: high' "$LAUNCH_FILE" "the launch file lacks the high section"
-  assert_grep 'match=high word ledger-service: services/ledger' "$RECORD" "the record does not name the listed path"
+  # The quality script's line for a path the text names, the record and the
+  # launch's own reason agree on the rule and the path.
+  named='match=high named-path ledger-service: services/ledger/format.ts'
+  assert_equals "$named" \
+    "$(CORTEX_PRIVATE_DIR="$p" "$BASH" "$QUALITY" floor --text "$CASE_DIR/brief.scaffolded" | grep '^match=')" \
+    "the quality script's match lines for the task text"
+  assert_equals "$named" "$(grep '^match=' "$RECORD")" "the record should hold the quality script's match line as printed"
+  assert_contains "$OUT" "its task text names a path that matches the high rule ledger-service: services/ledger/format.ts" \
+    "the launch did not say which named path made the task high"
   assert_contains "$OUT" "notice: cortex-spawn-hook: $id is high risk and ships in delivery mode local-only" \
     "auto should warn that high-risk work is skipping the pipeline"
-  pass "auto: a task under a listed high-risk path gets the high text, with a warning when its delivery mode skips the pipeline"
+
+  # Under strict a named path refuses the launch outside the pipeline, like a
+  # risky word, and the refusal gives the path as the reason.
+  unit_case path-strict 'Bump the runner image in .github/workflows/release.yml.'
+  make_private "$TMP_ROOT/private-path-strict" 'default strict'
+  run_hook_as "$TMP_ROOT/private-path-strict" ship 0 local-only
+  expect_code 1 "$STATUS" "strict should refuse a task that names a high-risk path outside the pipeline"
+  assert_contains "$ERR" "this task is high because its task text names a path that matches the high rule ci: .github/workflows/release.yml" \
+    "the refusal should give the named path as the reason"
+  cmp -s "$TMP_ROOT/unit/path-strict/brief.before" "$UNIT_FILE" || fail "the refusal changed the instruction file"
+  assert_absent "$UNIT_DATA/quality.record" "the refusal wrote a record"
+  pass "a task whose text names a listed high-risk path gets the high text, with the path in the record and the reason; auto warns and strict refuses outside the pipeline"
 }
 
 test_generated_sections_are_unchanged() {
@@ -752,7 +772,7 @@ fm_test_run \
   test_mode_off_is_byte_identical \
   test_cortex_file_absent_behaves_as_upstream \
   test_auto_adds_one_section_at_the_script_level \
-  test_auto_listed_high_risk_path_gets_the_high_text \
+  test_auto_named_high_risk_path_gets_the_high_text \
   test_generated_sections_are_unchanged \
   test_relaunch_adds_nothing \
   test_relaunch_of_an_unsectioned_task_adds_nothing \

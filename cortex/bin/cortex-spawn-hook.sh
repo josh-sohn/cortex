@@ -34,8 +34,9 @@
 #      first launch left it, so a section added then is still there.
 #   2. `cortex-quality.sh resolve` for this home and project. Mode off, which
 #      includes a home with no private layer: exits 0, silent, nothing written.
-#   3. `cortex-quality.sh floor --text` on the instruction file. The task's
-#      level is the higher of the minimum from step 2 and that level.
+#   3. `cortex-quality.sh floor --text` on the instruction file, which reads
+#      the task text's words and the paths it names. The task's level is the
+#      higher of the minimum from step 2 and that level.
 #   4. Strict mode, level high, and a delivery mode other than no-mistakes:
 #      the launch is refused and nothing is written.
 #   5. `cortex-quality.sh render` appends the section `# Quality: <level>`.
@@ -53,7 +54,7 @@
 #   mode=<auto|strict>              the quality mode that applied
 #   min=<low|standard|high>         the minimum from quality.conf
 #   source=<where>                  the quality.conf line that set the mode
-#   floor=<low|standard|high>       the level the task words alone imply
+#   floor=<low|standard|high>       the level the task text alone implies
 #   declared=<level>                only when the task text declares a level
 #   reason=<text>                   only when that declaration gives a reason
 #   note=<text>                     only when a declaration was ignored
@@ -62,6 +63,11 @@
 #   home=<id>                       the home id used for quality.conf
 #   project=<name>                  the project name used for quality.conf
 #   match=<class> word <label>: <words>   one line per word rule that matched
+#   match=<class> named-path <label>: <path>
+#                                   one line per path rule and path the task
+#                                   text names
+#
+# The match lines are the quality script's own, copied as it printed them.
 #
 # The record describes the section this script added. It is rewritten only
 # when a section is added again, and never when one was already present.
@@ -252,8 +258,11 @@ BENCHMARK=$(q_value benchmark)
 # Why the level is what it is, for the output line and a refusal.
 if [ "$LEVEL" = "$FLOOR" ]; then
   WHY=$(printf '%s\n' "$FLOOR_OUT" | sed -n "s/^match=$FLOOR word //p" | sed -n '1p')
+  NAMED=$(printf '%s\n' "$FLOOR_OUT" | sed -n "s/^match=$FLOOR named-path //p" | sed -n '1p')
   if [ -n "$WHY" ]; then
     WHY="its task text matches the $FLOOR rule $WHY"
+  elif [ -n "$NAMED" ]; then
+    WHY="its task text names a path that matches the $FLOOR rule $NAMED"
   elif [ "$BENCHMARK" = yes ]; then
     WHY="its task text claims speed or size"
   else

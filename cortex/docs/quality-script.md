@@ -110,7 +110,7 @@ The minimum is `none` under `off`; under `auto` it is the line's `min=` or `low`
 cortex-quality.sh floor --text <file>
 ```
 
-Prints the level the words of a task text imply.
+Prints the level a task text implies, from its words and from the paths it names.
 
 ### The task text
 
@@ -123,12 +123,37 @@ A file without a `# Task` heading is read whole.
 Word rules (see "Rule files") are matched against the task text joined into one line, so a phrase broken across lines still matches, and with the declaration line removed.
 The level from the rules, printed as `floor`, is:
 
-1. `high` when any `high` word rule matches;
-2. otherwise `standard` when any `standard` or `benchmark` word rule matches;
+1. `high` when any `high` word rule matches, or a `high` path rule matches a path the text names;
+2. otherwise `standard` when any `standard` or `benchmark` word rule matches, or a `standard` path rule matches a named path;
 3. otherwise `low` when any `low` word rule matches;
 4. otherwise `standard`: unknown scope gets a standard level until the risk is understood.
 
-So a task is `low` only when a low rule matches and nothing else does, and a speed or size claim is never `low`.
+So a task is `low` only when a low word rule matches and nothing else does, and a speed or size claim is never `low`.
+
+### Paths the text names
+
+At launch there is no diff, so the path rules are also matched against the paths the task text names.
+A named path can only raise the level: `high` and `standard` path rules are read and `low` path rules are not, so naming `docs/guide.md` never lowers a task.
+
+The text, without its declaration line, is cut into runs of letters, digits and `. _ - / *`.
+Backticks, quotes, brackets, a comma or a `:12` line number around a path therefore end it.
+A `*` at either end of a run and full stops at its end are dropped.
+A run is a named path only when its shape says so:
+
+- it holds a letter, and does not start like a version number such as `1.2` or `v2.0`;
+- with a slash, it also holds a dot or ends with the slash, as in `src/auth/login.py`, `.github/workflows` and `db/migrations/`;
+- without a slash, it ends with an extension of lowercase letters and digits that starts with a letter, as in `schema.sql` and `.env`.
+
+Ordinary writing is therefore never tested, whatever the rules say: `and/or`, `input/output`, a date such as `2026/12/23` and a version number such as `1.2.3` are not paths.
+The price is that a folder written with no dot and no final slash, such as `src/auth`, and a bare name such as `Dockerfile` are not tested either; write `src/auth/`.
+A dotted name that is no file, such as `event.key`, has a file's shape and is tested as one; a reasoned declaration line corrects the level.
+
+A web address, one with a scheme such as `https://` or a leading `www.`, is dropped whole and never tested.
+Its segments name places on a server, not files in the repository, and those places are often called `/login` or `/pricing`, the very names the path rules look for.
+Its words still count through the word rules.
+
+Each remaining path is matched as a changed path is under `floor --diff`: case-insensitively, anywhere in the path unless the pattern anchors itself.
+A path the text does not name cannot count here; `floor --diff` on the real diff covers it.
 
 ### The declaration line
 
@@ -159,7 +184,11 @@ The reason is printed whenever the declaration has one, so the caller can record
 | `reason=<text>` | Only when the declaration has a reason. |
 | `note=<text>` | Only when a declaration was ignored, for example `declared low ignored: lowering below the high floor needs a reason`. |
 | `benchmark=<yes\|no>` | `yes` when a `benchmark` word rule matched: the task claims speed or size, so measurement guidance applies. |
-| `match=<class> word <label>: <matched words>` | One line per word rule that matched, in rule order, with its first match. |
+| `match=<class> word <label>: <matched words>` | One line per word rule that matched, with its first match. |
+| `match=<class> named-path <label>: <path>` | One line per `high` or `standard` path rule and path the text names. The kind `named-path` sets it apart from a word match and from the `path` match of `floor --diff`. |
+
+The `match=` lines come in rule order.
+A caller that records why a task got its level keeps these lines as printed.
 
 The result does not include the project minimum: a caller combines them as the higher of `resolve`'s `min` and this `level` (see "Composing the pieces").
 
@@ -210,7 +239,7 @@ benchmark word performance-claim faster|latency|throughput
 | Field | Values |
 | --- | --- |
 | class | `low`, `standard`, `high` or `benchmark` |
-| kind | `word` (task text, `floor --text`), `path` (changed paths, `floor --diff`) or `line` (changed lines, `floor --diff`) |
+| kind | `word` (task text, `floor --text`), `path` (changed paths, `floor --diff`, and paths a task text names, `floor --text`) or `line` (changed lines, `floor --diff`) |
 | label | lowercase letters, digits and hyphens; shown in `match=` lines |
 | pattern | the rest of the line: a POSIX extended regular expression |
 
