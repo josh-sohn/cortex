@@ -9,15 +9,18 @@
 #        cortex-quality.sh floor --text <file>
 #        cortex-quality.sh floor --diff <range> [--repo <dir>]
 #        cortex-quality.sh render <instruction-file> <level> [--task-data <dir>]
+#                                 [--references <dir>]
 #        cortex-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
 #        cortex-quality.sh -h | --help
 #
 #   resolve  the mode (off, auto, strict) and minimum level from quality.conf
 #            in the private layer; no private layer or no file means off
-#   floor    the level implied by the words of a task text, or by the paths
-#            and lines of a diff, matched against the rule lists
+#   floor    the level implied by the words and named paths of a task text,
+#            or by the paths and lines of a diff, matched against the rule lists
 #   render   append one `# Quality: <level>` section to an instruction file;
-#            a no-op when one is already there, and under level off
+#            a no-op when one is already there, and under level off; with
+#            --references, first copy the files the section names into that
+#            folder, so the section names the copies
 #   check    verdict on an evidence file: failed, stale, missing or
 #            unreadable items are reported and exit 1
 #
@@ -42,7 +45,8 @@
 #
 # cortex/docs/quality-script.md owns the complete interface: every argument,
 # output line, file format and exit code. This script starts no model, no
-# agent and no network request, and writes nothing except render's append.
+# agent and no network request, and writes nothing except render's append and
+# the copies render makes when it is given --references.
 #
 # Third-party material: check's freshness rule, under which evidence covers a
 # patch rather than a commit, is adapted from pstack
@@ -345,6 +349,29 @@ cq_first_word_match() {  # <pattern> <file>
   printf '%s' "${hit:-$raw}"
 }
 
+# Prints the paths a one-line text names, one per line, in the order they
+# first appear. A candidate is a run of letters, digits and `. _ - / *`, so
+# quotes, backticks, brackets and commas around a path end it; `*` at either
+# end and full stops at the end are dropped. It is a path only when its shape
+# says so:
+#   - it holds a letter and does not start like a version number (1.2, v2.0);
+#   - with a slash, it also holds a dot or ends with the slash;
+#   - without one, it ends with an extension of lowercase letters and digits
+#     that starts with a letter (schema.sql, .env).
+# So and/or, input/output, 2026/12/23 and 1.2.3 are never paths, whatever the
+# rules say. A web address, with a scheme or a leading www., is dropped whole:
+# it names a place on a server, not a file in the repository.
+cq_named_paths() {  # <file>
+  sed -E -e 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]]*# #g' \
+      -e 's#(^|[^A-Za-z0-9._/*-])www\.[^[:space:]]*#\1 #g' "$1" \
+    | grep -o -E -e '[A-Za-z0-9._/*-]+' \
+    | sed -e 's/^[*]*//' -e 's/[.*]*$//' \
+    | grep -e '[A-Za-z]' \
+    | grep -v -E -e '^[vV]?[0-9]+[.][0-9]' \
+    | grep -E -e '/.*[.]|[.].*/|/$|^[^/]*[.][a-z][a-z0-9]*$' \
+    | awk '!seen[$0]++' || true
+}
+
 # --- floor --text ----------------------------------------------------------
 
 cq_floor_text() {  # <file>
@@ -390,15 +417,27 @@ cq_floor_text() {  # <file>
   fi
 
   # Word rules read the text as one line, without the declaration, so a phrase
-  # broken across lines still matches and a reason never sets the floor.
+  # broken across lines still matches and a reason never sets the floor. Path
+  # rules read the paths that line names. A named path can only raise the
+  # level, so a low path rule is not read here.
   grep -v -E -e "$decl_re" "$CQ_TMP/text" | tr '\n\r' '  ' > "$CQ_TMP/joined" || true
   printf '\n' >> "$CQ_TMP/joined"
+  cq_named_paths "$CQ_TMP/joined" > "$CQ_TMP/named"
   : > "$CQ_TMP/matches"
   while IFS="$(printf '\t')" read -r class kind label pattern; do
-    [ "$kind" = word ] || continue
-    hit=$(cq_first_word_match "$pattern" "$CQ_TMP/joined")
-    [ -n "$hit" ] || continue
-    printf 'match=%s word %s: %s\n' "$class" "$label" "$hit" >> "$CQ_TMP/matches"
+    case $kind in
+      word)
+        hit=$(cq_first_word_match "$pattern" "$CQ_TMP/joined")
+        [ -n "$hit" ] || continue
+        printf 'match=%s word %s: %s\n' "$class" "$label" "$hit" >> "$CQ_TMP/matches" ;;
+      path)
+        [ -s "$CQ_TMP/named" ] || continue
+        [ "$class" = high ] || [ "$class" = standard ] || continue
+        grep -i -E -e "$pattern" "$CQ_TMP/named" > "$CQ_TMP/hits" 2>/dev/null || true
+        [ -s "$CQ_TMP/hits" ] || continue
+        sed "s|^|match=$class named-path $label: |" "$CQ_TMP/hits" >> "$CQ_TMP/matches" ;;
+      *) continue ;;
+    esac
     case $class in
       high) has_high=1 ;;
       standard) has_standard=1 ;;
@@ -613,14 +652,115 @@ cq_level_text() {  # <file> <level>
   CQ_LEVEL_TEXT=$text
 }
 
+# Fills the placeholders of one text and sets CQ_FILLED to the result.
+# {QUALITY} becomes <quality>, {QUALITY_SCRIPT} this script and {TASK_DATA}
+# <task-data>, which must be given when the text names it. Dies on any other
+# placeholder. <what> names the text in a message.
+cq_fill() {  # <content> <quality> <task-data> <what>
+  local content=$1 quality=$2 task_data=$3 what=$4 unknown
+  content=$(cq_subst "$content" '{QUALITY}' "$quality")
+  content=$(cq_subst "$content" '{QUALITY_SCRIPT}' "$CQ_SELF")
+  case $content in
+    *'{TASK_DATA}'*)
+      [ -n "$task_data" ] || die "$what names {TASK_DATA}; pass --task-data <dir>"
+      case $task_data in
+        /*) ;;
+        *) die "--task-data must be an absolute path, found '$task_data'" ;;
+      esac
+      content=$(cq_subst "$content" '{TASK_DATA}' "${task_data%/}") ;;
+  esac
+  unknown=$(printf '%s\n' "$content" | grep -o -E -e '[{][A-Z][A-Z_]*[}]' | sed -n '1p') || true
+  [ -z "$unknown" ] || die "$what holds the unknown placeholder $unknown"
+  CQ_FILLED=$content
+}
+
+# Adds to CQ_PENDING one `<use><TAB><from>` line for each use of {QUALITY} in
+# a text: `{QUALITY}/<name>` as written, or a bare `{QUALITY}`. <from> names
+# the text in a message.
+cq_references_pending() {  # <content> <from>
+  local use
+  while IFS= read -r use; do
+    [ -n "$use" ] || continue
+    CQ_PENDING="$CQ_PENDING${CQ_PENDING:+$'\n'}$use"$'\t'"$2"
+  done <<EOF
+$(printf '%s\n' "$1" | grep -o -E -e '[{]QUALITY[}](/[A-Za-z0-9._/-]*)?' | awk '!seen[$0]++' || true)
+EOF
+}
+
+# Copies into <dir> every file a text names under {QUALITY}, and every file
+# those name in turn, each once and with its placeholders filled so that
+# {QUALITY} is <dir>. Every copy is built before the first is written, so a
+# text that names something unusable writes nothing. Leaves one
+# `reference=<path>` line per copy in $CQ_TMP/references.
+cq_references() {  # <content> <what> <quality-folder> <dir> <task-data>
+  local quality=$3 dir=$4 task_data=$5 tab=$'\t' entry name from source text done_names=' '
+  cq_tmpdir
+  mkdir -p "$CQ_TMP/refs" || die "cannot create a temporary folder"
+  : > "$CQ_TMP/references"
+  : > "$CQ_TMP/reference-names"
+  CQ_PENDING=
+  cq_references_pending "$1" "$2"
+  while [ -n "$CQ_PENDING" ]; do
+    entry=${CQ_PENDING%%$'\n'*}
+    if [ "$entry" = "$CQ_PENDING" ]; then
+      CQ_PENDING=
+    else
+      CQ_PENDING=${CQ_PENDING#*$'\n'}
+    fi
+    name=${entry%%"$tab"*}
+    from=${entry#*"$tab"}
+    # The name as the text means it: a full stop after it ends a sentence.
+    name=${name#'{QUALITY}'}
+    name=${name#/}
+    while [ "${name%.}" != "$name" ]; do
+      name=${name%.}
+    done
+    case $done_names in
+      *" $name "*) continue ;;
+    esac
+    case $name in
+      '') die "$from names {QUALITY} without a file under it, which --references cannot copy" ;;
+      .*|*/*) die "$from names {QUALITY}/$name, which is not a file in the quality folder" ;;
+    esac
+    source=$quality/$name
+    [ -f "$source" ] && [ -r "$source" ] \
+      || die "$from names {QUALITY}/$name, and '$source' is not a readable file"
+    done_names="$done_names$name "
+    text=$(cat "$source") || die "cannot read reference file '$source'"
+    cq_references_pending "$text" "reference file '$source'"
+    cq_fill "$text" "$dir" "$task_data" "reference file '$source'"
+    printf '%s\n' "$CQ_FILLED" > "$CQ_TMP/refs/$name"
+    printf '%s\n' "$name" >> "$CQ_TMP/reference-names"
+  done
+  [ -s "$CQ_TMP/reference-names" ] || return 0
+
+  if [ -e "$dir" ] || [ -L "$dir" ]; then
+    [ -d "$dir" ] || die "--references '$dir' is not a folder"
+    [ "$(cd "$dir" 2>/dev/null && pwd -P)" != "$(cd "$quality" && pwd -P)" ] \
+      || die "--references '$dir' is the quality folder itself"
+  else
+    mkdir -p "$dir" 2>/dev/null || die "cannot create the references folder '$dir'"
+  fi
+  while IFS= read -r name; do
+    if [ -L "$dir/$name" ] || { [ -e "$dir/$name" ] && [ ! -f "$dir/$name" ]; }; then
+      die "cannot write the reference file '$dir/$name': something that is not a regular file is in its place"
+    fi
+    cp "$CQ_TMP/refs/$name" "$dir/$name" 2>/dev/null || die "cannot write the reference file '$dir/$name'"
+    printf 'reference=%s\n' "$dir/$name" >> "$CQ_TMP/references"
+  done < "$CQ_TMP/reference-names"
+}
+
 cmd_render() {
-  local file='' level='' task_data='' positional=0
+  local file='' level='' task_data='' references='' positional=0
   while [ "$#" -gt 0 ]; do
     case $1 in
       -h|--help) usage; exit 0 ;;
       --task-data)
         [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--task-data requires a folder"
         task_data=$2; shift 2 ;;
+      --references)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--references requires a folder"
+        references=$2; shift 2 ;;
       -*) die_usage "render: unexpected option '$1'" ;;
       *)
         positional=$((positional + 1))
@@ -649,25 +789,28 @@ cmd_render() {
     fi
   done
 
-  local quality text_file content unknown sep=''
+  local quality text_file content named filled sep=''
   cq_quality_abs
   quality=$CQ_QUALITY_ABS
   text_file=$quality/$level.md
   cq_level_text "$text_file" "$level"
   content=$(cat "$CQ_LEVEL_TEXT")
-  content=$(cq_subst "$content" '{QUALITY}' "$quality")
-  content=$(cq_subst "$content" '{QUALITY_SCRIPT}' "$CQ_SELF")
-  case $content in
-    *'{TASK_DATA}'*)
-      [ -n "$task_data" ] || die "level text '$text_file' names {TASK_DATA}; pass --task-data <dir>"
-      case $task_data in
-        /*) ;;
-        *) die "--task-data must be an absolute path, found '$task_data'" ;;
-      esac
-      content=$(cq_subst "$content" '{TASK_DATA}' "${task_data%/}") ;;
-  esac
-  unknown=$(printf '%s\n' "$content" | grep -o -E -e '[{][A-Z][A-Z_]*[}]' | sed -n '1p') || true
-  [ -z "$unknown" ] || die "level text '$text_file' holds the unknown placeholder $unknown"
+  # {QUALITY} is where the worker reads the files the text names: the quality
+  # folder, or the folder that receives their copies.
+  named=$quality
+  if [ -n "$references" ]; then
+    case $references in
+      /*) ;;
+      *) die "--references must be an absolute path, found '$references'" ;;
+    esac
+    named=${references%/}
+  fi
+  cq_fill "$content" "$named" "$task_data" "level text '$text_file'"
+  filled=$CQ_FILLED
+  if [ -n "$references" ]; then
+    cq_references "$content" "level text '$text_file'" "$quality" "$named" "$task_data"
+  fi
+  content=$filled
 
   if [ -s "$file" ]; then
     if [ "$(tail -c 1 "$file" | wc -l | tr -d ' ')" -eq 0 ]; then
@@ -678,6 +821,7 @@ cmd_render() {
   fi
   printf '%s%s\n' "$sep" "$content" >> "$file"
   echo "render=added $level"
+  [ -z "$references" ] || cat "$CQ_TMP/references"
 }
 
 # --- check -----------------------------------------------------------------

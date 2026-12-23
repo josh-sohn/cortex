@@ -6,7 +6,8 @@ This document is the complete interface: arguments, output lines, exit codes, fi
 Anything that calls the script, such as the launch hook, is built from this document alone.
 
 The script starts no model, no agent, no watcher and no network request.
-It reads files and runs `git`, and the only file it ever writes is the instruction file passed to `render`.
+It reads files and runs `git`.
+It writes only the instruction file passed to `render` and, when `render` is given `--references`, the copies in that folder.
 It needs bash (stock macOS Bash 3.2 or newer), git and the standard POSIX tools.
 It sources `bin/fm-brief-heading-lib.sh`, upstream's single owner of how instruction sections are read, and `cortex/bin/cortex-private-lib.sh`, the single reader of the private layer pointer.
 
@@ -16,7 +17,7 @@ It sources `bin/fm-brief-heading-lib.sh`, upstream's single owner of how instruc
 cortex-quality.sh resolve [--home-id <id>] [--project <name>]
 cortex-quality.sh floor --text <file>
 cortex-quality.sh floor --diff <range> [--repo <dir>]
-cortex-quality.sh render <instruction-file> <level> [--task-data <dir>]
+cortex-quality.sh render <instruction-file> <level> [--task-data <dir>] [--references <dir>]
 cortex-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
 cortex-quality.sh -h | --help
 ```
@@ -30,7 +31,7 @@ Errors go to standard error as one line starting with `cortex-quality: `, naming
 | --- | --- |
 | 0 | Done. For `check`: every required item is fresh or `n/a`. |
 | 1 | `check` only: at least one item failed, is stale, is unproven, is missing, or a line is unreadable. |
-| 2 | Usage error; malformed settings, rules or level text; a broken private layer pointer; or a git failure. Nothing was written. |
+| 2 | Usage error; malformed settings, rules or level text; a broken private layer pointer; or a git failure. No instruction file was changed. |
 
 Levels are `low`, `standard` and `high`, in that order.
 Modes are `off`, `auto` and `strict`.
@@ -110,7 +111,7 @@ The minimum is `none` under `off`; under `auto` it is the line's `min=` or `low`
 cortex-quality.sh floor --text <file>
 ```
 
-Prints the level the words of a task text imply.
+Prints the level a task text implies, from its words and from the paths it names.
 
 ### The task text
 
@@ -123,12 +124,37 @@ A file without a `# Task` heading is read whole.
 Word rules (see "Rule files") are matched against the task text joined into one line, so a phrase broken across lines still matches, and with the declaration line removed.
 The level from the rules, printed as `floor`, is:
 
-1. `high` when any `high` word rule matches;
-2. otherwise `standard` when any `standard` or `benchmark` word rule matches;
+1. `high` when any `high` word rule matches, or a `high` path rule matches a path the text names;
+2. otherwise `standard` when any `standard` or `benchmark` word rule matches, or a `standard` path rule matches a named path;
 3. otherwise `low` when any `low` word rule matches;
 4. otherwise `standard`: unknown scope gets a standard level until the risk is understood.
 
-So a task is `low` only when a low rule matches and nothing else does, and a speed or size claim is never `low`.
+So a task is `low` only when a low word rule matches and nothing else does, and a speed or size claim is never `low`.
+
+### Paths the text names
+
+At launch there is no diff, so the path rules are also matched against the paths the task text names.
+A named path can only raise the level: `high` and `standard` path rules are read and `low` path rules are not, so naming `docs/guide.md` never lowers a task.
+
+The text, without its declaration line, is cut into runs of letters, digits and `. _ - / *`.
+Backticks, quotes, brackets, a comma or a `:12` line number around a path therefore end it.
+A `*` at either end of a run and full stops at its end are dropped.
+A run is a named path only when its shape says so:
+
+- it holds a letter, and does not start like a version number such as `1.2` or `v2.0`;
+- with a slash, it also holds a dot or ends with the slash, as in `src/auth/login.py`, `.github/workflows` and `db/migrations/`;
+- without a slash, it ends with an extension of lowercase letters and digits that starts with a letter, as in `schema.sql` and `.env`.
+
+Ordinary writing is therefore never tested, whatever the rules say: `and/or`, `input/output`, a date such as `2026/12/23` and a version number such as `1.2.3` are not paths.
+The price is that a folder written with no dot and no final slash, such as `src/auth`, and a bare name such as `Dockerfile` are not tested either; write `src/auth/`.
+A dotted name that is no file, such as `event.key`, has a file's shape and is tested as one; a reasoned declaration line corrects the level.
+
+A web address, one with a scheme such as `https://` or a leading `www.`, is dropped whole and never tested.
+Its segments name places on a server, not files in the repository, and those places are often called `/login` or `/pricing`, the very names the path rules look for.
+Its words still count through the word rules.
+
+Each remaining path is matched as a changed path is under `floor --diff`: case-insensitively, anywhere in the path unless the pattern anchors itself.
+A path the text does not name cannot count here; `floor --diff` on the real diff covers it.
 
 ### The declaration line
 
@@ -159,7 +185,11 @@ The reason is printed whenever the declaration has one, so the caller can record
 | `reason=<text>` | Only when the declaration has a reason. |
 | `note=<text>` | Only when a declaration was ignored, for example `declared low ignored: lowering below the high floor needs a reason`. |
 | `benchmark=<yes\|no>` | `yes` when a `benchmark` word rule matched: the task claims speed or size, so measurement guidance applies. |
-| `match=<class> word <label>: <matched words>` | One line per word rule that matched, in rule order, with its first match. |
+| `match=<class> word <label>: <matched words>` | One line per word rule that matched, with its first match. |
+| `match=<class> named-path <label>: <path>` | One line per `high` or `standard` path rule and path the text names. The kind `named-path` sets it apart from a word match and from the `path` match of `floor --diff`. |
+
+The `match=` lines come in rule order.
+A caller that records why a task got its level keeps these lines as printed.
 
 The result does not include the project minimum: a caller combines them as the higher of `resolve`'s `min` and this `level` (see "Composing the pieces").
 
@@ -210,7 +240,7 @@ benchmark word performance-claim faster|latency|throughput
 | Field | Values |
 | --- | --- |
 | class | `low`, `standard`, `high` or `benchmark` |
-| kind | `word` (task text, `floor --text`), `path` (changed paths, `floor --diff`) or `line` (changed lines, `floor --diff`) |
+| kind | `word` (task text, `floor --text`), `path` (changed paths, `floor --diff`, and paths a task text names, `floor --text`) or `line` (changed lines, `floor --diff`) |
 | label | lowercase letters, digits and hyphens; shown in `match=` lines |
 | pattern | the rest of the line: a POSIX extended regular expression |
 
@@ -226,7 +256,7 @@ Its comments say which category each rule covers.
 ## render
 
 ```
-cortex-quality.sh render <instruction-file> <level> [--task-data <dir>]
+cortex-quality.sh render <instruction-file> <level> [--task-data <dir>] [--references <dir>]
 ```
 
 Appends one top-level section, `# Quality: <level>`, holding that level's text, to the end of the instruction file.
@@ -236,7 +266,24 @@ Appends one top-level section, `# Quality: <level>`, holding that level's text, 
   A caller that wanted a different level compares the two.
 - Otherwise it appends, in one write, a newline if the file does not end with one, a blank line, and the level text, ending with a newline, then prints `render=added <level>`.
 
-Any error (exit 2) leaves the file unchanged.
+Any error (exit 2) leaves the instruction file unchanged.
+
+### Reference copies
+
+A level text names other files in the quality folder, such as `{QUALITY}/benchmark.md`, and a worker opens them by path.
+Without `--references` the section names them where they are stored.
+With `--references <dir>`, an absolute path, `render` first copies them into `<dir>` and the section names the copies, so a caller can put them in a folder the worker is allowed to read.
+
+- Every file the level text names is copied, and every file a copied file names in turn, each once.
+  A low text that names the high text therefore brings the files the high text names.
+- A copy is the stored file with its placeholders filled in as in the section, `{QUALITY}` standing for `<dir>`, so a worker sent to a copy finds real paths in it.
+  A leading attribution block stays in a copy.
+- `<dir>` is created when it is missing, and a copy left there by an earlier run is replaced.
+- After `render=added <level>` it prints one `reference=<path>` line per copy.
+- Nothing is copied under `off`, or when the file already holds a quality section.
+- Every copy is prepared before the first is written.
+  A `{QUALITY}` that is not followed by the name of a file in the quality folder, an unknown placeholder in a named file, `{TASK_DATA}` in one without `--task-data`, or a `<dir>` that is a file or the quality folder itself is an error that writes nothing.
+- When a copy cannot be written, the copies written before it stay and the instruction file is unchanged.
 
 ### Level texts
 
@@ -249,7 +296,9 @@ The level texts are owned by their own task; this script defines only the contra
   A block that no line closes is an error.
 - After any such block, the first line is exactly `# Quality: <level>`.
 - No other unfenced line is a top-level heading, so the text is one section.
-- `{QUALITY}` stands for the absolute path of the quality folder, for example `{QUALITY}/benchmark.md`.
+- `{QUALITY}` stands for the absolute path of the folder the worker reads the named files from: the quality folder, or the `--references` folder (see "Reference copies").
+  It is followed by the name of a file in the quality folder, for example `{QUALITY}/benchmark.md`.
+  A file named this way may use the same three placeholders and name further files the same way.
 - `{QUALITY_SCRIPT}` stands for the absolute path of this script, for example `{QUALITY_SCRIPT} check`, so no rendered path depends on where the quality folder sits.
 - `{TASK_DATA}` stands for the task's data folder, for example `{TASK_DATA}/evidence.md`.
   A text that uses it needs `--task-data <dir>`, an absolute path; a trailing slash is dropped.
@@ -329,7 +378,7 @@ The launch hook, the worker and a ready-claim gate use the subcommands together 
    Under `mode=off` stop: write nothing, add nothing.
 2. `floor --text` on the instruction file.
    The task's level is the higher of `resolve`'s `min` and `floor`'s `level`; a reasoned declaration can go below the word floor but never below the minimum.
-3. `render` the instruction file at that level, with `--task-data` set to the task's data folder.
+3. `render` the instruction file at that level, with `--task-data` set to the task's data folder and `--references` set to a folder inside it, so every file the section names is one the worker may read.
    On a relaunch it prints `render=present <level>` and changes nothing.
 4. Before calling the work ready, the worker runs `floor --diff <base>...HEAD`; a level above the recorded one means the work deserves the higher level's checks.
 5. `check <task-data>/evidence.md --level <level> --base <base>` gives the evidence verdict.

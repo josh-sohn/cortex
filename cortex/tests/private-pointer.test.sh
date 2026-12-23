@@ -15,14 +15,20 @@
 # relative path, names a folder that does not exist or a file, names a folder
 # inside a git working copy, or is a symbolic link. A folder that is the top
 # of its own working copy is usable. `cortex-private.sh link` refuses to write
-# a pointer to a folder inside a working copy. Prints one line per case and
-# exits non-zero when any case fails.
+# a pointer to a folder inside a working copy. The library also owns the one
+# rule for a home's id, which its function is asked for directly: main without
+# a marker, the marker's id, and no id for a marker that cannot be trusted.
+# What is matched is the
+# library's own: its reason, the folder it found and each reader's exit status.
+# How a reader words the line around them belongs to that reader's own test.
+# Prints one line per case and exits non-zero when any case fails.
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 PRIV=$ROOT/cortex/bin/cortex-private.sh
 CHECK=$ROOT/cortex/bin/cortex-publish-check.sh
 QUALITY=$ROOT/cortex/bin/cortex-quality.sh
+LIB=$ROOT/cortex/bin/cortex-private-lib.sh
 
 # Nothing inherited may point a case at a real home, private layer or hooks.
 unset FM_HOME FM_ROOT FM_TASK_ID FM_TASK_INBOX FM_CONFIG_OVERRIDE CORTEX_PRIVATE_DIR \
@@ -94,11 +100,11 @@ case_absent() {
   home=$(make_home absent)
   read_all "$home"
   expect "verify: exit $V_RC" [ "$V_RC" -eq 0 ]
-  expect "verify: absent" has "$V_OUT" "pointer: absent; this home has no private layer"
+  expect "verify: no private layer" has "$V_OUT" "no private layer"
   expect "publish check: exit $P_RC" [ "$P_RC" -eq 0 ]
-  expect "publish check: no private layer" has "$P_OUT" "deny list: skipped (no private layer found)"
+  expect "publish check: no private layer" has "$P_OUT" "no private layer"
   expect "quality: exit $Q_RC" [ "$Q_RC" -eq 0 ]
-  expect "quality: off" has "$Q_OUT" "source=none (no private layer)"
+  expect "quality: no private layer" has "$Q_OUT" "no private layer"
   finish "an absent pointer means no private layer, for every reader"
 }
 
@@ -107,11 +113,11 @@ expect_usable() {
   local name=$1 home=$2 folder=$3
   read_all "$home"
   expect "verify: exit $V_RC" [ "$V_RC" -eq 0 ]
-  expect "verify: resolves" has "$V_OUT" "pointer: resolves to $folder"
+  expect "verify: names the folder" has "$V_OUT" "$folder"
   expect "publish check: exit $P_RC" [ "$P_RC" -eq 0 ]
-  expect "publish check: reads the deny list" has "$P_OUT" "deny list: 1 entries from $folder/publish-denylist"
+  expect "publish check: reads the deny list" has "$P_OUT" "$folder/publish-denylist"
   expect "quality: exit $Q_RC" [ "$Q_RC" -eq 0 ]
-  expect "quality: reads quality.conf" has "$Q_OUT" "mode=strict"
+  expect "quality: reads quality.conf" has "$Q_OUT" "strict"
   finish "$name"
 }
 
@@ -134,11 +140,11 @@ expect_refused() {
   local name=$1 home=$2 reason=$3
   read_all "$home"
   expect "verify: exit $V_RC" [ "$V_RC" -eq 1 ]
-  expect "verify gives the reason" has "$V_OUT" "pointer: does not resolve: $reason"
+  expect "verify gives the reason" has "$V_OUT" "$reason"
   expect "publish check: exit $P_RC" [ "$P_RC" -eq 2 ]
-  expect "publish check gives the reason" has "$P_OUT" "cortex-publish-check.sh: $reason"
+  expect "publish check gives the reason" has "$P_OUT" "$reason"
   expect "quality: exit $Q_RC" [ "$Q_RC" -eq 2 ]
-  expect "quality gives the reason" has "$Q_OUT" "cortex-quality: $reason"
+  expect "quality gives the reason" has "$Q_OUT" "$reason"
   expect "quality reports no mode" [ "${Q_OUT#*mode=}" = "$Q_OUT" ]
   finish "$name"
 }
@@ -196,6 +202,51 @@ case_link_refuses_a_folder_inside_a_working_copy() {
   finish "link refuses to point a home at a folder inside a working copy"
 }
 
+# home_id_of <home>: what the library gives for a home, as
+# "<status>|<id>|<reason>", asked the way its callers ask, under `set -eu`.
+home_id_of() {
+  # shellcheck disable=SC2016 # The program text is for the inner shell.
+  "$BASH" -euc '. "$1"
+    status=0
+    cortex_private_home_id "$2" || status=$?
+    printf "%s|%s|%s\n" "$status" "$CORTEX_PRIVATE_LIB_HOME_ID" "$CORTEX_PRIVATE_LIB_REASON"' _ "$LIB" "$1" 2>&1
+}
+
+case_home_id() {
+  local home=$T/id-home marker bad
+  marker=$home/.fm-secondmate-home
+  mkdir -p "$home"
+  expect "no marker" [ "$(home_id_of "$home")" = "0|main|" ]
+  printf 'docs-mate\n' > "$marker"
+  expect "a second mate's id" [ "$(home_id_of "$home")" = "0|docs-mate|" ]
+  printf 'mate.2_b' > "$marker"
+  expect "no final newline" [ "$(home_id_of "$home")" = "0|mate.2_b|" ]
+  printf '  mate1 \r\nanother line\n' > "$marker"
+  expect "blanks removed, first line only" [ "$(home_id_of "$home")" = "0|mate1|" ]
+  finish "a home's id is main without a marker, and otherwise the id on the marker's first line"
+
+  for bad in '' '   ' '../escape' '-mate' 'a/b' 'mate!'; do
+    printf '%s\n' "$bad" > "$marker"
+    expect "'$bad' refused" [ "$(home_id_of "$home")" = "1||$marker does not hold a valid second mate id" ]
+  done
+  rm -f "$marker"
+  printf 'docs-mate\n' > "$T/id-elsewhere"
+  ln -s "$T/id-elsewhere" "$marker"
+  expect "a symbolic link" [ "$(home_id_of "$home")" = "1||$marker is a symbolic link" ]
+  rm -f "$marker"
+  mkdir "$marker"
+  expect "a folder" [ "$(home_id_of "$home")" = "1||$marker is not a regular file" ]
+  rmdir "$marker"
+  if [ "$(id -u)" -ne 0 ]; then
+    printf 'docs-mate\n' > "$marker"
+    chmod 000 "$marker"
+    expect "an unreadable marker" [ "$(home_id_of "$home")" = "1||$marker is not readable" ]
+    chmod 644 "$marker"
+    rm -f "$marker"
+  fi
+  finish "a marker that cannot be trusted gives no id, with a reason that names it"
+}
+
 case_the_library_refuses_to_run() {
   local out rc
   out=$("$ROOT/cortex/bin/cortex-private-lib.sh" 2>&1)
@@ -213,6 +264,7 @@ case_absent
 case_usable
 case_unusable
 case_link_refuses_a_folder_inside_a_working_copy
+case_home_id
 case_the_library_refuses_to_run
 
 if [ "$FAILURES" -ne 0 ]; then

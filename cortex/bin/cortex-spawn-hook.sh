@@ -6,8 +6,9 @@
 # section; the launch refusal under the strict mode; and the record
 # <task-data>/quality.record. cortex/bin/cortex-quality.sh owns the mode, the
 # level and the section text, and is called only through its documented
-# commands. cortex/docs/spawn-hook.md describes the behavior and how to turn
-# it off; this header owns the arguments, the output and the record format.
+# commands; cortex/bin/cortex-private-lib.sh owns the home's id.
+# cortex/docs/spawn-hook.md describes the behavior and how to turn it off;
+# this header owns the arguments, the output and the record format.
 #
 # Usage: cortex-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id>
 #          --instructions <file> --task-data <dir> --mode <delivery-mode>
@@ -33,11 +34,15 @@
 #      first launch left it, so a section added then is still there.
 #   2. `cortex-quality.sh resolve` for this home and project. Mode off, which
 #      includes a home with no private layer: exits 0, silent, nothing written.
-#   3. `cortex-quality.sh floor --text` on the instruction file. The task's
-#      level is the higher of the minimum from step 2 and that level.
+#   3. `cortex-quality.sh floor --text` on the instruction file, which reads
+#      the task text's words and the paths it names. The task's level is the
+#      higher of the minimum from step 2 and that level.
 #   4. Strict mode, level high, and a delivery mode other than no-mistakes:
 #      the launch is refused and nothing is written.
-#   5. `cortex-quality.sh render` appends the section `# Quality: <level>`.
+#   5. `cortex-quality.sh render` copies the files the level's text names
+#      into <task-data>/quality/, filled in, and appends the section
+#      `# Quality: <level>`, which names those copies: a worker's file tools
+#      are granted the task's data folder, not the code root's quality folder.
 #      When the file already holds a quality section, nothing is written and
 #      that section's level stands; a high one is refused as in step 4.
 #   6. When a section was added, writes <task-data>/quality.record.
@@ -52,7 +57,7 @@
 #   mode=<auto|strict>              the quality mode that applied
 #   min=<low|standard|high>         the minimum from quality.conf
 #   source=<where>                  the quality.conf line that set the mode
-#   floor=<low|standard|high>       the level the task words alone imply
+#   floor=<low|standard|high>       the level the task text alone implies
 #   declared=<level>                only when the task text declares a level
 #   reason=<text>                   only when that declaration gives a reason
 #   note=<text>                     only when a declaration was ignored
@@ -61,6 +66,11 @@
 #   home=<id>                       the home id used for quality.conf
 #   project=<name>                  the project name used for quality.conf
 #   match=<class> word <label>: <words>   one line per word rule that matched
+#   match=<class> named-path <label>: <path>
+#                                   one line per path rule and path the task
+#                                   text names
+#
+# The match lines are the quality script's own, copied as it printed them.
 #
 # The record describes the section this script added. It is rewritten only
 # when a section is added again, and never when one was already present.
@@ -160,6 +170,10 @@ HOOK_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CODE_ROOT=$(cd "$HOOK_DIR/../.." && pwd)
 QUALITY=$HOOK_DIR/cortex-quality.sh
 [ -f "$QUALITY" ] || stop "missing $QUALITY, which decides the quality mode and level"
+PRIVATE_LIB=$HOOK_DIR/cortex-private-lib.sh
+[ -f "$PRIVATE_LIB" ] || stop "missing $PRIVATE_LIB, which reads this home's id"
+# shellcheck source=cortex/bin/cortex-private-lib.sh
+. "$PRIVATE_LIB"
 
 # The quality script finds the private layer through the home, so both must
 # see the same one.
@@ -194,29 +208,6 @@ level_rank() {  # <level>
   esac
 }
 
-# Sets HOME_ID, or HOME_ID_ERROR when the home's marker cannot be trusted.
-# The derivation is cortex-private.sh's: main unless the home's
-# .fm-secondmate-home names a second mate.
-home_id() {
-  local marker=$FM_HOME/.fm-secondmate-home id=''
-  HOME_ID='' HOME_ID_ERROR=''
-  if [ -L "$marker" ]; then
-    HOME_ID_ERROR="$marker is a symbolic link, so this home's id cannot be trusted"
-  elif [ ! -e "$marker" ]; then
-    HOME_ID=main
-  elif [ ! -f "$marker" ] || [ ! -r "$marker" ]; then
-    HOME_ID_ERROR="$marker is not a readable file, so this home's id cannot be trusted"
-  else
-    IFS= read -r id < "$marker" || [ -n "$id" ] || id=
-    id=$(printf '%s' "$id" | tr -d '[:space:]')
-    case $id in
-      ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*)
-        HOME_ID_ERROR="$marker does not hold a valid second mate id" ;;
-      *) HOME_ID=$id ;;
-    esac
-  fi
-}
-
 # Refuses a high-risk task that would skip the validation pipeline under the
 # strict mode. Called only while this run has written nothing.
 strict_gate() {  # <level> <why>
@@ -227,7 +218,12 @@ strict_gate() {  # <level> <why>
 # --- 2. the mode ------------------------------------------------------------
 
 PROJECT_NAME=$(basename "$PROJECT")
-home_id
+# HOME_ID is empty, with HOME_ID_ERROR set, when the home's marker cannot be
+# trusted. That stops the launch only once a quality.conf is known to exist.
+HOME_ID_ERROR=''
+cortex_private_home_id "$FM_HOME" \
+  || HOME_ID_ERROR="$CORTEX_PRIVATE_LIB_REASON, so this home's id cannot be trusted"
+HOME_ID=$CORTEX_PRIVATE_LIB_HOME_ID
 if [ -n "$HOME_ID" ]; then
   quality resolve --home-id "$HOME_ID" --project "$PROJECT_NAME"
 else
@@ -265,8 +261,11 @@ BENCHMARK=$(q_value benchmark)
 # Why the level is what it is, for the output line and a refusal.
 if [ "$LEVEL" = "$FLOOR" ]; then
   WHY=$(printf '%s\n' "$FLOOR_OUT" | sed -n "s/^match=$FLOOR word //p" | sed -n '1p')
+  NAMED=$(printf '%s\n' "$FLOOR_OUT" | sed -n "s/^match=$FLOOR named-path //p" | sed -n '1p')
   if [ -n "$WHY" ]; then
     WHY="its task text matches the $FLOOR rule $WHY"
+  elif [ -n "$NAMED" ]; then
+    WHY="its task text names a path that matches the $FLOOR rule $NAMED"
   elif [ "$BENCHMARK" = yes ]; then
     WHY="its task text claims speed or size"
   else
@@ -286,7 +285,7 @@ fi
 strict_gate "$LEVEL" "$WHY"
 
 [ -d "$TASK_DATA" ] || stop "task data folder '$TASK_DATA' is not a folder"
-quality render "$INSTRUCTIONS" "$LEVEL" --task-data "$TASK_DATA"
+quality render "$INSTRUCTIONS" "$LEVEL" --task-data "$TASK_DATA" --references "${TASK_DATA%/}/quality"
 RENDER=$(q_value render)
 case $RENDER in
   "added $LEVEL")

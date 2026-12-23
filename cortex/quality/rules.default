@@ -4,7 +4,8 @@
 #
 # One rule per line: <class> <kind> <label> <pattern>
 #   class    low, standard, high or benchmark
-#   kind     word (task text), path (changed file paths) or line (changed lines)
+#   kind     word (task text), path (changed file paths, and paths a task
+#            text names) or line (changed lines)
 #   label    lowercase letters, digits and hyphens; shown in the match output
 #   pattern  a POSIX extended regular expression, matched case-insensitively;
 #            word and line patterns match whole words, path patterns match

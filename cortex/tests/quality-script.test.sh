@@ -540,6 +540,176 @@ else
 $OUT"
 fi
 
+# --- floor --text: paths the task text names --------------------------------
+
+# The named-path lines of a floor output, one path per line.
+named() {  # <text>
+  printf '%s\n' "$1" | sed -n 's/^match=[a-z]* named-path [a-z0-9-]*: //p'
+}
+
+WORKFLOW=.github/workflows/release.yml
+text "$T/np-bare.txt" "$WORKFLOW"
+OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-bare.txt" 2>&1)
+if has_line "$OUT" "level=high" && has_line "$OUT" "floor=high" \
+    && has_line "$OUT" "match=high named-path ci: $WORKFLOW" \
+    && ! printf '%s\n' "$OUT" | grep -q '^match=[a-z]* word '; then
+  pass "D27: a task text that names a path under a high path rule starts high, with no risky word in it"
+else
+  fail "D27: a task text that names a path under a high path rule starts high, with no risky word in it" "$OUT"
+fi
+
+ok=1 detail=
+while IFS= read -r sentence; do
+  text "$T/np-sentence.txt" "$sentence"
+  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-sentence.txt" 2>&1)
+  if [ "$(named "$out")" != "$WORKFLOW" ] || ! has_line "$out" "level=high"; then
+    ok=0
+    detail="$detail
+$sentence
+$out"
+  fi
+done <<'EOF'
+Pin the action in .github/workflows/release.yml.
+Pin the action in `.github/workflows/release.yml`.
+Pin the action in '.github/workflows/release.yml'.
+Pin the action in ".github/workflows/release.yml".
+Pin the action (.github/workflows/release.yml).
+Pin the action [.github/workflows/release.yml], then stop.
+Pin the action <.github/workflows/release.yml>; then stop.
+The step is at .github/workflows/release.yml:12, near the end.
+**.github/workflows/release.yml** is the file to change.
+EOF
+if [ "$ok" -eq 1 ]; then
+  pass "D27: a named path is found inside a sentence, with a full stop, backticks, quotes or brackets around it"
+else
+  fail "D27: a named path is found inside a sentence, with a full stop, backticks, quotes or brackets around it" "$detail"
+fi
+
+mkdir -p "$T/np-wild"
+printf 'high path ledger (^|/)services/ledger/.*[.]ts$\n' > "$T/np-wild/quality-rules"
+text "$T/np-wild.txt" "Rename the helper in services/ledger/api/format.ts."
+OUT_WITH=$(CORTEX_PRIVATE_DIR=$T/np-wild "$BASH" "$CQ" floor --text "$T/np-wild.txt" 2>&1)
+run floor --text "$T/np-wild.txt"
+OUT_WITHOUT=$OUT
+text "$T/np-glob.txt" "Reformat db/migrations/*.sql and every file under **/auth/**."
+run floor --text "$T/np-glob.txt"
+if has_line "$OUT_WITH" "level=high" && has_line "$OUT_WITH" "match=high named-path ledger: services/ledger/api/format.ts" \
+    && has_line "$OUT_WITHOUT" "level=standard" && [ -z "$(named "$OUT_WITHOUT")" ] \
+    && has_line "$OUT" "match=high named-path migration: db/migrations/*.sql" \
+    && has_line "$OUT" "match=high named-path auth: /auth/"; then
+  pass "D27: a path rule with a wildcard matches a named path, and a glob in the text matches by the folders it names"
+else
+  fail "D27: a path rule with a wildcard matches a named path, and a glob in the text matches by the folders it names" "$OUT_WITH
+$OUT_WITHOUT
+$OUT"
+fi
+
+# A rule that matches whatever is tested shows exactly which runs of the text
+# are taken for paths: its lines alone are read.
+mkdir -p "$T/np-any"
+printf 'high path any .\n' > "$T/np-any/quality-rules"
+named_by_any() {  # <text line>...
+  text "$T/np-any.txt" "$@"
+  CORTEX_PRIVATE_DIR=$T/np-any "$BASH" "$CQ" floor --text "$T/np-any.txt" 2>&1 \
+    | sed -n 's/^match=high named-path any: //p'
+}
+
+GOT=$(named_by_any "Handle and/or, input/output and read/write/execute; I/O, n/a, w/o and TCP/IP stay as they are." \
+  "Due 2026/12/23 or 12/23, at 24/7, for 1/2 of them, a ratio of 3/4.5." \
+  "Ships in 1.2.3, v2.0.1, 3.14, 1.2.3-rc1, 2.0.0rc1 or 2.1.0.dev1; moving from v1.2/v1.3.")
+CONTROL=$(named_by_any "Handle and/or in src/app.py.")
+text "$T/np-ordinary.txt" "Handle and/or in the input/output parser on 2026/12/23 for 1.2.3."
+OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-ordinary.txt" 2>&1)
+if [ -z "$GOT" ] && [ "$CONTROL" = "src/app.py" ] && has_line "$OUT" "level=standard" && [ -z "$(named "$OUT")" ]; then
+  pass "D27: ordinary words with a slash, a date and a version number are never tested as paths"
+else
+  fail "D27: ordinary words with a slash, a date and a version number are never tested as paths" "tested: $GOT
+control: $CONTROL
+$OUT"
+fi
+
+GOT=$(named_by_any "See https://example.com/blob/main/.github/workflows/release.yml and http://example.com/auth/login.html." \
+  "Also www.example.com/billing/plans.html and <https://example.com/deploy/Dockerfile.prod>.")
+text "$T/np-web.txt" "See https://example.com/blob/main/.github/workflows/release.yml for the layout."
+OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-web.txt" 2>&1)
+if [ -z "$GOT" ] && has_line "$OUT" "level=standard" && [ -z "$(named "$OUT")" ]; then
+  pass "D27: a web address is never tested as a path"
+else
+  fail "D27: a web address is never tested as a path" "tested: $GOT
+$OUT"
+fi
+
+GOT=$(named_by_any "Paths: src/auth/login.py, db/migrations/, .github/workflows, ./scripts/deploy, ../shared/schema.sql," \
+  "schema.sql, .env, .env.production, Dockerfile.prod and *.pem." \
+  "Not paths: src/auth, deploy/Dockerfile, Dockerfile, /login, event.Key, crypto.randomUUID and U.S. are left alone." \
+  "Named twice: src/auth/login.py.")
+WANT="src/auth/login.py
+db/migrations/
+.github/workflows
+./scripts/deploy
+../shared/schema.sql
+schema.sql
+.env
+.env.production
+Dockerfile.prod
+.pem"
+if [ "$GOT" = "$WANT" ]; then
+  pass "D27: a run of the text is a path by its shape, and a path named twice is listed once"
+else
+  fail "D27: a run of the text is a path by its shape, and a path named twice is listed once" "$GOT"
+fi
+
+text "$T/np-low.txt" "Fix the typo in docs/guide.md."
+run floor --text "$T/np-low.txt"
+OUT_LOW=$OUT
+text "$T/np-unmatched.txt" "Sort the entries in NOTES.md."
+run floor --text "$T/np-unmatched.txt"
+OUT_UNMATCHED=$OUT
+text "$T/np-raise.txt" "Fix the typo in AGENTS.md."
+OUT_RAISE=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-raise.txt" 2>&1)
+if has_line "$OUT_LOW" "level=low" && [ -z "$(named "$OUT_LOW")" ] \
+    && has_line "$OUT_UNMATCHED" "level=standard" && [ -z "$(named "$OUT_UNMATCHED")" ] \
+    && has_line "$OUT_RAISE" "level=standard" && has_line "$OUT_RAISE" "match=low word documentation: typo" \
+    && has_line "$OUT_RAISE" "match=standard named-path agent-instructions: AGENTS.md"; then
+  pass "D27: a named path only raises the level: a low path rule is not read, and a standard one lifts a low task"
+else
+  fail "D27: a named path only raises the level: a low path rule is not read, and a standard one lifts a low task" "$OUT_LOW
+$OUT_UNMATCHED
+$OUT_RAISE"
+fi
+
+text "$T/np-declared.txt" "Rename a local variable in src/auth/session.ts." "Quality: standard - only a local variable is renamed"
+run floor --text "$T/np-declared.txt"
+OUT_DECLARED=$OUT
+text "$T/np-reason.txt" "Fix the typo in the docs." "Quality: low - db/migrations/0001.sql is only quoted as an example"
+run floor --text "$T/np-reason.txt"
+if has_line "$OUT_DECLARED" "level=standard" && has_line "$OUT_DECLARED" "floor=high" \
+    && has_line "$OUT_DECLARED" "match=high named-path auth: src/auth/session.ts" \
+    && has_line "$OUT" "level=low" && has_line "$OUT" "floor=low" && [ -z "$(named "$OUT")" ]; then
+  pass "D27: a reasoned Quality: line lowers a named-path floor, and a path in the reason sets none"
+else
+  fail "D27: a reasoned Quality: line lowers a named-path floor, and a path in the reason sets none" "$OUT_DECLARED
+$OUT"
+fi
+
+cat > "$T/np-scoped.md" <<'EOF'
+# Task
+## Captain's intent
+Tidy the helper in src/auth/check.py.
+
+## Firstmate spec
+Keep src/auth/check.py small.
+
+# Rules
+Never edit db/migrations/0001.sql.
+EOF
+run floor --text "$T/np-scoped.md"
+if has_line "$OUT" "level=high" && has_line "$OUT" "scope=task-section" && [ "$(named "$OUT")" = "src/auth/check.py" ]; then
+  pass "D27: only paths named in the # Task section count"
+else
+  fail "D27: only paths named in the # Task section count" "$OUT$ERR"
+fi
+
 ok=1 detail=
 n=0
 while IFS= read -r bad; do
@@ -692,6 +862,117 @@ if [ "$ok" -eq 1 ]; then
   pass "render: a malformed level text or call is an error and leaves the file unchanged"
 else
   fail "render: a malformed level text or call is an error and leaves the file unchanged" "$detail"
+fi
+
+# --- render --references -----------------------------------------------------
+
+# The fixture low text names the high text, which names the benchmark file.
+REFS=$T/data/refs/quality
+printf '# Task\nWork.\n' > "$T/refs.md"
+run render "$T/refs.md" low --task-data "$T/data/refs" --references "$REFS"
+WANT_OUT="render=added low
+reference=$REFS/high.md
+reference=$REFS/benchmark.md"
+WANT_HIGH=$(sed -e "s|{QUALITY}|$REFS|g" -e "s|{TASK_DATA}|$T/data/refs|g" "$Q/high.md")
+if [ "$RC" -eq 0 ] && [ "$OUT" = "$WANT_OUT" ] \
+    && [ "$(tail -n 1 "$T/refs.md")" = "If the code touches more, follow \`$REFS/high.md\`." ] \
+    && [ "$(cat "$REFS/high.md")" = "$WANT_HIGH" ] && cmp -s "$REFS/benchmark.md" "$Q/benchmark.md" \
+    && [ "$(find "$REFS" -type f | sort | tr '\n' ' ')" = "$REFS/benchmark.md $REFS/high.md " ] \
+    && ! grep -q -F -e "$QABS" "$T/refs.md" "$REFS/high.md"; then
+  pass "D26: render --references copies the files a text names, and those they name in turn, filled in, and the section names the copies"
+else
+  fail "D26: render --references copies the files a text names, and those they name in turn, filled in, and the section names the copies" "rc=$RC
+$OUT$ERR
+$(cat "$T/refs.md")
+$(find "$T/data/refs" -type f 2>/dev/null)"
+fi
+
+# A copy left by an earlier run is replaced, and a leading attribution block
+# travels with a copy.
+mkdir -p "$T/q-ref-header"
+cp "$Q/low.md" "$Q/benchmark.md" "$T/q-ref-header/"
+{
+  printf '%s\n' '<!-- Adapted from upstream/skills/example/SKILL.md' 'License: MIT -->'
+  cat "$Q/high.md"
+} > "$T/q-ref-header/high.md"
+printf '# Task\nWork.\n' > "$T/refs-again.md"
+printf 'left by an earlier run\n' > "$REFS/high.md"
+OUT=$(CORTEX_QUALITY_DIR=$T/q-ref-header "$BASH" "$CQ" render "$T/refs-again.md" low --task-data "$T/data/refs" --references "$REFS" 2>&1)
+RC=$?
+if [ "$RC" -eq 0 ] && [ "$(sed -n '1p' "$REFS/high.md")" = '<!-- Adapted from upstream/skills/example/SKILL.md' ] \
+    && grep -q -F -x -e "- Write \`$T/data/refs/evidence.md\`." "$REFS/high.md" \
+    && ! grep -q -e 'left by an earlier run' -e '[{][A-Z_]*[}]' "$REFS/high.md"; then
+  pass "D26: a copy replaces one left by an earlier run and keeps the text's leading comment block"
+else
+  fail "D26: a copy replaces one left by an earlier run and keeps the text's leading comment block" "rc=$RC $OUT
+$(cat "$REFS/high.md")"
+fi
+
+run render "$T/refs.md" high --task-data "$T/data/refs" --references "$T/data/refs-present/quality"
+OUT_PRESENT=$OUT
+printf '# Task\nWork.\n' > "$T/refs-off.md"
+run render "$T/refs-off.md" off --references "$T/data/refs-off/quality"
+printf '# Task\nWork.\n' > "$T/refs-none.md"
+OUT_NONE=$(CORTEX_QUALITY_DIR=$T/elsewhere/texts "$BASH" "$CQ" render "$T/refs-none.md" low 2>&1)
+if has_line "$OUT_PRESENT" "render=present low" && [ ! -e "$T/data/refs-present" ] \
+    && has_line "$OUT" "render=off" && [ ! -e "$T/data/refs-off" ] \
+    && [ "$OUT_NONE" = "render=added low" ]; then
+  pass "D26: nothing is copied when a section is already there, under off, or without --references"
+else
+  fail "D26: nothing is copied when a section is already there, under off, or without --references" "$OUT_PRESENT
+$OUT
+$OUT_NONE"
+fi
+
+ok=1 detail=
+expect_references_error() {  # <label> <quality-dir> <references> [render args...]
+  local label=$1 qdir=$2 refs=$3 out rc
+  shift 3
+  printf '# Task\nWork.\n' > "$T/refs-err.md"
+  cp "$T/refs-err.md" "$T/refs-err.orig"
+  out=$(CORTEX_QUALITY_DIR=$qdir "$BASH" "$CQ" render "$T/refs-err.md" low --references "$refs" "$@" 2>&1)
+  rc=$?
+  if [ "$rc" -ne 2 ] || ! cmp -s "$T/refs-err.md" "$T/refs-err.orig" || [ -e "$T/data/refs-err" ] \
+      || ! printf '%s\n' "$out" | grep -q '^cortex-quality: '; then
+    ok=0
+    detail="$detail
+$label: rc=$rc $out $(find "$T/data/refs-err" 2>/dev/null)"
+  fi
+}
+ERR_REFS=$T/data/refs-err/quality
+expect_references_error "a relative folder" "$Q" data/refs-err/quality --task-data "$T/data/refs-err"
+expect_references_error "{TASK_DATA} in a named file without --task-data" "$Q" "$ERR_REFS"
+# shellcheck disable=SC2016 # The backticks and braces are level text.
+{
+  mkdir -p "$T/q-ref1" "$T/q-ref2" "$T/q-ref3" "$T/q-ref4" "$T/q-ref5"
+  cp "$Q/low.md" "$Q/high.md" "$T/q-ref1/"
+  printf '# Quality: low\nSee `{QUALITY}/sub/notes.md`.\n' > "$T/q-ref2/low.md"
+  printf '# Quality: low\nSee the files in `{QUALITY}`.\n' > "$T/q-ref3/low.md"
+  printf '# Quality: low\nSee `{QUALITY}/notes.md`.\n' > "$T/q-ref4/low.md"
+  printf 'Read {ROOT}/elsewhere.\n' > "$T/q-ref4/notes.md"
+  printf '# Quality: low\nSee `{QUALITY}/.hidden`.\n' > "$T/q-ref5/low.md"
+  printf 'hidden\n' > "$T/q-ref5/.hidden"
+}
+expect_references_error "a file named by a named file is missing" "$T/q-ref1" "$ERR_REFS" --task-data "$T/data/refs-err"
+expect_references_error "a name with a folder in it" "$T/q-ref2" "$ERR_REFS"
+expect_references_error "{QUALITY} with no file under it" "$T/q-ref3" "$ERR_REFS"
+expect_references_error "an unknown placeholder in a named file" "$T/q-ref4" "$ERR_REFS"
+expect_references_error "a hidden file" "$T/q-ref5" "$ERR_REFS"
+# A folder that is a file, and one that is the quality folder itself, are
+# refused too; neither can be checked for "nothing was created".
+printf 'a file\n' > "$T/refs-is-a-file"
+printf '# Task\nWork.\n' > "$T/refs-err.md"
+OUT_FILE=$("$BASH" "$CQ" render "$T/refs-err.md" low --task-data "$T/data/refs" --references "$T/refs-is-a-file" 2>&1)
+RC_FILE=$?
+OUT_SELF=$("$BASH" "$CQ" render "$T/refs-err.md" low --task-data "$T/data/refs" --references "$Q" 2>&1)
+RC_SELF=$?
+if [ "$ok" -eq 1 ] && [ "$RC_FILE" -eq 2 ] && [ "$RC_SELF" -eq 2 ] && cmp -s "$T/refs-err.md" "$T/refs-err.orig" \
+    && cmp -s "$Q/high.md" "$QR/high.md"; then
+  pass "D26: a name render --references cannot copy is an error that writes nothing"
+else
+  fail "D26: a name render --references cannot copy is an error that writes nothing" "$detail
+rc=$RC_FILE $OUT_FILE
+rc=$RC_SELF $OUT_SELF"
 fi
 
 # --- check -----------------------------------------------------------------

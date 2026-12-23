@@ -12,13 +12,18 @@ The hook's own header, printed by `cortex/bin/cortex-spawn-hook.sh --help`, owns
 When a ship task is launched for the first time, the hook:
 
 1. asks the quality script for the mode that applies to this home and project;
-2. asks it for the level the task text implies, and takes the higher of that level and the configured minimum;
-3. has it append the section `# Quality: <level>` to the task's instruction file, `data/<task-id>/brief.md`;
+2. asks it for the level the task text implies, from its words and the paths it names, and takes the higher of that level and the configured minimum;
+3. has it copy the files that level's text names into `data/<task-id>/quality/`, filled in, and append the section `# Quality: <level>`, which names those copies, to the task's instruction file, `data/<task-id>/brief.md`;
 4. writes `data/<task-id>/quality.record`, which says which level was chosen and why;
 5. prints one line naming the level and the reason.
 
 The launch script then renders the launch file from the instruction file, as it always does.
 The section therefore reaches the worker on every harness, with no step that is specific to one of them.
+
+Every file the section sends a worker to is inside the task's own data folder.
+A launch grants a worker's file tools that folder and not the code root's `cortex/quality/` folder, where a read can stop for a question or be refused.
+The copies include the high text a worker follows when it raises its own level, with its paths filled in, and the files that text names.
+The one path a section names outside the folder is the quality script, which a worker runs and does not read.
 
 The hook names the home the way [`private-layer.md`](private-layer.md) does, as `main` or as the second mate's id, and names the project by its folder name, which is how the Firstmate registry spells it.
 
@@ -39,7 +44,7 @@ Under `auto` the same task is launched, and the hook adds one `notice:` line say
 - The launch is a relaunch.
 - `cortex/bin/cortex-spawn-hook.sh` is not there.
 
-In each case nothing is written and nothing is printed, and the instruction file and the launch file are byte for byte what Firstmate produces.
+In each case nothing is written, copied or printed, and the instruction file and the launch file are byte for byte what Firstmate produces.
 For a scout, a secondmate and a relaunch the hook reads no quality setting either, so a mistake in a settings file cannot stop them.
 
 A relaunch needs no second pass.
@@ -52,6 +57,7 @@ For the same reason, a task that was launched before the layer was turned on sta
 - A task text with more than one `Quality:` line, or with one that names no level.
 - The strict refusal above.
 - In a home whose private layer has a `quality.conf`: a `.fm-secondmate-home` marker that does not hold a usable id, because a `home` line could then be applied to the wrong home.
+- Reference copies that cannot be written into the task's data folder.
 - A `quality.record` that cannot be written.
   This is the one stop that comes after the section was added, so the next attempt finds the section and keeps it, as described below.
 
@@ -61,8 +67,8 @@ Fix what the line names and launch again.
 ## A first launch that is tried again
 
 A launch can fail after the hook has run, for example when the terminal backend refuses.
-The section is then already in the instruction file, so the next attempt leaves it as it is and says so.
-When the task text changed in between and the level should be decided again, delete the `# Quality:` section from the instruction file before launching.
+The section is then already in the instruction file, so the next attempt leaves it and the copies as they are and says so.
+When the task text changed in between and the level should be decided again, delete the `# Quality:` section from the instruction file before launching; the copies are then written again.
 
 ## Turning it off
 
@@ -84,12 +90,10 @@ A home that never opted in to the private layer has nothing to turn off.
 ## Limits to know
 
 - A scout that is promoted to a ship task gets no section, because promotion hands the worker its new instructions without a launch.
-- At launch there is no diff yet, so only the word rules can set the level, and a path counts only when a word rule lists it.
-  The worker's own check of the real diff, which the standard and high texts ask for, covers the rest.
-- The section names files in the code root's `cortex/quality/` folder by full path.
-  A launch grants a Claude Code worker's file tools the task's own folders and not that one.
-  That matters in a home that sets `config/claude-permission-mode` to `auto`, and on a machine whose user settings block reads outside the working directories, where such a read stops for a question or is refused.
-  No live launch has tried it.
+- At launch there is no diff yet, so the level comes from the task text alone: its words, and the paths it names.
+  A risky file the text does not name counts only later, through the worker's own check of the real diff, which the standard and high texts ask for.
+- The copies are taken at launch.
+  A text that changes in the code root afterwards reaches a task that is under way only through the quality script, which reads the stored text for its evidence check.
 
 ## Where the line sits
 

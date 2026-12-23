@@ -15,10 +15,10 @@
 # cortex-private-lib.sh, which owns what it must hold and which folder it may
 # name. A home without it has no private layer.
 #
-# The home id is "main" unless <home>/.fm-secondmate-home names a second mate,
-# in which case it is that id (the derivation upstream uses for its own home
-# labels). skills.map in the private folder gives each home id its skills, one
-# home per line:
+# The home id is `main`, or the id a second mate's home carries in its
+# .fm-secondmate-home marker; cortex-private-lib.sh owns that rule too.
+# skills.map in the private folder gives each home id its skills, one home per
+# line:
 #
 #   <home-id> <skill> [<skill>...]
 #
@@ -58,12 +58,11 @@ set -u
 
 PROG=cortex-private.sh
 POINTER_REL=config/cortex-private
-MARKER=.fm-secondmate-home
 NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [ ! -f "$SCRIPT_DIR/cortex-private-lib.sh" ]; then
-  echo "$PROG: missing $SCRIPT_DIR/cortex-private-lib.sh, which reads the pointer" >&2
+  echo "$PROG: missing $SCRIPT_DIR/cortex-private-lib.sh, which reads the pointer and the home id" >&2
   exit 2
 fi
 # shellcheck source=cortex/bin/cortex-private-lib.sh
@@ -91,28 +90,11 @@ physical_dir() {
   (CDPATH='' cd -- "$1" 2>/dev/null && pwd -P)
 }
 
-# home_id <home>: print the home id, or fail with a message on stderr.
+# home_id <home>: set HOME_ID through the library, or stop: a home whose id
+# cannot be trusted is given no skills and no pointer.
 home_id() {
-  local marker="$1/$MARKER" id=''
-  if [ -L "$marker" ]; then
-    err "$marker is a symbolic link; refusing to guess this home's id"
-    return 1
-  fi
-  if [ ! -e "$marker" ]; then
-    printf 'main\n'
-    return 0
-  fi
-  if [ ! -f "$marker" ]; then
-    err "$marker is not a regular file; refusing to guess this home's id"
-    return 1
-  fi
-  IFS= read -r id < "$marker" || [ -n "$id" ] || id=
-  id=$(printf '%s' "$id" | tr -d '[:space:]')
-  if ! valid_name "$id"; then
-    err "$marker does not hold a valid second mate id"
-    return 1
-  fi
-  printf '%s\n' "$id"
+  cortex_private_home_id "$1" || die "$CORTEX_PRIVATE_LIB_REASON; refusing to guess this home's id"
+  HOME_ID=$CORTEX_PRIVATE_LIB_HOME_ID
 }
 
 # map_skills <private-dir> <home-id>: print the skills the map gives the home,
@@ -248,7 +230,7 @@ cmd_link() {
     esac
   done
   home=$(resolve_home "$home_arg") || exit 2
-  HOME_ID=$(home_id "$home") || exit 2
+  home_id "$home"
 
   # The folder the pointer records may be gone: link re-points from it.
   cortex_private_read "$home/$POINTER_REL" || old_status=$?
@@ -373,7 +355,7 @@ cmd_verify() {
     esac
   done
   home=$(resolve_home "$home_arg") || exit 2
-  HOME_ID=$(home_id "$home") || exit 2
+  home_id "$home"
   echo "$PROG: home $home (id $HOME_ID)"
 
   cortex_private_resolve "$home/$POINTER_REL" || status=$?
