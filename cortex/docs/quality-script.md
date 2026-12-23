@@ -147,6 +147,10 @@ A run is a named path only when its shape says so:
 
 Ordinary writing is therefore never tested, whatever the rules say: `and/or`, `input/output`, a date such as `2026/12/23` and a version number such as `1.2.3` are not paths.
 The price is that a folder written with no dot and no final slash, such as `src/auth`, and a bare name such as `Dockerfile` are not tested either; write `src/auth/`.
+The four bare names the shipped path rules know, `Dockerfile`, `Containerfile`, `Jenkinsfile` and `Procfile`, are covered by a word rule instead, `ci-and-deployment-files`, so a text that writes one starts `high` whether it stands alone or after a folder, as in `build/Dockerfile`.
+That is a deliberate choice with a known price: a word rule also matches where the name is only mentioned, as in "leave the Dockerfile alone", which is the false match every word rule has, and a reasoned declaration line corrects it.
+None of the four is a word of ordinary writing, so the rule does not fire on prose about something else.
+A private path rule for another bare name needs a word rule of its own.
 A dotted name that is no file, such as `event.key`, has a file's shape and is tested as one; a reasoned declaration line corrects the level.
 
 A web address, one with a scheme such as `https://` or a leading `www.`, is dropped whole and never tested.

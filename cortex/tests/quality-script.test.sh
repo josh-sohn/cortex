@@ -312,6 +312,7 @@ caches|Invalidate the profile cache when the avatar changes.
 public-contract|Remove a field from the public API response.
 shared-infrastructure|Move the queue to the shared database cluster.
 deployment|Deploy the new worker to the production servers.
+ci-and-deployment-files|Pin the base image named in the Dockerfile.
 data-loss|Purge archived records older than the retention window.
 EOF
 if [ "$ok" -eq 1 ]; then
@@ -538,6 +539,68 @@ if has_line "$OUT_WITH" "level=high" && has_line "$OUT_WITH" "match=high word in
 else
   fail "floor: private quality-rules add to the default rules" "$OUT_WITH
 $OUT"
+fi
+
+# --- floor --text: the bare file names the path rules know -------------------
+
+# A file name with no dot has no path's shape, so a task text that writes one
+# is read by a word rule. Each of the four is shown twice: a diff that changes
+# a file of that name is high by a path rule, and a text that writes the name
+# is high by the word rule and names no path.
+ok=1 detail=
+n=0
+for name in Dockerfile Containerfile Jenkinsfile Procfile; do
+  n=$((n + 1))
+  repo=$T/bare-$n
+  new_repo "$repo"
+  printf 'a\n' > "$repo/$name"
+  commit_all "$repo" base
+  printf 'b\n' > "$repo/$name"
+  commit_all "$repo" change
+  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$repo" 2>&1)
+  if ! has_line "$out" "level=high" || ! printf '%s\n' "$out" | grep -q "^match=high path [a-z-]*: $name\$"; then
+    ok=0
+    detail="$detail
+a diff that changes $name:
+$out"
+  fi
+  lower=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')
+  for written in "$name" "build/$name" "$lower" "${name}s"; do
+    text "$T/bare.txt" "Tidy the $written and nothing else."
+    out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/bare.txt" 2>&1)
+    if ! has_line "$out" "level=high" || printf '%s\n' "$out" | grep -q ' named-path ' \
+        || [ "$(printf '%s\n' "$out" | grep -c '^match=')" != 1 ] \
+        || ! printf '%s\n' "$out" | grep -q -i "^match=high word ci-and-deployment-files: ${name}s\\{0,1\\}\$"; then
+      ok=0
+      detail="$detail
+a text that writes $written:
+$out"
+    fi
+  done
+done
+if [ "$ok" -eq 1 ]; then
+  pass "O3: a bare file name the path rules know starts a task high through a word rule"
+else
+  fail "O3: a bare file name the path rules know starts a task high through a word rule" "$detail"
+fi
+
+# The price, and its limit. The name merely mentioned still matches, and a
+# reasoned declaration corrects that; a longer word that only holds the name,
+# and the ordinary words near it, do not match.
+text "$T/bare-mention.txt" "Tidy the list and leave the Dockerfile alone."
+OUT_MENTION=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/bare-mention.txt" 2>&1)
+text "$T/bare-declared.txt" "Tidy the list and leave the Dockerfile alone." "Quality: standard - the Dockerfile is only mentioned"
+OUT_DECLARED=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/bare-declared.txt" 2>&1)
+text "$T/bare-not.txt" "Tidy the profile page, the docker notes, the Jenkins list, MyDockerfile2 and the procfile_old entry."
+OUT_NOT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/bare-not.txt" 2>&1)
+if has_line "$OUT_MENTION" "level=high" && has_line "$OUT_MENTION" "match=high word ci-and-deployment-files: Dockerfile" \
+    && has_line "$OUT_DECLARED" "level=standard" && has_line "$OUT_DECLARED" "floor=high" \
+    && has_line "$OUT_NOT" "level=standard" && ! printf '%s\n' "$OUT_NOT" | grep -q '^match='; then
+  pass "O3: the name merely mentioned still matches and a reasoned declaration corrects it; a word that only holds the name does not match"
+else
+  fail "O3: the name merely mentioned still matches and a reasoned declaration corrects it; a word that only holds the name does not match" "$OUT_MENTION
+$OUT_DECLARED
+$OUT_NOT"
 fi
 
 # --- floor: a rule a call does not read costs it no process ------------------
