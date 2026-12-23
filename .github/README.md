@@ -5,7 +5,7 @@ It keeps Firstmate's orchestration as it is and adds a few things of its own on 
 
 ## What Cortex adds
 
-Cortex adds three things, and [`cortex/README.md`](../cortex/README.md#status) says which of them are built so far:
+Cortex adds three things, and [`cortex/README.md`](../cortex/README.md) indexes the files of each that this copy holds:
 
 - an identity layer that calls the product Cortex in chat while every internal Firstmate name keeps working;
 - a quality layer that adds risk-scaled engineering guidance to worker instructions, chosen by a script rather than a model call;
@@ -22,3 +22,4 @@ Cortex keeps its files under `cortex/` wherever GitHub and the agent harnesses a
 ## License
 
 Firstmate's MIT license and its copyright notice are kept unchanged in [`LICENSE`](../LICENSE).
+The license of the pstack material Cortex adapts is in [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
