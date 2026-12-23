@@ -1,7 +1,8 @@
 # Pause after error-ended turns
 
 This is off unless a home turns it on, and it applies to a Claude Code primary only.
-It lives in Claude Code's Stop and StopFailure hook, so no other harness runs it, and a home whose primary is another harness behaves exactly as Firstmate does.
+It lives in Claude Code's Stop and StopFailure hook, so in normal operation no other harness runs it, and a home whose primary is another harness behaves exactly as Firstmate does.
+The one way another harness reaches it is a Pi extension that replays Claude Code's hooks while the hook's input cannot be read; [harnesses](harnesses.md#the-error-pause-off-claude-code) says what it can do there.
 
 ## Turn it on
 

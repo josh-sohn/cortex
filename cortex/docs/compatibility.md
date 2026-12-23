@@ -39,7 +39,8 @@ New scripts are `cortex/bin/cortex-<name>.sh`, new settings start with `cortex-`
 ## The identity section in `AGENTS.md`
 
 `AGENTS.md` is the only upstream file the identity work edits, recorded as integration point [`IP2`](../integration-points/IP2).
-Every harness reads that file, so the product's name travels with the repository rather than living in one home's private notes.
+Claude Code reads that file through the import line in `CLAUDE.md` and Pi reads it directly, both shown by upstream's own records; the Codex CLI is presumed to, which upstream's adapter presupposes and no record states, and upstream's other runtimes were not examined.
+[Harnesses](harnesses.md#context-management) labels the claim `static inspection` for those three, and wherever the file is read the product's name travels with the repository rather than living in one home's private notes.
 
 The section is appended at the very end and begins with the marker line `<!-- cortex:IP2 - keep this section last -->`.
 Appended text conflicts least with upstream's frequent edits, and if a harness ever truncates the file, the product name is the only thing lost.

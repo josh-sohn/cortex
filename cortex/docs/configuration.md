@@ -44,7 +44,7 @@ One folder outside every repository copy, named by each home's `config/cortex-pr
 
 | File | Read by | Without it | Format |
 | --- | --- | --- | --- |
-| `skills/<name>/` | The harness, through the link in each home's `.agents/skills/` | The home has no private skill of that name. | A skill folder with a `SKILL.md`. |
+| `skills/<name>/` | The harness, through the link in each home's `.agents/skills/`; that a harness lists and loads a skill through a link that leaves the repository is an untested assumption on Claude Code, Pi and the Codex CLI alike ([harnesses](harnesses.md#private-skill-links)) | The home has no private skill of that name. | A skill folder with a `SKILL.md`. |
 | `skills.map` | `cortex private link` and `verify` | `link` stops and `verify` reports a problem; both name the missing file. | `cortex/bin/cortex-private.sh --help` |
 | `flags` | `cortex private switches` | The command stops and names the missing file; no switch is created. | The same help text |
 | `quality.conf` | `cortex quality resolve`, and through it the launch hook | The quality mode is `off` for every home and project. | [Quality script](quality-script.md#qualityconf) |

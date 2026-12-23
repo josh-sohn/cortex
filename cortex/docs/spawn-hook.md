@@ -21,7 +21,8 @@ The launch script then renders the launch file from the instruction file, as it 
 The section therefore reaches the worker on every harness, with no step that is specific to one of them.
 
 Every file the section sends a worker to is inside the task's own data folder.
-A launch grants a worker's file tools that folder and not the code root's `cortex/quality/` folder, where a read can stop for a question or be refused.
+On Claude Code a launch grants a worker's file tools that folder and not the code root's `cortex/quality/` folder, where a read can stop for a question or be refused.
+Pi has no permission system and the Codex CLI's default launch has no sandbox, so neither needs a grant; [harnesses](harnesses.md#what-a-worker-can-read) says what is known for each.
 The copies include the high text a worker follows when it raises its own level, with its paths filled in, and the files that text names.
 The copy of the level's own text is the one the quality script's evidence check reads, so a task is judged by the text it was launched with.
 The one path a section names outside the folder is the quality script, which a worker runs and does not read.
