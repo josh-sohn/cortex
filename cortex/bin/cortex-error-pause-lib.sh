@@ -19,7 +19,7 @@
 # keeps failing, error -> continuation -> error therefore repeats at that one
 # spacing with no growth and no end: 288 turns a day that can only fail again.
 #
-# This file changes two things, and nothing else.
+# This file changes three things, and nothing else.
 #
 #   1. Growing pause. The first continuation after an error, and the retry
 #      after it, are spaced exactly as upstream spaces them. From the second
@@ -37,6 +37,25 @@
 #      ceiling and stays there, and the first continuation paced that way
 #      carries one line saying so. An ordinary Stop ends it, and an error of
 #      another kind goes back to the growing pause.
+#
+#   3. The hand-back retry. A home that also has upstream's
+#      config/supervision-handoff-ack gets, with every hand-back, an owner
+#      (bin/fm-supervision-handoff.sh) that rings main again at a fixed
+#      interval, FM_SUPERVISION_HANDOFF_RETRY_SECONDS, 300 seconds, for as long
+#      as the hand-back is unacknowledged. A failing turn acknowledges nothing,
+#      so at that interval the ring would start a turn in every gap of a longer
+#      pause and the pause would save nothing. A StopFailure firing therefore
+#      exports that variable as its own pause plus upstream's cooldown before
+#      it starts anything: the owner its host starts rings one cooldown after
+#      this firing's continuation was due, and not before it. If the
+#      continuation arrives and its turn fails too, the next firing's host
+#      replaces the owner before it rings; if the continuation is lost, the
+#      ring still comes. The interval is only ever lengthened: a value the
+#      session already set at least that long is left alone. The export lives
+#      in the firing's own process, so the firing that ends the next answered
+#      turn starts from the session's own value again. The ring is never
+#      switched off: it stays the backup for a continuation that never starts
+#      a turn.
 #
 # What stays upstream's, including the "delayed, never dropped" guarantee:
 #   - The wait itself. This file only sets the number of seconds the hook's own
@@ -77,9 +96,11 @@
 #                                 count
 #
 # It reads the hook's STATE, CONFIG, HOOK_EVENT_NAME, PAYLOAD and
-# STOPFAIL_REWAKE_MARKER, and sets STOPFAIL_REWAKE_COOLDOWN for the firing
-# that called it. If any of them is missing it changes nothing, and with
-# upstream's cooldown set to 0, which is "no pacing", it paces nothing either.
+# STOPFAIL_REWAKE_MARKER, sets STOPFAIL_REWAKE_COOLDOWN for the firing that
+# called it, and exports FM_SUPERVISION_HANDOFF_RETRY_SECONDS to what that
+# firing starts. If any of them is missing it changes nothing, and with
+# upstream's cooldown set to 0, which is "no pacing", it paces nothing and
+# exports nothing either.
 #
 # Settings (environment of the Claude Code session):
 #   CORTEX_ERROR_PAUSE_MAX   ceiling of the growing pause in seconds; default
@@ -89,7 +110,9 @@
 #
 # It is sourced, never run: --help prints this summary.
 #
-# Regression tests: cortex/tests/error-pause.test.sh.
+# Regression tests: cortex/tests/error-pause.test.sh, and
+# cortex/tests/error-pause-handback.test.sh for the hand-back retry with
+# upstream's real host and owner.
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
@@ -102,8 +125,10 @@ flag config/cortex-error-pause; never run on its own. Off without the flag.
 Claude Code primary only. After consecutive error-ended continuations the
 pause doubles up to CORTEX_ERROR_PAUSE_MAX (default 900 seconds), and one
 ordinary Stop resets it. A sign-in failure is retried at that ceiling, with
-one line saying so, until somebody signs in. Its record is
-state/.cortex-error-pause.
+one line saying so, until somebody signs in. With upstream's
+config/supervision-handoff-ack also on, the hand-back of a firing that ends
+a failed turn is rung again only after that firing's pause plus upstream's
+cooldown. Its record is state/.cortex-error-pause.
 EOF
       exit 0
       ;;
@@ -199,8 +224,26 @@ cortex_error_pause_write() {  # <record> <count> <marker> <signin> <pause>
   return 1
 }
 
-# The hook's one call. It always returns 0: it sets the pause for this firing
-# and may print the sign-in line, and never ends the firing.
+# Export the interval at which the hand-back owner started under this firing
+# rings main again: <pause> plus <base>, one cooldown after this firing's own
+# continuation was due. The owner reads the variable once, when the host this
+# firing runs starts it.
+cortex_error_pause_handoff_retry() {  # <pause> <base>
+  local want=$(( $1 + $2 ))
+  case "${FM_SUPERVISION_HANDOFF_RETRY_SECONDS:-}" in
+    # Unset, empty, a leading 0 or not a number: the owner would use its own
+    # default, so there is no interval of the session's to keep.
+    ''|0*|*[!0-9]*) : ;;
+    # Ten digits or more: longer than any pause, and too long to compare.
+    ??????????*) return 0 ;;
+    *) [ "$FM_SUPERVISION_HANDOFF_RETRY_SECONDS" -lt "$want" ] || return 0 ;;
+  esac
+  export FM_SUPERVISION_HANDOFF_RETRY_SECONDS=$want
+}
+
+# The hook's one call. It always returns 0: it sets the pause and the
+# hand-back retry for this firing and may print the sign-in line, and never
+# ends the firing.
 cortex_error_pause_turn_end() {
   local record base max marker_now error_kind count told signin pause advanced=0
   [ -n "${STATE:-}" ] || return 0
@@ -269,5 +312,6 @@ cortex_error_pause_turn_end() {
   cortex_error_pause_write "$record" "$count" "$marker_now" "$signin" "$pause" || true
   # shellcheck disable=SC2034 # Read by the hook's stopfailure_pace.
   STOPFAIL_REWAKE_COOLDOWN=$pause
+  cortex_error_pause_handoff_retry "$pause" "$base"
   return 0
 }

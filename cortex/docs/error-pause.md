@@ -48,6 +48,34 @@ The hook that loads it is integration point IP6 in `bin/fm-claude-stop-autoarm.s
 - A home without `config/cortex-error-pause` is Firstmate's, unchanged, whether or not the Cortex file is there.
 - In a home that turned it on, a Cortex file that cannot be loaded leaves Firstmate's behavior.
 
+## With Firstmate's acknowledged hand-back
+
+Firstmate has a switch of its own, `config/supervision-handoff-ack`.
+With it, whenever supervision hands a notification back to the primary, an owner process rings the primary's idle pane again every five minutes until the hand-back is acknowledged (`FM_SUPERVISION_HANDOFF_RETRY_SECONDS`, 300).
+A turn that ends in an API error acknowledges nothing, so in a home with both switches that ring would start a turn in every gap of a longer pause, and the pause would save nothing.
+
+- **What Cortex does.**
+  A turn end that follows an API error starts its hand-back with a longer interval: its own pause plus Firstmate's five minutes.
+  The ring then comes five minutes after the paused retry was due, and not before it.
+  If the retry arrives and fails as well, the next turn end replaces the owner before it rings.
+  If the retry never starts a turn, the ring still comes.
+- **Only ever longer.**
+  An interval the session already sets at least that long is kept.
+- **Only for that turn end.**
+  The longer interval belongs to the one turn end that set it.
+  The turn end after an answered turn starts its hand-back with Firstmate's own interval again.
+- **The ring is never switched off.**
+  It is the only retry left if a retry after an error-ended turn ever fails to start a turn.
+- **What it costs.**
+  During an error episode a retry that never starts a turn is rung after the pause plus five minutes, twenty minutes at the default ceiling, where Firstmate alone rings after five.
+  A recovery is noticed within one pause, as with the pause alone.
+- **What it does not cover.**
+  A turn end keeps the interval it started with.
+  One that follows a failed turn and then waits a long time for its next notification still hands back with the longer interval, also when turns were answered in the meantime.
+- **How far this is shown.**
+  By simulation only: the real scripts with a stand-in session and pane, at scaled times, in `cortex/tests/error-pause-handback.test.sh`.
+  No home has run with both switches, and what Claude Code does with a ring typed into a session whose turn just failed was not observed.
+
 ## Limits to know
 
 - A pause that has already started runs to its end.
@@ -68,7 +96,9 @@ It is never shorter than Firstmate's own five-minute spacing (`FM_CLAUDE_STOPFAI
 
 ```sh
 bash cortex/tests/error-pause.test.sh
+bash cortex/tests/error-pause-handback.test.sh
 ```
 
-The cases run the real hook in a temporary home with a stand-in for Claude Code and for the watcher, and simulate the passing of time.
-They do not start Claude Code, so the wording of a real sign-in failure is taken from Firstmate's recorded check of Claude Code 2.1.317 and is not re-checked here.
+The cases of the first file run the real hook in a temporary home with a stand-in for Claude Code and for the watcher, and simulate the passing of time.
+The second file runs the two switches together with Firstmate's real supervision host, hand-back owner and watcher, at four seconds for Firstmate's five minutes; its header says what that scale assumes.
+Neither starts Claude Code, so the wording of a real sign-in failure is taken from Firstmate's recorded check of Claude Code 2.1.317 and is not re-checked here.
