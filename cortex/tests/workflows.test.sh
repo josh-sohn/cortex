@@ -472,6 +472,20 @@ for name in "${NAMES[@]}"; do
 done
 finish "static inspection" "only the job that pushes keeps the built-in token in git's configuration"
 
+# actionlint checks an action's inputs only when the reference is a version
+# tag it knows. Pinned to a commit, a misspelled input passes it unnoticed and
+# the action falls back to its default: a shallow checkout, for one.
+for name in "${NAMES[@]}"; do
+  expect "$name: every checkout input is fetch-depth or persist-credentials" is_true "$TMP/$name.json" \
+    "all(.jobs[] | $CHECKOUTS; (.with // {}) | keys - [\"fetch-depth\", \"persist-credentials\"] == [])"
+done
+FULL_HISTORY="[.jobs | to_entries[] | select(.value | [$CHECKOUTS | .with.\"fetch-depth\" == 0] | any) | .key]"
+expect "firstmate: the sync script compares histories" equal "$(jq -c "$FULL_HISTORY" "$FM")" '["sync"]'
+expect "pstack: the sync script compares histories" equal "$(jq -c "$FULL_HISTORY" "$PS")" '["sync"]'
+expect "ci: the tests and the publish check read history; lint does not" \
+  equal "$(jq -c "$FULL_HISTORY" "$CIJ")" '["tests","publish-check"]'
+finish "static inspection" "every checkout uses only the two inputs these files need, and each job that reads history checks out all of it"
+
 for name in "${NAMES[@]}"; do
   expect "$name" is_true "$TMP/$name.json" 'all(.jobs[]; ."timeout-minutes" | type == "number" and . > 0 and . <= 60)'
 done

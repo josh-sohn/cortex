@@ -44,6 +44,7 @@ Each allows one run at a time, so two runs can never both open the same pull req
   No script in these files contains a `${{ }}` expression; values reach a script as environment variables.
 - **Pinned action.**
   The only action used is GitHub's own checkout action, pinned to a full commit id.
+  The workflow linter checks an action's inputs only for a version tag it knows, so the test checks the inputs of each checkout instead.
 - **No model.**
   Detection is git and hash comparison, so a routine check costs no model tokens.
 
@@ -240,7 +241,7 @@ It exits 0, and its line says "not ready".
 | The three files are well-formed YAML with the expected structure | Automated: parsed by a YAML parser. |
 | They are valid workflow files by GitHub's schema, expression syntax and context rules | Automated where actionlint at upstream's pinned version is installed, through `bin/fm-lint-workflows.sh`. Cortex CI installs it and requires the case; elsewhere the case is skipped and says so. |
 | Every script in them parses and is ShellCheck clean | Automated, with the same proviso for ShellCheck. |
-| Schedule and manual trigger only, daily, off the hour; different groups; exact permissions; no secret; pinned action; one checkout of this repository; token kept only where a push needs it; timeouts | Static inspection of the parsed files. |
+| Schedule and manual trigger only, daily, off the hour; different groups; exact permissions; no secret; pinned action and its inputs; one checkout of this repository; full history where a job reads it; token kept only where a push needs it; timeouts | Static inspection of the parsed files. |
 | A sync job is skipped unless `CORTEX_SYNC` is `on`; a run from another branch is refused; Cortex CI's groups | Simulated: the conditions are resolved by the test's own evaluator of GitHub's expression language, not by GitHub. |
 | A sync step reports the result, fails with the script's line and exit status, and refuses another repository | Simulated: the step's script is run under the runner's shell options with the sync script replaced by a stand-in, and once with the real script against stand-in repositories and a stand-in for GitHub. |
 | The Cortex CI steps select the right files, tests and commit ranges | Simulated in the same way. |
