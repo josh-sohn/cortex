@@ -59,9 +59,8 @@ When such work is launched in a delivery mode that skips the pipeline, the answe
 
 Nothing Cortex adds starts a review, a pipeline run, a worker or a model:
 
-- No script under `cortex/bin/` or `cortex/hooks/` runs the pipeline's command, a harness or any of upstream's commands.
-  Beyond the standard tools they run `git`, `jq` and `gh api`, and they source a few of upstream's libraries.
-  The fleet view is the one exception, held to reading: see [Reading other machines](#reading-other-machines).
+- No script under `cortex/bin/` or `cortex/hooks/` runs the pipeline's command or a harness, and none runs a command of upstream's except the fleet view's gate, which runs the three read-only ones that [Reading other machines](#reading-other-machines) names.
+  Beyond the standard tools they run `git`, `jq` and `gh api`, the fleet command also runs `ssh` to ask another machine its one fixed question, and they source a few of upstream's libraries.
 - The lines Cortex adds to upstream's scripts run only Cortex's own scripts and functions.
   The line in the launch script runs inside a launch Firstmate has already begun: it can stop that launch and cannot begin one.
 - The quality texts ask a worker for evidence, never for a reviewer.
@@ -174,9 +173,8 @@ bash cortex/tests/responsibilities.test.sh
 ```
 
 The test reads the code and runs none of it.
-It fails when a script under `cortex/bin/` or `cortex/hooks/`, a line Cortex adds to an upstream script, or a step of a workflow Cortex adds runs the pipeline's command, a harness, one of upstream's commands, a forge command other than `gh api`, a `gh api` request that asks for a review or starts a run, or a program that reaches the network without `git` or `gh`.
+It fails when a script under `cortex/bin/` or `cortex/hooks/`, a line Cortex adds to an upstream script, or a step of a workflow Cortex adds runs the pipeline's command, a harness, one of upstream's commands, a forge command other than `gh api`, a `gh api` request that asks for a review or starts a run, or a program that reaches the network without `git` or `gh`, with the two exceptions [Reading other machines](#reading-other-machines) lists: the fleet gate may run three of upstream's read-only commands, each with exactly its argument, and the fleet command may run `ssh`, while neither may run what the other may and no other file may run either.
 It also fails when such a workflow uses an action the test does not list.
-The two files of the fleet view are held to the lists in [Reading other machines](#reading-other-machines), and every other file is refused those commands and programs too.
 It reads commands by name, so a command held in a variable or assembled at run time is beyond it.
 The launcher's start of the primary harness is such a call; the others run one Cortex script from another.
 What a real worker does with its quality section, and what a hosting service is set up to do when a pull request opens, no test here can show.
