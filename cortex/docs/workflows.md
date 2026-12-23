@@ -14,7 +14,7 @@ Every statement about GitHub's behavior is either quoted from GitHub's documenta
 | --- | --- | --- | --- | --- |
 | [`cortex-sync-firstmate.yml`](../../.github/workflows/cortex-sync-firstmate.yml) | Daily, and by hand | `contents: read`, `pull-requests: write` | `cortex/bin/cortex-sync.sh firstmate` | One pull request on this repository: it opens it, or rewrites its body. Nothing else. |
 | [`cortex-sync-pstack.yml`](../../.github/workflows/cortex-sync-pstack.yml) | Daily, and by hand | `contents: write`, `pull-requests: write` | `cortex/bin/cortex-sync.sh pstack` | The branch `sync/pstack` of this repository, and one pull request for it. Nothing else. |
-| [`cortex-ci.yml`](../../.github/workflows/cortex-ci.yml) | Every pull request into `main`, every push to `main` | `contents: read` | ShellCheck over `cortex/`, every `cortex/tests/*.test.sh`, the public rules of the publish check | Nothing. |
+| [`cortex-ci.yml`](../../.github/workflows/cortex-ci.yml) | Every pull request into `main`, every push to `main` | `contents: read` | ShellCheck over `cortex/`, every Cortex test through `cortex/tests/run.sh`, the public rules of the publish check | Nothing. |
 
 The two sync workflows are separate files with separate concurrency groups, and neither waits for, calls or reads anything from the other.
 A failure of one therefore cannot stop or delay the other.
@@ -54,7 +54,8 @@ The firstmate job has no permission to push at all, which is why it reports thro
 ### What Cortex CI checks
 
 - `lint` runs ShellCheck, at the version upstream pins, on every tracked file under `cortex/` that is named `*.sh` or starts with a `sh` or `bash` interpreter line.
-- `tests` runs every `cortex/tests/*.test.sh`, continues after a failure, and fails when any test failed or none was found.
+- `tests` runs `bash cortex/tests/run.sh`, the one owner of running every `cortex/tests/*.test.sh`: it continues after a failure, and the job fails when any test failed or none was found.
+  The runner's report goes to the log and the job summary, and each failed test file is an error annotation.
   It sets `CORTEX_TEST_REQUIRE_TOOLS=1`, so a test that would skip a case for a missing linter fails instead.
 - `publish-check` runs the publish check with its public rules over the commits the change adds.
   It fetches the original's branch first and leaves that history out, because upstream's own commits are already public.

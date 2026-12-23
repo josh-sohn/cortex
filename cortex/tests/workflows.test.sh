@@ -24,7 +24,8 @@
 #                      step's script is run as the runner runs it
 #                      (bash --noprofile --norc -eo pipefail) in a temporary
 #                      folder where the sync script, the publish check, git,
-#                      gh and shellcheck are recording stand-ins
+#                      gh and shellcheck are recording stand-ins, and the test
+#                      runner is the real one
 #
 # Needs ruby (for YAML, as upstream's tests/fm-ci-workflow.test.sh does), jq
 # and git. Prints one "ok" or "not ok" line per case and exits non-zero on any
@@ -858,41 +859,59 @@ expect "two pull requests never share a group" differ "$pr7" "$pr8"
 expect "a push to main shares no group with a pull request" differ "$main" "$pr7"
 finish "static inspection, simulated" "Cortex CI runs on pull requests into main and pushes to main, and a newer run replaces only the older run of the same pull request or branch"
 
+# The test step runs the real cortex/tests/run.sh, copied into the sandbox
+# beside stand-in tests. The runner owns its report's wording; the step owns
+# where the report goes, its error annotations and its exit status.
+runner_sandbox() {  # a sandbox holding the real test runner
+  sandbox
+  mkdir -p "$S/cortex/tests"
+  cp "$ROOT/cortex/tests/run.sh" "$S/cortex/tests/run.sh"
+}
+
+expect "the test step runs cortex/tests/run.sh" is_true "$CIJ" \
+  '.jobs.tests.steps[] | select(.id == "tests") | .run | test("(^|\n)[^#\n]*bash cortex/tests/run.sh")'
+expect "and requires the linters" is_true "$CIJ" \
+  '.jobs.tests.steps[] | select(.id == "tests") | .env.CORTEX_TEST_REQUIRE_TOOLS == "1"'
+
 CONTEXT=()
-sandbox
-mkdir -p "$S/cortex/tests"
-printf '#!/usr/bin/env bash\necho "ok - a"\n' >"$S/cortex/tests/a.test.sh"
-printf '#!/usr/bin/env bash\necho "not ok - b"\nexit 3\n' >"$S/cortex/tests/b.test.sh"
+runner_sandbox
+printf '#!/usr/bin/env bash\necho "ok - first"\n' >"$S/cortex/tests/passes.test.sh"
+printf '#!/usr/bin/env bash\necho "not ok - second"\nexit 3\n' >"$S/cortex/tests/second-fails.test.sh"
 # shellcheck disable=SC2016 # The sandboxed test expands these, not this shell.
-printf '#!/usr/bin/env bash\nprintf "%%s" "${CORTEX_TEST_REQUIRE_TOOLS:-}" >"$SANDBOX/c-ran"\n' >"$S/cortex/tests/c.test.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s" "${CORTEX_TEST_REQUIRE_TOOLS:-}" >"$SANDBOX/third-ran"\necho "ok - third"\n' \
+  >"$S/cortex/tests/third.test.sh"
 printf '#!/usr/bin/env bash\necho "helper ran"\nexit 9\n' >"$S/cortex/tests/helper.sh"
 run_step "$CIJ" tests tests "$S"
 expect "one failing test: the step fails" status_is 1
-expect "one failing test: it is named with its exit status" contains "$S/step.out" \
-  "::error title=Cortex test failed::cortex/tests/b.test.sh exited with status 3."
-expect "one failing test: the tests after it still ran" test -f "$S/c-ran"
-expect "tests cannot skip their linter cases here" equal "$(calls "$S/c-ran")" 1
+expect "one failing test: an error annotation names it" grep -q '^::error title=Cortex test failed::.*second-fails' "$S/step.out"
+expect "one failing test: no annotation for a test that passed" lacks "$S/step.out" "::error title=Cortex test failed::ok"
+expect "one failing test: one annotation only" equal "$(grep -c '^::error' "$S/step.out")" 1
+expect "one failing test: the tests after it still ran" test -f "$S/third-ran"
+expect "tests cannot skip their linter cases here" equal "$(calls "$S/third-ran")" 1
 expect "a file that is not a *.test.sh is not run" lacks "$S/step.out" "helper ran"
-expect "the count is reported" contains "$S/step.out" "2 of 3 Cortex tests passed."
-# shellcheck disable=SC2016 # Markdown code spans, not command substitution.
-expect "the summary lists a pass" contains "$S/summary.md" '| `cortex/tests/a.test.sh` | passed |'
-# shellcheck disable=SC2016 # Markdown code spans, not command substitution.
-expect "the summary lists the failure" contains "$S/summary.md" '| `cortex/tests/b.test.sh` | failed, exit status 3 |'
+expect "the runner's report is in the log" grep -q 'passes' "$S/step.out"
+expect "the summary has the step's heading" contains "$S/summary.md" "### Cortex tests"
+expect "the summary holds the runner's report on the passed test" grep -q 'passes' "$S/summary.md"
+expect "and on the failed one" grep -q 'second-fails' "$S/summary.md"
 
-sandbox
-mkdir -p "$S/cortex/tests"
+runner_sandbox
 printf '#!/usr/bin/env bash\necho "ok - a"\n' >"$S/cortex/tests/a.test.sh"
 printf '#!/usr/bin/env bash\necho "ok - b"\n' >"$S/cortex/tests/b.test.sh"
 run_step "$CIJ" tests tests "$S"
 expect "all passing: the step passes" status_is 0
-expect "all passing: the count is reported" contains "$S/step.out" "2 of 2 Cortex tests passed."
+expect "all passing: no error is raised" lacks "$S/step.out" "::error"
+expect "all passing: the summary has the runner's report" grep -q 'b' "$S/summary.md"
 
-sandbox
-mkdir -p "$S/cortex/tests"
+runner_sandbox
 run_step "$CIJ" tests tests "$S"
 expect "no test at all: the step fails" status_is 1
-expect "no test at all: it says so" contains "$S/step.out" "::error title=Cortex tests::No cortex/tests/*.test.sh was found."
-finish simulated "the test step runs every cortex/tests/*.test.sh, goes on after a failure, names each test that failed, and fails when one failed or none was found"
+expect "no test at all: an error says the runner failed" grep -q '^::error title=Cortex tests::.*run.sh' "$S/step.out"
+
+runner_sandbox
+printf '#!/usr/bin/env bash\necho "not ok - wrong"\nexit 1\n' >"$S/cortex/tests/rate-100%%.test.sh"
+run_step "$CIJ" tests tests "$S"
+expect "a percent sign cannot start an escape in the annotation" grep -q '^::error title=Cortex test failed::.*rate-100%25' "$S/step.out"
+finish "static inspection, simulated" "the test step runs every Cortex test through cortex/tests/run.sh with the linters required, puts its report in the job summary, annotates each failed test, and fails when one failed or none was found"
 
 lint_sandbox() {  # a sandbox that is a git repository, with a recording shellcheck
   sandbox

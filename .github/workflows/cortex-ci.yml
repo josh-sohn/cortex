@@ -3,7 +3,7 @@
 #
 #   lint           ShellCheck, at upstream's pinned version, over every shell
 #                  file under cortex/
-#   tests          every cortex/tests/*.test.sh
+#   tests          every Cortex test, through cortex/tests/run.sh
 #   publish-check  the public rules of cortex/bin/cortex-publish-check.sh over
 #                  the commits the change adds, leaving out the original's own
 #                  history
@@ -109,45 +109,34 @@ jobs:
           bin/fm-install-actionlint.sh "$RUNNER_TEMP/cortex-ci-tools"
           echo "$RUNNER_TEMP/cortex-ci-tools" >>"$GITHUB_PATH"
 
-      # Every test runs even after one fails, so one run names every failure.
-      - name: Run every cortex/tests/*.test.sh
+      # cortex/tests/run.sh runs every test file, even after one fails, so one
+      # run names every failure. Its report goes to the log and the job summary,
+      # and each failed test file becomes an error annotation.
+      - name: Run every Cortex test
         id: tests
         env:
           CORTEX_TEST_REQUIRE_TOOLS: '1'
         run: |
-          count=0
-          failed=0
-          rows=
-          for test in cortex/tests/*.test.sh; do
-            if [ ! -f "$test" ]; then
-              continue
-            fi
-            count=$((count + 1))
-            status=0
-            echo "::group::$test"
-            bash "$test" || status=$?
-            echo "::endgroup::"
-            if [ "$status" -eq 0 ]; then
-              rows="$rows| \`$test\` | passed |"$'\n'
-            else
-              failed=$((failed + 1))
-              rows="$rows| \`$test\` | failed, exit status $status |"$'\n'
-              echo "::error title=Cortex test failed::$test exited with status $status."
-            fi
-          done
+          report=$RUNNER_TEMP/cortex-tests.out
+          status=0
+          bash cortex/tests/run.sh >"$report" || status=$?
+          cat "$report"
           {
             echo "### Cortex tests"
             echo
-            echo "| Test | Result |"
-            echo "| --- | --- |"
-            printf '%s' "$rows"
+            echo '```text'
+            cat "$report"
+            echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
-          if [ "$count" -eq 0 ]; then
-            echo "::error title=Cortex tests::No cortex/tests/*.test.sh was found."
-            exit 1
+          failed=0
+          while IFS= read -r line; do
+            failed=$((failed + 1))
+            echo "::error title=Cortex test failed::${line//'%'/%25}"
+          done < <(grep '^not ok - ' "$report" || true)
+          if [ "$status" -ne 0 ] && [ "$failed" -eq 0 ]; then
+            echo "::error title=Cortex tests::cortex/tests/run.sh exited with status $status; its log says why."
           fi
-          echo "$((count - failed)) of $count Cortex tests passed."
-          [ "$failed" -eq 0 ]
+          exit "$status"
 
   publish-check:
     name: Publish check, public rules
