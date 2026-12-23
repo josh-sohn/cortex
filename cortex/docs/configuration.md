@@ -49,7 +49,7 @@ One folder outside every repository copy, named by each home's `config/cortex-pr
 | `quality-rules` | `cortex quality floor` | Only the default rules in `cortex/quality/rules.default` apply. | [Quality script](quality-script.md#rule-files) |
 | `publish-denylist` | `cortex publish-check` | The deny list is skipped and the report says so. | `cortex/bin/cortex-publish-check.sh --help` |
 
-The folder may hold other files that no script reads.
+The folder may hold other files that no script reads, such as the review instructions an owner keeps for the validation pipeline; [activation](activation.md#step-8-optional-review-instructions-for-the-validation-pipeline) describes that one.
 
 ## Environment variables
 

@@ -1,17 +1,28 @@
 #!/usr/bin/env bash
-# cortex/tests/cutover-rehearsal.test.sh - rehearses the cutover to Cortex, every update route after it, and the way back.
+# cortex/tests/cutover-rehearsal.test.sh - rehearses the cutover to Cortex, every update route after it, the activation steps, and the way back.
 #
 # Run from the repository root: bash cortex/tests/cutover-rehearsal.test.sh
-# Offline, about a minute. It needs this checkout's full history, because the
-# stand-in for the original repository is cut from it.
+# Offline, about two minutes. It needs this checkout's full history, because
+# the stand-in for the original repository is cut from it.
 #
 # The rehearsal builds a disposable installation in a temporary folder
 # (cortex/tests/cutover-rehearsal-fixture.sh owns its shape and the isolation
-# of this shell) and then does what cortex/docs/cutover.md tells a person to
-# do. Each step is read out of that page and run as written, in the primary
-# home's folder, by that home's own scripts: the updater a step runs is the
-# installed home's bin/fm-update.sh, not this checkout's. The last case fails
-# when the page holds a command block the rehearsal did not run.
+# of this shell) and then does what the runbook pages tell a person to do:
+# cortex/docs/cutover.md and the pages in PAGES below. Each step is read out
+# of its page and run as written, in the primary home's folder unless the
+# page says otherwise, by that home's own scripts: the updater a step runs is
+# the installed home's bin/fm-update.sh, not this checkout's. The last case
+# fails when a page holds a command block the rehearsal did not run.
+#
+# A command block is the fenced block directly under one of two markers:
+#   <!-- rehearsed: <name> -->      run here, as written
+#   <!-- not rehearsed: <kind> -->  not run: <kind> is github, for a block
+#                                   that asks or changes the hosted
+#                                   repository, or pipeline, for one that runs
+#                                   the validation pipeline's command or
+#                                   changes its settings. The last case holds
+#                                   every line of such a block to its kind, so
+#                                   the marker cannot excuse anything else.
 #
 # Installations, all following the same two stand-in repositories:
 #   main       the cutover as written, then every route, then the way back
@@ -33,7 +44,16 @@
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+# The runbook pages, by file name under cortex/docs/. A step is read from the
+# page on_page chose last.
+PAGES='cutover activation'
+PAGE=cutover
 RUNBOOK=$ROOT/cortex/docs/cutover.md
+
+on_page() {  # <page>
+  PAGE=$1
+  RUNBOOK=$ROOT/cortex/docs/$1.md
+}
 
 WORLD=$(mktemp -d "${TMPDIR:-/tmp}/cortex-rehearsal.XXXXXX")
 WORLD=$(CDPATH='' cd -P -- "$WORLD" && pwd -P)
@@ -82,23 +102,31 @@ runbook_block() {  # <name>
   ' "$RUNBOOK"
 }
 
-# Every command block of the runbook in order: its marker name, or UNMARKED
-# with its line number when no marker stands directly above it.
+# Every command block of the runbook in order: its marker name, NOT:<kind>:<line>
+# for a block marked as not rehearsed, or UNMARKED:<line> when no marker stands
+# directly above it.
 runbook_blocks() {
   awk '
     /^```/ {
-      if (inside) { inside = 0 } else { inside = 1; print (name != "" ? name : "UNMARKED:" NR) }
+      if (inside) { inside = 0 } else { inside = 1; print (name != "" ? name (kind ? ":" NR : "") : "UNMARKED:" NR) }
       name = ""
+      kind = 0
       next
     }
     inside { next }
-    /^<!-- rehearsed: [a-z-]+ -->$/ { name = $3; next }
-    { name = "" }
+    /^<!-- rehearsed: [a-z-]+ -->$/ { name = $3; kind = 0; next }
+    /^<!-- not rehearsed: [a-z]+ -->$/ { name = "NOT:" $4; kind = 1; next }
+    { name = ""; kind = 0 }
   ' "$RUNBOOK"
 }
 
-# Run one runbook block as written, in an installation's primary home.
-step() {  # <installation> <block> [NAME=value...]
+# The lines of the command block whose opening fence is on that line.
+block_at() {  # <line>
+  awk -v fence="$1" 'NR > fence && /^```/ { exit } NR > fence { print }' "$RUNBOOK"
+}
+
+# Run one runbook block as written, in a folder.
+step_in() {  # <folder> <block> [NAME=value...]
   local block
   block=$(runbook_block "$2")
   if [ -z "$block" ]; then
@@ -106,9 +134,14 @@ step() {  # <installation> <block> [NAME=value...]
     RC=127
     return 0
   fi
-  RAN="$RAN$2 "
-  OUT=$(cd "$(primary_of "$1")" && env "${@:3}" bash -euo pipefail -c "$block" 2>&1)
+  RAN="$RAN$PAGE/$2 "
+  OUT=$(cd "$1" && env "${@:3}" bash -euo pipefail -c "$block" 2>&1)
   RC=$?
+}
+
+# Run one runbook block as written, in an installation's primary home.
+step() {  # <installation> <block> [NAME=value...]
+  step_in "$(primary_of "$1")" "${@:2}"
 }
 
 # A command typed by hand in a folder.
@@ -607,6 +640,7 @@ test_new_second_mate_is_a_clone_of_the_primary() {
 
 test_worker_copy_from_the_pool() {
   local primary copy before
+  on_page cutover
   primary=$(primary_of main)
   if ! command -v treehouse >/dev/null 2>&1; then
     pass "a worker copy taken from the pool after the cutover # SKIP needs treehouse on PATH"
@@ -620,6 +654,221 @@ test_worker_copy_from_the_pool() {
   expect "the copy is cut from the original's head, not from Cortex" [ "$(head_of "$copy")" = "$ORIGINAL_LATER" ]
   expect "no home moved" [ "$before" = "$(installation_heads main)" ]
   finish "the installed pool tool still uses the same pool after the cutover, cuts a worker copy from the original's head and moves no home"
+}
+
+# --- activation, one step and one home at a time (cortex/docs/activation.md) --
+
+home_of() {  # <installation> <primary|linked|clone|slot>
+  if [ "$2" = primary ]; then primary_of "$1"; else mate_home "$1" "$2"; fi
+}
+
+test_activation_checks_what_must_exist() {
+  local id
+  on_page activation
+  ACTIVATION_AT_START=$(snapshot_installation main)
+  step main published "CORTEX_URL=$WORLD/cortex.git"
+  expect "the address answers (exit $RC)" [ "$RC" -eq 0 ]
+  expect "it names the branch and the commit the homes are on" line_has "$OUT" refs/heads/main "$(cortex_tip)"
+  step main published "CORTEX_URL=$WORLD/no-such-repository.git"
+  expect "an address that does not answer fails the check (exit $RC)" [ "$RC" -ne 0 ]
+  step main check
+  expect "the check after a step: exit $RC" [ "$RC" -eq 0 ]
+  expect "the doctor reports no failure" lacks "$OUT" "fail "
+  for id in $REHEARSAL_MATES; do
+    expect "the doctor passes the $id home" has "$OUT" "pass secondmate $id: "
+  done
+  expect "the status report reaches its homes line" has "$OUT" "homes: "
+  finish "activation step 1 reads the published branch, and the check after each step is the doctor and the offline status report"
+}
+
+test_activation_launcher_link() {
+  local primary links
+  on_page activation
+  primary=$(primary_of main)
+  links=$WORLD/main/links
+  mkdir -p "$links"
+  step main launcher-name
+  expect "asking what answers to the name: exit $RC" [ "$RC" -eq 0 ]
+  step main launcher-link "LINK_DIR=$links" LINK_NAME=cortex-home
+  expect "the link: exit $RC" [ "$RC" -eq 0 ]
+  expect "it is a link to the primary's launcher" [ "$(readlink "$links/cortex-home")" = "$primary/cortex/bin/cortex" ]
+  step_in "$WORLD" launcher-check "LINK_DIR=$links" LINK_NAME=cortex-home
+  expect "from another folder the link finds its home (exit $RC)" has "$OUT" "home: $primary"
+  step main launcher-unlink "LINK_DIR=$links" LINK_NAME=cortex-home
+  expect "the way back removes the link" absent "$links/cortex-home"
+  expect "and leaves the launcher" [ -x "$primary/cortex/bin/cortex" ]
+  expect "no private folder of any home changed" \
+    [ -z "$(changed_paths "$ACTIVATION_AT_START" "$(snapshot_installation main)")" ]
+  finish "activation step 3: one link under a name of the owner's choosing starts the primary home from any folder, and removing it is the way back"
+}
+
+test_activation_private_layer_home_by_home() {
+  local private=$WORLD/private id home first
+  on_page activation
+  first=$(mate_home main linked)
+  step main private-link "ONE_HOME=$first" "PRIVATE_DIR=$private"
+  expect "one home first, the linked copy: exit $RC" [ "$RC" -eq 0 ]
+  step main private-verify "ONE_HOME=$first"
+  expect "verify: exit $RC" [ "$RC" -eq 0 ]
+  expect "verify names the skill as linked" line_has "$OUT" sample-skill linked
+  expect "git does not see the link" line_has "$OUT" sample-skill hidden
+  expect "the skill is found at the home's own path" [ -f "$first/.agents/skills/sample-skill/SKILL.md" ]
+  expect "only that home changed, and only by its pointer" \
+    [ "$(changed_paths "$ACTIVATION_AT_START" "$(snapshot_installation main)")" = "linked config/cortex-private" ]
+
+  step main private-unlink-skill "ONE_HOME=$first" SKILL=sample-skill
+  expect "the way back, the link: exit $RC" [ "$RC" -eq 0 ]
+  step main private-unlink-pointer "ONE_HOME=$first"
+  expect "the way back, the pointer: exit $RC" [ "$RC" -eq 0 ]
+  step main private-verify "ONE_HOME=$first"
+  expect "verify then finds no private layer" has "$OUT" "no private layer"
+  expect "the home's private folders are as before" \
+    [ -z "$(changed_paths "$ACTIVATION_AT_START" "$(snapshot_installation main)")" ]
+  expect "the private folder kept the skill" [ -f "$private/skills/sample-skill/SKILL.md" ]
+
+  for id in primary $REHEARSAL_MATES; do
+    home=$(home_of main "$id")
+    step main private-link "ONE_HOME=$home" "PRIVATE_DIR=$private"
+    expect "the $id home: link exit $RC" [ "$RC" -eq 0 ]
+    step main private-verify "ONE_HOME=$home"
+    expect "the $id home: verify exit $RC" [ "$RC" -eq 0 ]
+    expect "the $id home is still a clean checkout" [ -z "$(git -C "$home" status --porcelain)" ]
+  done
+  expect "every home gained its pointer and nothing else" \
+    [ "$(changed_paths "$ACTIVATION_AT_START" "$(snapshot_installation main)")" = \
+      $'clone config/cortex-private\nlinked config/cortex-private\nprimary config/cortex-private\nslot config/cortex-private' ]
+  step main check
+  expect "the check after the step: exit $RC" [ "$RC" -eq 0 ]
+  finish "activation step 4 gives one home the private layer, its way back leaves that home as it was, and then each kind of home takes it"
+}
+
+test_activation_quality_mode_home_by_home() {
+  local private=$WORLD/private linked
+  on_page activation
+  linked=$(mate_home main linked)
+  step main quality-read HOME_ID=main
+  expect "before any settings file the mode is off" has "$OUT" "mode=off"
+  step main quality-off "PRIVATE_DIR=$private"
+  expect "starting at off: exit $RC" [ "$RC" -eq 0 ]
+  expect "the file holds the one line" [ "$(cat "$private/quality.conf")" = "default off" ]
+  step main quality-off "PRIVATE_DIR=$private"
+  expect "run again it refuses to replace the file (exit $RC)" [ "$RC" -ne 0 ]
+  step main quality-read HOME_ID=main
+  expect "the main home reads off" has "$OUT" "mode=off"
+  expect "from the default line" has "$OUT" "source=default"
+
+  step main quality-on "PRIVATE_DIR=$private" HOME_ID=linked
+  expect "one home on: exit $RC" [ "$RC" -eq 0 ]
+  step_in "$linked" quality-read HOME_ID=linked
+  expect "that home, asked in its own folder, reads auto" has "$OUT" "mode=auto"
+  expect "from its own line" has "$OUT" "source=home linked"
+  step main quality-read HOME_ID=main
+  expect "the main home still reads off" has "$OUT" "mode=off"
+  step_in "$(mate_home main clone)" quality-read HOME_ID=clone
+  expect "another second mate still reads off" has "$OUT" "mode=off"
+
+  step main quality-back "PRIVATE_DIR=$private" HOME_ID=linked
+  expect "the way back: exit $RC" [ "$RC" -eq 0 ]
+  expect "the file is the one line again" [ "$(cat "$private/quality.conf")" = "default off" ]
+  step_in "$linked" quality-read HOME_ID=linked
+  expect "that home reads off again" has "$OUT" "mode=off"
+  expect "no home's private folders changed with the mode" \
+    [ "$(changed_paths "$ACTIVATION_AT_START" "$(snapshot_installation main)" | grep -c -v ' config/cortex-private$')" -eq 0 ]
+  finish "activation step 5 starts the quality layer at off, turns one home on by its id, leaves every other home off, and its way back turns that home off again"
+}
+
+# Whether the code under rehearsal carries the change that lets the two paired
+# switches share a home; cortex/bin/cortex-private.sh --help owns the rule.
+pair_change_in_code() {
+  git -C "$(primary_of main)" grep -q -E '^[^#]*FM_SUPERVISION_HANDOFF_RETRY_SECONDS=' -- cortex/bin/cortex-error-pause-lib.sh
+}
+
+test_activation_switches_home_by_home() {
+  local primary linked slot before
+  on_page activation
+  primary=$(primary_of main)
+  linked=$(mate_home main linked)
+  slot=$(mate_home main slot)
+  before=$(snapshot_installation main)
+
+  step main switches-dry-run "ONE_HOME=$primary"
+  expect "the dry run: exit $RC" [ "$RC" -eq 0 ]
+  expect "it would create the update notice switch" line_has "$OUT" "switch cortex-update-notice-dedupe: would create" "$primary/config/"
+  expect "and the error pause switch" line_has "$OUT" "switch cortex-error-pause: would create" "$primary/config/"
+  expect "the dry run created nothing" [ -z "$(changed_paths "$before" "$(snapshot_installation main)")" ]
+
+  step main switches-apply "ONE_HOME=$primary"
+  expect "apply: exit $RC" [ "$RC" -eq 0 ]
+  expect "the two files are there and empty" \
+    [ -f "$primary/config/cortex-error-pause" ] && [ ! -s "$primary/config/cortex-error-pause" ] \
+    && [ -f "$primary/config/cortex-update-notice-dedupe" ] && [ ! -s "$primary/config/cortex-update-notice-dedupe" ]
+  expect "it printed the way back for each" \
+    [ "$(printf '%s\n' "$OUT" | grep -c "way back: rm $primary/config/cortex-")" -eq 2 ]
+  expect "only the main home changed, by those two files" \
+    [ "$(changed_paths "$before" "$(snapshot_installation main)")" = \
+      $'primary config/cortex-error-pause\nprimary config/cortex-update-notice-dedupe' ]
+  step main switches-dry-run "ONE_HOME=$primary"
+  expect "the dry run now reads present twice" [ "$(printf '%s\n' "$OUT" | grep -c ': present$')" -eq 2 ]
+  before=$(snapshot_installation main)
+  step main switches-apply "ONE_HOME=$primary"
+  expect "a second apply: exit $RC" [ "$RC" -eq 0 ]
+  expect "a second apply changes nothing" [ -z "$(changed_paths "$before" "$(snapshot_installation main)")" ]
+
+  step main switches-apply "ONE_HOME=$linked"
+  expect "a second mate, by its own id: exit $RC" [ "$RC" -eq 0 ]
+  expect "it got the one switch its line gives it" \
+    [ "$(changed_paths "$before" "$(snapshot_installation main)")" = "linked config/cortex-error-pause" ]
+
+  step main switches-dry-run "ONE_HOME=$slot"
+  if pair_change_in_code; then
+    expect "the code carries the change, so the pair would be created (exit $RC)" [ "$RC" -eq 0 ]
+    expect "both of the pair" [ "$(printf '%s\n' "$OUT" | grep -c ': would create ')" -eq 2 ]
+  else
+    expect "the code lacks the change, so the pair is refused (exit $RC)" [ "$RC" -eq 1 ]
+    expect "both of the pair" [ "$(printf '%s\n' "$OUT" | grep -c 'switch [a-z-]*: refused: ')" -eq 2 ]
+    expect "the reason names the two switches" line_has "$OUT" supervision-handoff-ack cortex-error-pause
+    step main switches-apply "ONE_HOME=$slot"
+    expect "and apply creates nothing there (exit $RC)" [ "$RC" -eq 1 ]
+    expect "nothing in the slot home" absent "$slot/config/cortex-error-pause"
+  fi
+
+  step main switches-back "ONE_HOME=$primary" SWITCH=cortex-update-notice-dedupe
+  expect "the way back for one switch: exit $RC" [ "$RC" -eq 0 ]
+  expect "that switch is gone" absent "$primary/config/cortex-update-notice-dedupe"
+  expect "the other stays" [ -f "$primary/config/cortex-error-pause" ]
+  step main check
+  expect "the check after the step: exit $RC" [ "$RC" -eq 0 ]
+  finish "activation step 6: the dry run creates nothing, apply creates the empty files of one home and prints each way back, a second apply changes nothing, and the pair is judged by the code the home runs"
+}
+
+test_activation_touches_nothing_else_and_can_be_undone() {
+  local after id home
+  on_page activation
+  after=$(snapshot_installation main)
+  expect "charters unchanged" same_entries "$ACTIVATION_AT_START" "$after" ' data/(charter|[a-z]+/brief)\.md$'
+  expect "registry lines unchanged" same_entries "$ACTIVATION_AT_START" "$after" ' data/secondmates\.md$'
+  expect "model pins unchanged" same_entries "$ACTIVATION_AT_START" "$after" ' config/secondmate-harness$'
+  expect "identity markers unchanged" same_entries "$ACTIVATION_AT_START" "$after" ' \.fm-secondmate-(home|parent)$'
+  expect "backlogs unchanged" same_entries "$ACTIVATION_AT_START" "$after" ' data/backlog\.md$'
+  expect "state unchanged" same_entries "$ACTIVATION_AT_START" "$after" ' state/'
+  expect "project clones unchanged" same_entries "$ACTIVATION_AT_START" "$after" ' projects/'
+  expect "the update source and the notice entry unchanged" \
+    same_entries "$ACTIVATION_AT_START" "$after" ' config/(self-update-source|watched-tools\.json)$'
+
+  step main switches-back "ONE_HOME=$(primary_of main)" SWITCH=cortex-error-pause
+  step main switches-back "ONE_HOME=$(mate_home main linked)" SWITCH=cortex-error-pause
+  for id in primary $REHEARSAL_MATES; do
+    home=$(home_of main "$id")
+    step main private-unlink-skill "ONE_HOME=$home" SKILL=sample-skill
+    step main private-unlink-pointer "ONE_HOME=$home"
+    expect "the $id home: the way back of step 4, exit $RC" [ "$RC" -eq 0 ]
+    expect "the $id home is a clean checkout" [ -z "$(git -C "$home" status --porcelain)" ]
+  done
+  expect "with every step undone, every home's private folders are byte for byte as before activation" \
+    [ -z "$(changed_paths "$ACTIVATION_AT_START" "$(snapshot_installation main)")" ]
+  step main check
+  expect "and the doctor still passes (exit $RC)" [ "$RC" -eq 0 ]
+  finish "activation changes only the files its steps name, never a charter, registry line, model pin, backlog, state or project, and each step's way back restores the home exactly"
 }
 
 # --- the catch-up of step 4 -------------------------------------------------
@@ -756,19 +1005,46 @@ test_nothing_reached_for_a_live_session() {
   finish "no step called a terminal-session tool, an agent, ssh, curl or the GitHub client"
 }
 
+# Whether every line of a block that is not rehearsed is of the kind its
+# marker claims.
+block_is_of_kind() {  # <kind> <line of the fence>
+  local line pattern
+  case "$1" in
+    github) pattern='(^|[[:space:]])gh[[:space:]]|cortex/bin/cortex status' ;;
+    pipeline) pattern='no-mistakes|PIPELINE_CONFIG|NM_CHECK' ;;
+    *) return 1 ;;
+  esac
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    printf '%s\n' "$line" | grep -q -E -e "$pattern" || return 1
+  done < <(block_at "$2")
+}
+
 test_runbook_and_rehearsal_agree() {
-  local name count=0
-  while IFS= read -r name; do
-    count=$((count + 1))
-    case "$name" in
-      UNMARKED:*) expect "the block at line ${name#UNMARKED:} has no marker, so the rehearsal cannot run it" false ;;
-      *) expect "the block '$name' was never run" has "$RAN" " $name " ;;
-    esac
-  done < <(runbook_blocks)
-  expect "the runbook has command blocks" [ "$count" -gt 0 ]
-  expect "the runbook says it was never run on a real installation" \
-    grep -qF 'Not yet run on any real installation.' "$RUNBOOK"
-  finish "every command block of cortex/docs/cutover.md was run by this rehearsal, exactly as written"
+  local page name kind line count unrehearsed=0
+  for page in $PAGES; do
+    on_page "$page"
+    count=0
+    while IFS= read -r name; do
+      count=$((count + 1))
+      case "$name" in
+        UNMARKED:*) expect "$page: the block at line ${name#UNMARKED:} has no marker, so the rehearsal cannot run it" false ;;
+        NOT:*)
+          kind=${name#NOT:}
+          line=${kind#*:}
+          kind=${kind%%:*}
+          unrehearsed=$((unrehearsed + 1))
+          expect "$page: the block at line $line is marked '$kind', and one of its lines is not of that kind" \
+            block_is_of_kind "$kind" "$line"
+          ;;
+        *) expect "$page: the block '$name' was never run" has "$RAN" " $page/$name " ;;
+      esac
+    done < <(runbook_blocks)
+    expect "$page has command blocks" [ "$count" -gt 0 ]
+    expect "$page says it was never run on a real installation" \
+      grep -qF 'Not yet run on any real installation.' "$RUNBOOK"
+  done
+  finish "every command block of the runbook pages ($PAGES) was run by this rehearsal, exactly as written, except $unrehearsed that only the hosted repository or the validation pipeline can run"
 }
 
 if ! rehearsal_choose_commits; then
@@ -791,8 +1067,10 @@ MAIN_SYNC=
 CONTROL_SYNC=
 MAIN_HEAL=
 CONTROL_HEAL=
+ACTIVATION_AT_START=
 
 rehearsal_build_world
+rehearsal_build_private
 rehearsal_build_installation main
 rehearsal_build_installation control
 POOL_AT_START=$(pool_name "$(primary_of main)")
@@ -817,6 +1095,12 @@ test_plain_pull_lands_on_cortex_or_refuses
 test_overwritten_cortex_branch_is_refused
 test_revert_on_cortex_reaches_every_home
 test_new_second_mate_is_a_clone_of_the_primary
+test_activation_checks_what_must_exist
+test_activation_launcher_link
+test_activation_private_layer_home_by_home
+test_activation_quality_mode_home_by_home
+test_activation_switches_home_by_home
+test_activation_touches_nothing_else_and_can_be_undone
 test_worker_copy_from_the_pool
 test_original_past_the_base_goes_straight_to_cortex
 test_catch_up_past_the_base_blocks_the_cutover

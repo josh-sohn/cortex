@@ -56,6 +56,14 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 - `bash cortex/tests/run.sh`, from the repository root, runs every topic's tests, each alone in a clean environment, and names each that failed; its `--help` gives its options.
 - `bash cortex/tests/<topic>.test.sh`, from the repository root, runs one topic's tests offline, prints one line per case and exits non-zero on any failure.
 
+## Runbooks
+
+Each is a page of steps a person follows, with the check before, the exact command, what to read back and the way back.
+
+- Installation and activation: [`docs/activation.md`](docs/activation.md), which starts from the [cutover](docs/cutover.md).
+- Rollback: [each step's own way back](docs/activation.md#rollback), [one Cortex change](docs/cutover.md#roll-back-a-cortex-change) and [Cortex as a whole](docs/cutover.md#leave-cortex).
+- Configuration: [`docs/configuration.md`](docs/configuration.md).
+
 ## Settings
 
 [Configuration](docs/configuration.md) lists every setting Cortex reads: the files in a home's ignored `config/` folder, the private folder's files, the environment variables, the repository variable and label, and the records in the repository, each with its default and what removing it does.
@@ -84,6 +92,7 @@ Without any of them a Cortex home behaves as a Firstmate home does.
 
 ## Documentation
 
+- [`docs/activation.md`](docs/activation.md): installing and activating Cortex in a home, one step and one home at a time, with the way back for each step.
 - [`docs/compatibility.md`](docs/compatibility.md): every identifier that keeps the Firstmate name, and why.
 - [`docs/configuration.md`](docs/configuration.md): every setting Cortex reads, its default, what it may hold and what removing it does.
 - [`docs/cutover.md`](docs/cutover.md): moving an installation onto Cortex, and back.
