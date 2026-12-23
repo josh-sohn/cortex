@@ -1,10 +1,13 @@
 # shellcheck shell=bash
 # cortex/tests/parity-lib.sh - finds the original Firstmate commit a Cortex
-# history is built on, for the tests that compare Cortex with it.
+# history is built on, and lists the files Cortex adds outside cortex/, for
+# the tests that compare Cortex with the original.
 #
 # Usage: . cortex/tests/parity-lib.sh
 #        parity_original_base <repo>
 #          sets PARITY_BASE to the commit, or PARITY_REASON and returns 1
+#        PARITY_OUTSIDE
+#          the files Cortex adds outside cortex/, one path per line
 #
 # The original commit is the newest upstream commit the history of HEAD has
 # integrated, found from history alone, so no remote is needed and the answer
@@ -18,6 +21,18 @@
 # those is the original commit. Merging a newer upstream commit adds it to that
 # boundary. There must be exactly one newest boundary commit. A shallow history
 # hides the boundary and is refused.
+
+# PARITY_OUTSIDE is the one list of the files Cortex adds outside cortex/:
+# the ones a tool reads only from that place. integration-points.test.sh holds
+# the working tree to it and readme-index.test.sh holds cortex/README.md to it.
+# Adding to it is a deliberate change.
+# shellcheck disable=SC2034 # Read by the tests that source this file.
+PARITY_OUTSIDE='.agents/skills/updatecortex/SKILL.md
+.github/README.md
+.github/workflows/cortex-ci.yml
+.github/workflows/cortex-sync-firstmate.yml
+.github/workflows/cortex-sync-pstack.yml
+THIRD_PARTY_NOTICES.md'
 
 # parity_original_base <repo>
 # shellcheck disable=SC2034 # PARITY_BASE and PARITY_REASON are the results
