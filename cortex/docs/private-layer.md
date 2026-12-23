@@ -19,16 +19,8 @@ A plain local folder is enough; giving it local git history, or a private remote
   publish-denylist    private words the publish check refuses in outgoing commits
 ```
 
-| File | Read by | Purpose |
-| --- | --- | --- |
-| `skills/<name>/` | the harness, through the links in each home | The one copy of a private skill; homes link to it, so nothing is copied and nothing drifts. |
-| `skills.map` | `cortex/bin/cortex-private.sh` | Gives each home id its skills; its format is in that script's `--help`. |
-| `quality.conf` | the quality layer | The quality mode per home and project; the quality layer owns its format. |
-| `quality-rules` | the quality layer | Private rules added to the public quality defaults; the quality layer owns its format. |
-| `flags` | `cortex/bin/cortex-private.sh` | Gives each home id its [switches](#switches-for-a-home); its format is in that script's `--help`. |
-| `publish-denylist` | `cortex/bin/cortex-publish-check.sh` | Private words that must never reach public history; its format is in that script's `--help`. |
-
-Without `publish-denylist` the publish check skips the deny list and says so.
+Homes link to the one copy of each private skill, so nothing is copied and nothing drifts.
+[Configuration](configuration.md#the-private-folder) lists who reads each file, what a home does without it and where its format is written down.
 
 ## The pointer
 

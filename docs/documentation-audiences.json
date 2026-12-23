@@ -130,6 +130,7 @@
     {"path": "THIRD_PARTY_NOTICES.md", "audience": "public-product", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/README.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/compatibility.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/configuration.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/cutover.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/error-pause.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/launcher.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},

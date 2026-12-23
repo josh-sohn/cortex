@@ -6,13 +6,13 @@ Upstream's files stay as upstream wrote them, except a few marked integration po
 Upstream's [README](../README.md) remains the guide to everything Cortex inherits.
 
 This page is the index of what this copy holds; a part appears here once it is in the copy.
-[`tests/readme-index.test.sh`](tests/readme-index.test.sh) fails when a script, document, quality text, setting, integration point, file Cortex owns outside this folder or command of the tests is missing from it, or when it names a path that does not exist.
+[`tests/readme-index.test.sh`](tests/readme-index.test.sh) fails when a script, document, quality text, integration point, file Cortex owns outside this folder or command of the tests is missing from it, or when it names a path that does not exist.
 
 ## What lives here
 
 | Path | Holds |
 | --- | --- |
-| [`README.md`](README.md) | This page: the layout, commands, settings, integration points and documentation index |
+| [`README.md`](README.md) | This page: the layout, commands, integration points and documentation index |
 | [`bin/`](bin/) | The `cortex` launcher, its `cortex-<name>.sh` subcommands and the `cortex-<name>-lib.sh` libraries that other scripts source |
 | [`docs/`](docs/) | One documentation file per topic |
 | [`hooks/`](hooks/) | Sample git hooks for a development copy |
@@ -58,15 +58,8 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 
 ## Settings
 
-Each is a file in the home's ignored `config/` folder, like Firstmate's own settings.
-
-| Setting | What it does | Documented in |
-| --- | --- | --- |
-| `config/cortex-primary` | The harness the launcher starts | [launcher](docs/launcher.md) |
-| `config/cortex-private` | The pointer to the owner's private folder, which also holds the quality mode for each home and project | [private layer](docs/private-layer.md) |
-| `config/cortex-update-notice-dedupe` | Presence flag: the update notice repeat fix is on | [update notice](docs/update-notice.md) |
-| `config/cortex-error-pause` | Presence flag: the pause after error-ended turns is on | [error pause](docs/error-pause.md) |
-| `config/self-update-source` | Upstream's existing setting, holding `cortex main` once a home updates from Cortex | [cutover](docs/cutover.md) |
+[Configuration](docs/configuration.md) lists every setting Cortex reads: the files in a home's ignored `config/` folder, the private folder's files, the environment variables, the repository variable and label, and the records in the repository, each with its default and what removing it does.
+Without any of them a Cortex home behaves as a Firstmate home does.
 
 ## Integration points
 
@@ -92,6 +85,7 @@ Each is a file in the home's ignored `config/` folder, like Firstmate's own sett
 ## Documentation
 
 - [`docs/compatibility.md`](docs/compatibility.md): every identifier that keeps the Firstmate name, and why.
+- [`docs/configuration.md`](docs/configuration.md): every setting Cortex reads, its default, what it may hold and what removing it does.
 - [`docs/cutover.md`](docs/cutover.md): moving an installation onto Cortex, and back.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor and the update command.
