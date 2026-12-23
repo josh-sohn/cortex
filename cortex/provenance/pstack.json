@@ -390,6 +390,7 @@
         "skills/principle-prove-it-works/SKILL.md"
       ],
       "local": [
+        "cortex/quality/high.md",
         "cortex/quality/standard.md"
       ]
     }
@@ -442,6 +443,7 @@
       "path": "skills/principle-prove-it-works/SKILL.md",
       "blob": "1c293b3c3ad0f7cb021858b17e7588d30a0a1acb",
       "local": [
+        "cortex/quality/high.md",
         "cortex/quality/standard.md"
       ]
     },
