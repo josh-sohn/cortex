@@ -717,7 +717,7 @@ RC=0
 OUT=$(FM_ROOT_OVERRIDE=$W/root FM_HOME=$W/home TMPDIR=$W/tmp "$LAUNCHER" status --offline 2>&1) || RC=$?
 expect "cortex status: exit 0" status_is 0
 expect "cortex status: the report" starts "$(line 'cortex revision')" "${PRIMARY:0:12}"
-expect "cortex --help lists it" has "$("$LAUNCHER" --help)" "status     read-only report of how Cortex stands against its two upstreams"
+expect "cortex --help lists it" grep -q -E '^ *status +read-only report of how Cortex stands against its two upstreams' <<<"$("$LAUNCHER" --help)"
 finish automated "help, usage errors, and the launcher's cortex status"
 
 [ "$FAILURES" -eq 0 ]

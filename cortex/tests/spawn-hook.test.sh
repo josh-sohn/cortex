@@ -553,7 +553,7 @@ test_malformed_setting_stops_the_launch() {
   [ "$STATUS" -ne 0 ] || fail "a malformed pointer did not stop the launch"$'\n'"$OUT"
   assert_equals 1 "$(printf '%s\n' "$OUT" | grep -c .)" "a malformed pointer should stop the launch with one line"$'\n'"$OUT"
   assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
-  assert_contains "$OUT" "'$pointer'" "the message should name the pointer file"
+  assert_contains "$OUT" "stopped: $pointer " "the message should name the pointer file"
   assert_nothing_started "$id" "malformed pointer"
 
   # So are a malformed rule and a task text that declares two levels.
