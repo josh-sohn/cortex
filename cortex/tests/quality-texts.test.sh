@@ -7,13 +7,14 @@
 # quality script appends to worker instructions, and blast-radius.md and
 # benchmark.md, the reference files a worker reads by path:
 #   - each level text is one section the script can append: its own heading
-#     first, no other top-level heading, only the two known placeholders and at
-#     most one "Evidence items:" line;
+#     first, no other top-level heading, only the three known placeholders and
+#     at most one "Evidence items:" line;
 #   - each level text is within its word limit;
 #   - each text carries its required items (the table below);
 #   - each level text names only quality files that exist, the low text names
-#     one file to read, the high text at most two reference files, and the
-#     quality script they name exists;
+#     one file to read, the high text at most two reference files, and each
+#     names the quality script by {QUALITY_SCRIPT}, never by a path that
+#     depends on where the quality folder sits;
 #   - the same raise rule is in all three level texts;
 #   - every file the provenance record lists as adapted carries its header.
 # A leading HTML comment block, with the blank lines right after it, is not part
@@ -53,7 +54,7 @@ word_limit() { # <level>
 ITEMS=$(cat <<'EOF'
 low.md :: the one file to read when risk is higher :: follow `{QUALITY}/high.md`
 low.md :: where evidence goes :: evidence goes in `{TASK_DATA}/evidence.md`
-low.md :: the evidence check script :: `{QUALITY}/../bin/cortex-quality.sh check` verifies it
+low.md :: the evidence check script :: `{QUALITY_SCRIPT} check` verifies it
 standard.md :: verify the real thing :: Run the changed behavior itself, not a proxy
 standard.md :: where evidence goes :: record it in `{TASK_DATA}/evidence.md`
 standard.md :: the evidence line format :: `verification | pass | <commit it ran on> | <command>`
@@ -62,8 +63,8 @@ standard.md :: failing case first for a bug fix :: A bug fix adds `regression`: 
 standard.md :: no forced test where none is practical :: or why none is practical and the closest runnable check
 standard.md :: the benchmark pointer :: Speed or size claims follow `{QUALITY}/benchmark.md`
 standard.md :: the required evidence :: Evidence items: verification
-standard.md :: the evidence check before done :: Before `done`, run `{QUALITY}/../bin/cortex-quality.sh check {TASK_DATA}/evidence.md --level standard --base <base>` and report what still fails
-standard.md :: the diff floor :: if `{QUALITY}/../bin/cortex-quality.sh floor --diff <base>...HEAD` prints `level=high`, the rule below applies
+standard.md :: the evidence check before done :: Before `done`, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level standard --base <base>` and report what still fails
+standard.md :: the diff floor :: if `{QUALITY_SCRIPT} floor --diff <base>...HEAD` prints `level=high`, the rule below applies
 high.md :: the required evidence :: Evidence items: blast-radius, safety-fact, verification, twice-run, rollback
 high.md :: blast radius before editing :: `blast-radius`: before editing, list what this can break beyond what a search shows
 high.md :: the blast radius reference :: Method: `{QUALITY}/blast-radius.md`
@@ -83,7 +84,7 @@ high.md :: where evidence goes :: Record each in `{TASK_DATA}/evidence.md`
 high.md :: the evidence line format :: `<item> | pass | <commit it ran on> | <command>`
 high.md :: an item that does not apply :: `<item> | n/a: <reason>` if it truly does not apply
 high.md :: reasoning is not a pass :: `pass` means you ran it; reasoning alone is `unproven`
-high.md :: the evidence check before done :: Before `done`, run `{QUALITY}/../bin/cortex-quality.sh check {TASK_DATA}/evidence.md --level high --base <base>`
+high.md :: the evidence check before done :: Before `done`, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level high --base <base>`
 high.md :: stale evidence is rerun :: rerun what it calls stale, and report what still fails
 blast-radius.md :: beyond what a search shows :: The job is the breakage a search will not show
 blast-radius.md :: the safety fact :: Find the safety fact.
@@ -140,7 +141,7 @@ check_contract() { # <quality-dir>
     section=$(printf '%s\n' "$text" | fm_brief_heading_body - "# Quality: $level")
     [ "$section" = "$rest" ] || { printf '%s.md holds a second top-level heading\n' "$level"; bad=1; }
     unknown=$(printf '%s\n' "$text" | grep -o -E -e '[{][A-Z][A-Z_]*[}]' |
-      grep -v -x -F -e '{QUALITY}' -e '{TASK_DATA}' | sort -u | tr '\n' ' ')
+      grep -v -x -F -e '{QUALITY}' -e '{QUALITY_SCRIPT}' -e '{TASK_DATA}' | sort -u | tr '\n' ' ')
     [ -z "$unknown" ] || { printf '%s.md holds the unknown placeholder %s\n' "$level" "$unknown"; bad=1; }
     count=$(printf '%s\n' "$text" | grep -c -E -e '^[[:space:]]*([-*+][[:space:]]+)?Evidence items:')
     [ "$count" -le 1 ] || { printf '%s.md has %s "Evidence items:" lines, more than one\n' "$level" "$count"; bad=1; }
@@ -181,9 +182,9 @@ check_files() { # <quality-dir>
   for level in $LEVELS; do
     while IFS= read -r path; do
       case $path in
-        '' | ../bin/cortex-quality.sh) ;;
+        '') ;;
         */* | ..*)
-          printf '%s.md names {QUALITY}/%s, which is neither a quality file nor the quality script\n' "$level" "$path"
+          printf '%s.md names {QUALITY}/%s, which is not a file in the quality folder\n' "$level" "$path"
           bad=1 ;;
         *)
           [ -f "$1/$path" ] ||
@@ -202,8 +203,12 @@ EOF
 }
 
 check_script() { # <quality-dir>
-  [ -f "$1/../bin/cortex-quality.sh" ] ||
-    { printf 'the level texts name {QUALITY}/../bin/cortex-quality.sh, which does not exist\n'; return 1; }
+  local level bad=0
+  for level in $LEVELS; do
+    level_text "$1/$level.md" | grep -q -F -e '{QUALITY_SCRIPT}' ||
+      { printf '%s.md does not name the quality script as {QUALITY_SCRIPT}\n' "$level"; bad=1; }
+  done
+  return "$bad"
 }
 
 check_raise() { # <quality-dir>
@@ -327,7 +332,7 @@ accepts check_contract "each level text is one section the quality script can ap
 accepts check_words "each level text is within its word limit"
 accepts check_items "each text carries its required items"
 accepts check_files "each level text names only quality files that exist"
-accepts check_script "the quality script the level texts name exists"
+accepts check_script "each level text names the quality script by its placeholder"
 accepts check_raise "the same raise rule is in all three level texts"
 accepts check_headers "every adapted file carries its header"
 
@@ -358,8 +363,10 @@ rejects check_items 'benchmark.md lacks the item "repeats and variance"' "a refe
   sub benchmark.md 's/at least 5 times/a few times/'
 rejects check_files 'high.md names {QUALITY}/radius.md, which does not exist' "a named file that does not exist is rejected" \
   sub high.md 's|{QUALITY}/blast-radius.md|{QUALITY}/radius.md|'
-rejects check_files 'neither a quality file nor the quality script' "a named path outside the quality folder is rejected" \
-  sub low.md 's|{QUALITY}/../bin/cortex-quality.sh|{QUALITY}/../bin/other.sh|'
+rejects check_files 'low.md names {QUALITY}/../bin/cortex-quality.sh, which is not a file in the quality folder' \
+  "a path that leaves the quality folder is rejected" sub low.md 's|{QUALITY_SCRIPT}|{QUALITY}/../bin/cortex-quality.sh|'
+rejects check_script 'low.md does not name the quality script as {QUALITY_SCRIPT}' \
+  "a level text that names the script by a path is rejected" sub low.md 's|{QUALITY_SCRIPT}|cortex/bin/cortex-quality.sh|'
 rejects check_files 'low.md must name one file to read' "a second file to read in the low text is rejected" \
   append low.md 'See `{QUALITY}/benchmark.md`.'
 rejects check_files 'high.md names 3 reference files, more than two' "a third reference file in the high text is rejected" \

@@ -69,6 +69,8 @@ die_usage() {  # <message>
 }
 
 CQ_SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# This script's own absolute path, which {QUALITY_SCRIPT} renders to.
+CQ_SELF=$CQ_SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")
 CQ_CORTEX_DIR=$(cd "$CQ_SCRIPT_DIR/.." && pwd)
 CQ_CODE_ROOT=$(cd "$CQ_CORTEX_DIR/.." && pwd)
 CQ_QUALITY_DIR=${CORTEX_QUALITY_DIR:-$CQ_CORTEX_DIR/quality}
@@ -654,6 +656,7 @@ cmd_render() {
   cq_level_text "$text_file" "$level"
   content=$(cat "$CQ_LEVEL_TEXT")
   content=$(cq_subst "$content" '{QUALITY}' "$quality")
+  content=$(cq_subst "$content" '{QUALITY_SCRIPT}' "$CQ_SELF")
   case $content in
     *'{TASK_DATA}'*)
       [ -n "$task_data" ] || die "level text '$text_file' names {TASK_DATA}; pass --task-data <dir>"

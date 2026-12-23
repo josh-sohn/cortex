@@ -647,6 +647,22 @@ else
   fail "B1: render at each level appends only that level's text and changes nothing else" "$detail"
 fi
 
+# {QUALITY_SCRIPT} is the script's own path, whatever folder the texts come
+# from: here a quality folder that is not beside the script's bin/.
+mkdir -p "$T/elsewhere/texts"
+# shellcheck disable=SC2016 # The backticks are Markdown in the level text.
+printf '# Quality: low\nRun `{QUALITY_SCRIPT} check` and read `{QUALITY}/high.md`.\n' > "$T/elsewhere/texts/low.md"
+printf '# Task\nWork.\n' > "$T/self.md"
+OUT=$(CORTEX_QUALITY_DIR=$T/elsewhere/texts "$BASH" "$CQ" render "$T/self.md" low 2>&1)
+RC=$?
+EXPECTED="Run \`$CQ check\` and read \`$(cd "$T/elsewhere/texts" && pwd)/high.md\`."
+if [ "$RC" -eq 0 ] && [ "$(tail -n 1 "$T/self.md")" = "$EXPECTED" ] && [ -f "$CQ" ]; then
+  pass "render: {QUALITY_SCRIPT} is the script's own path, wherever the quality folder is"
+else
+  fail "render: {QUALITY_SCRIPT} is the script's own path, wherever the quality folder is" "$OUT
+$(cat "$T/self.md")"
+fi
+
 ok=1 detail=
 expect_render_error() {  # <label> <quality-dir> <level> [extra args...]
   local label=$1 qdir=$2 lvl=$3 out rc
