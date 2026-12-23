@@ -1426,6 +1426,63 @@ OUT=$("$BASH" "$ROOT/cortex/bin/cortex-fleet-lib.sh" 2>&1) || RC=$?
 expect "the library is not a command" status_is 2
 finish automated "the list and the gate hold a home to one rule, and the library that owns the list's format says so in its help"
 
+# === the cortex status line ==============================================================
+
+STATUS=$ROOT/cortex/bin/cortex-status.sh
+
+# status_report: `cortex status --offline` on the current world's calling
+# home, with an empty repository as its code root: the lines about that
+# repository are not this test's, only the machines line is.
+status_report() {
+  RC=0
+  OUT=$(env "FM_ROOT_OVERRIDE=$W/root" "FM_HOME=$CALLER" "FAKE_SSH_DIR=$W/ssh" "TMPDIR=$W/tmp" \
+    "$BASH" "$STATUS" --offline 2> "$W/stderr") || RC=$?
+  ERR=$(cat "$W/stderr")
+}
+
+# 25. `cortex status` counts the list `cortex fleet status` reads, names that
+# command, and contacts nothing: not the stand-in, and not the home of the
+# machine listed as this one.
+PROBE=$(fake_home status-probe)
+new_world status-line
+git -c init.defaultBranch=main init -q "$W/root" 2> /dev/null
+status_report
+expect "no list: the line" equal "$(line machines)" \
+  "none listed, $LIST does not exist; \`cortex fleet status\` reads the machines a list names"
+fleet status
+expect "no list: the command gives the same reason" equal "$OUT" \
+  "cortex fleet status: no machine is listed: $LIST does not exist; nothing was contacted"
+printf 'desk-1 local %s\nlap-a ssh:lap-a /srv/cortex\nmini-b ssh:mini-b /srv/cortex\n' "$PROBE" > "$LIST"
+healthy lap-a
+healthy mini-b
+before=$(tree "$CALLER")
+status_report
+expect "three machines: the line" equal "$(line machines)" \
+  "3 machines listed in $LIST; \`cortex fleet status\` reads them, this report contacts none"
+expect "three machines: the line is the last before the summary" starts \
+  "$(printf '%s\n' "$OUT" | tail -n 2 | sed -n '1p')" "machines: 3 machines listed"
+expect "three machines: the stand-in was never called" equal "$(n_calls)" 0
+expect "three machines: no view ran in the home listed as this machine" equal "$(ran status-probe)" ""
+expect "three machines: no guard stub was run, gh among them" no_guard_hit
+expect "three machines: nothing written in the calling home, its record of reached machines included" \
+  equal "$(tree "$CALLER")" "$before"
+fleet status
+expect "the command reads the same three from the same file" equal "$(line machines)" "3 listed in $LIST"
+expect "and it is the one that contacts them" equal "$(n_calls)" 2
+expect "and reads this machine's home" has "$(ran status-probe)" "fm-inbox.sh status"
+printf 'lap-a ssh:lap-a /srv/cortex\nlap-a ssh:other /srv/cortex\n' > "$LIST"
+: > "$W/ssh/calls"
+status_report
+expect "a malformed list: exit 1" status_is 1
+expect "a malformed list: broken, naming the line" equal "$(line machines)" \
+  "broken: $LIST line 2: the name lap-a is used by an earlier line"
+fleet status
+expect "a malformed list: the command stops on the same line" equal "$OUT" \
+  "cortex fleet status: broken: $LIST line 2: the name lap-a is used by an earlier line; nothing was contacted"
+expect "a malformed list: nothing contacted by either" equal "$(n_calls)" 0
+expect "no guard stub was run" no_guard_hit
+finish simulated "cortex status counts the machines of the same list, names the command that reads them, and contacts nothing"
+
 if [ "$FAILURES" -ne 0 ]; then
   printf '%s case(s) failed\n' "$FAILURES"
   exit 1

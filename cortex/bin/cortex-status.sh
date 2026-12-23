@@ -7,9 +7,10 @@
 #   --offline   ask GitHub nothing; every line that needs GitHub says so
 #
 # Read-only: it changes no file, no git reference and no setting in any
-# repository or home, fetches nothing, and starts no model, agent or
-# background job. Its only writes are scratch files in a temporary folder of
-# its own, removed when it ends, and only when it asks GitHub anything.
+# repository or home, fetches nothing, contacts no other machine, and starts
+# no model, agent or background job. Its only writes are scratch files in a
+# temporary folder of its own, removed when it ends, and only when it asks
+# GitHub anything.
 # Every GitHub request goes through st_gh, which runs `gh api --method GET`
 # with an explicit repos/<owner>/<repo> path of the Cortex repository: what
 # GitHub knows about the originals is read through that repository (its
@@ -27,6 +28,8 @@
 #     state/ folder
 #   homes, then "  home <id>: ..." for the primary and each registered
 #     second-mate home, a home on another commit than the primary flagged
+#   machines: how many machines the private layer's list names for
+#     `cortex fleet status`, the one command that reads them
 #   summary
 # A value this script could not find says "not checked: <reason>"; a value
 # that shows the installation broken starts with "broken:".
@@ -93,6 +96,9 @@ fi
 . "$CODE_ROOT/bin/fm-backend.sh"
 # shellcheck source=cortex/bin/cortex-provenance-lib.sh
 . "$SCRIPT_DIR/cortex-provenance-lib.sh"
+# The machine list, read as `cortex fleet status` reads it.
+# shellcheck source=cortex/bin/cortex-fleet-lib.sh
+. "$SCRIPT_DIR/cortex-fleet-lib.sh"
 
 FM_RECORD_REL=$CORTEX_PROVENANCE_FIRSTMATE
 PS_RECORD_REL=$CORTEX_PROVENANCE_PSTACK
@@ -876,8 +882,23 @@ $buffer
 EOF2
 }
 
+# --- machines --------------------------------------------------------------------
+
+# How many machines the private layer's list names. The list is only read
+# here: `cortex fleet status` is the one command that contacts a machine.
+st_machines() {
+  local status=0
+  cortex_fleet_list "$FM_HOME" || status=$?
+  case $status in
+    0) st_say machines "$(st_plural "$CORTEX_FLEET_COUNT" machine) listed in $CORTEX_FLEET_FILE; \`cortex fleet status\` reads them, this report contacts none" ;;
+    3) st_say machines "none listed, $CORTEX_FLEET_REASON; \`cortex fleet status\` reads the machines a list names" ;;
+    *) st_say machines "broken: $CORTEX_FLEET_REASON" ;;
+  esac
+}
+
 st_workers
 st_homes
+st_machines
 
 echo "summary: $(st_plural "$ST_UNCHECKED" line) not fully checked, $ST_BROKEN broken, $(st_plural "$ST_DIFFERENT" home) on another commit than the primary"
 [ "$ST_BROKEN" -eq 0 ]

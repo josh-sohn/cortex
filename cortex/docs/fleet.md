@@ -47,6 +47,8 @@ Every value is a plain word of letters, digits, `.`, `_`, `-` and, in the home, 
 
 (Automated test, with a stand-in `ssh` that logs any call.)
 
+`cortex status` counts the same list in its `machines` line and names this command; it contacts nothing. (Simulated test.)
+
 ## How a machine is asked
 
 The reading machine always asks; nothing is pushed to it and nothing listens on it.
@@ -330,3 +332,4 @@ Before relying on any of this, one trial between two real machines, with a dispo
 A stand-in named `ssh` is first on the `PATH`; for a machine with a gate it does what the server does with a forced command: it runs that command through `/bin/sh -c` in an empty environment with the server's default `PATH`, with the caller's words in `SSH_ORIGINAL_COMMAND`.
 The real `ssh` is never run, and guard stubs for other network programs, the worker tools, the validation pipeline and the terminal tools record any use, which each case that contacts anything checks is none.
 Fixture homes are built as upstream's own tests of these views build theirs.
+`bash cortex/tests/status.test.sh` checks the `machines` line of `cortex status`.

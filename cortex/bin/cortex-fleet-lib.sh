@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # cortex-fleet-lib.sh - the one reading of the machine list that `cortex fleet status` reads, the private layer's machines file.
 #
-# Sourced by cortex-fleet.sh, never run on its own. This header owns the
-# file's format.
+# Sourced by cortex-fleet.sh and cortex-status.sh, never run on its own, so
+# the command that reads the machines and the report that counts them give the
+# same answer for the same file. This header owns the file's format.
 #
 # The file is <private folder>/machines, where the private folder is the one
 # the home's config/cortex-private names; cortex-private-lib.sh owns that
