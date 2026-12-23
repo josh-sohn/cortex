@@ -50,8 +50,11 @@
 #
 # cortex/docs/sync.md owns what each subcommand reads, writes and guarantees,
 # the report's stable lines, the inventory format, and how a person reviews an
-# update. Both records, the addresses in them and the pull requests are read
-# by cortex-provenance-lib.sh, which the doctor and the status command share.
+# update. Both records are checked, and the addresses in them and the pull
+# requests read, by cortex-provenance-lib.sh, which the doctor and the status
+# command share; this script reads a pstack record itself only to compare a
+# proposal's repository and directory with main's, to build the inventory, and
+# to write last_detected and see that no other field changed.
 # Needs git 2.38 or newer, jq, and gh for the GitHub part. Starts no model, no
 # agent and no background job.
 set -eu
