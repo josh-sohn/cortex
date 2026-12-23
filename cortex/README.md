@@ -12,7 +12,7 @@ This page is the index of what this copy holds; a part appears here once it is i
 
 | Path | Holds |
 | --- | --- |
-| [`README.md`](README.md) | This page: the layout, commands, integration points and documentation index |
+| [`README.md`](README.md) | This page: the layout, commands, runbooks, integration points and documentation index |
 | [`bin/`](bin/) | The `cortex` launcher, its `cortex-<name>.sh` subcommands and the `cortex-<name>-lib.sh` libraries that other scripts source |
 | [`docs/`](docs/) | One documentation file per topic |
 | [`hooks/`](hooks/) | Sample git hooks for a development copy |
@@ -58,7 +58,8 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 
 ## Runbooks
 
-Each is a page of steps a person follows, with the check before, the exact command, what to read back and the way back.
+The pages a person works from.
+A runbook gives each step with the check before, the exact command, what to read back and the way back; the last two pages are references, one for every setting and one for every decision that is still a person's.
 
 - Installation and activation: [`docs/activation.md`](docs/activation.md), which starts from the [cutover](docs/cutover.md).
 - Second-mate migration: [`docs/second-mates.md`](docs/second-mates.md).
@@ -66,6 +67,7 @@ Each is a page of steps a person follows, with the check before, the exact comma
 - Maintenance: [`docs/maintenance.md`](docs/maintenance.md).
 - Reviewing an upstream update: [`docs/upstream-review.md`](docs/upstream-review.md).
 - Configuration: [`docs/configuration.md`](docs/configuration.md).
+- What still awaits publication, activation or approval: [`docs/pending.md`](docs/pending.md).
 
 ## Settings
 
@@ -102,6 +104,7 @@ Without any of them a Cortex home behaves as a Firstmate home does.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor and the update command.
 - [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
+- [`docs/pending.md`](docs/pending.md): the decisions, actions and checks that await publication, activation or approval, and the statements only a real run can confirm.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.
 - [`docs/quality-script.md`](docs/quality-script.md): the quality script's complete interface.
