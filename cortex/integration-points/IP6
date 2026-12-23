@@ -1,0 +1,1 @@
+bin/fm-claude-stop-autoarm.sh	cortex:IP6	Hook that loads cortex/bin/cortex-error-pause-lib.sh in a home that opted in with config/cortex-error-pause, so the pause after consecutive error-ended continuations grows to a ceiling and a sign-in failure is retried at that ceiling	cortex/tests/error-pause.test.sh

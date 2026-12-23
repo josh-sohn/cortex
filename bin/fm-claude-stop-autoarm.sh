@@ -267,6 +267,10 @@ if ! fm_session_lock_owned_by_self "$STATE"; then
   RECOVER_SESSION_LOCK=1
 fi
 
+# cortex:IP6 - Cortex's pause after error-ended continuations, only in a home that opted in with config/cortex-error-pause.
+# shellcheck source=cortex/bin/cortex-error-pause-lib.sh
+[ ! -e "$CONFIG/cortex-error-pause" ] || [ ! -f "$SCRIPT_DIR/../cortex/bin/cortex-error-pause-lib.sh" ] || { . "$SCRIPT_DIR/../cortex/bin/cortex-error-pause-lib.sh" && cortex_error_pause_turn_end; }
+
 # --- AFK: the away daemon owns the watcher and triage; never rewake ----------
 [ -e "$STATE/.afk" ] && exit 0
 
