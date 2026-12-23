@@ -51,8 +51,21 @@ The report gives:
 
 The verdict is "ready to merge once this pull request's checks pass" only when the merge is clean and keeps every integration point; otherwise it is "not ready".
 A not-ready report is a result, not a failure, and the run exits 0.
-The body's first line is the marker `<!-- cortex-sync firstmate <upstream commit> -->`.
 The report names the Cortex commit it was computed against, because a change to Cortex's branch alone does not rewrite it.
+
+### The report's stable lines
+
+Three lines of the report are a format other programs read: the sync itself reads the marker to decide whether to rewrite the body, and `cortex status` reads all three.
+Each is a whole line and appears once.
+
+| Line | Values |
+| --- | --- |
+| `<!-- cortex-sync firstmate <commit> -->` | The body's first line. `<commit>` is the full hash of the upstream commit the report was computed at. |
+| `- Merge: <merge>` | `clean.`, or `<n> conflicting file.` for one file and `<n> conflicting files.` for more. |
+| `- Integration points: <points>` | `none recorded.`, `<n> of <n> kept in the merged result.` when every point is kept, or `<k> of <n> at risk; see below.` |
+
+The rest of the report is written for people and may change.
+A change to these lines is a change to `cortex status` as well; `bash cortex/tests/status.test.sh` feeds this script's real report to the status command, so the two cannot drift apart unnoticed.
 
 ## `pstack`
 

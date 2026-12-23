@@ -645,7 +645,8 @@ st_firstmate() {
     st_say "firstmate sync request" "$FM_PR_N open, where the sync check keeps one: $FM_PR_URLS"
   fi
 
-  # conflicts, from the report in the pull request's body
+  # conflicts, from the report in the pull request's body: its Merge and
+  # Integration points lines, in the format cortex/docs/sync.md states
   if [ -z "$FM_PR_N" ]; then
     st_say "firstmate conflicts" "not checked: $FM_PR_REASON"
   elif [ "$FM_PR_N" -eq 0 ]; then
