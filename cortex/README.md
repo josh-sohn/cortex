@@ -61,6 +61,7 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 Each is a page of steps a person follows, with the check before, the exact command, what to read back and the way back.
 
 - Installation and activation: [`docs/activation.md`](docs/activation.md), which starts from the [cutover](docs/cutover.md).
+- Second-mate migration: [`docs/second-mates.md`](docs/second-mates.md).
 - Rollback: [each step's own way back](docs/activation.md#rollback), [one Cortex change](docs/cutover.md#roll-back-a-cortex-change) and [Cortex as a whole](docs/cutover.md#leave-cortex).
 - Configuration: [`docs/configuration.md`](docs/configuration.md).
 
@@ -103,6 +104,7 @@ Without any of them a Cortex home behaves as a Firstmate home does.
 - [`docs/quality-script.md`](docs/quality-script.md): the quality script's complete interface.
 - [`docs/quality-texts.md`](docs/quality-texts.md): the quality texts a worker reads.
 - [`docs/responsibilities.md`](docs/responsibilities.md): what Firstmate, Cortex, the quality practices and the validation pipeline each own, and which guarantees are enforced by code.
+- [`docs/second-mates.md`](docs/second-mates.md): what moves a second-mate home, what is done in each home, what never changes, and what to do with a home that lags, has diverged or is busy.
 - [`docs/spawn-hook.md`](docs/spawn-hook.md): the launch hook that adds the quality section to a ship worker's instructions.
 - [`docs/status.md`](docs/status.md): `cortex status` and what each of its lines means.
 - [`docs/sync.md`](docs/sync.md): the upstream sync and how a person reviews an update.

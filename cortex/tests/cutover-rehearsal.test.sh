@@ -46,7 +46,7 @@ set -u
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 # The runbook pages, by file name under cortex/docs/. A step is read from the
 # page on_page chose last.
-PAGES='cutover activation'
+PAGES='cutover activation second-mates'
 PAGE=cutover
 RUNBOOK=$ROOT/cortex/docs/cutover.md
 
@@ -871,6 +871,96 @@ test_activation_touches_nothing_else_and_can_be_undone() {
   finish "activation changes only the files its steps name, never a charter, registry line, model pin, backlog, state or project, and each step's way back restores the home exactly"
 }
 
+# --- second-mate homes after the cutover (cortex/docs/second-mates.md) --------
+
+test_second_mate_homes_are_checked_and_a_lagging_one_catches_up() {
+  local primary id
+  on_page second-mates
+  primary=$(primary_of main)
+  for id in $REHEARSAL_MATES; do
+    step main home-state "ONE_HOME=$(mate_home main "$id")"
+    expect "the $id home prints its id and the primary's commit, and nothing more" \
+      [ "$OUT" = "$id"$'\n'"$(head_of "$primary" main)" ]
+  done
+  step main fleet
+  expect "the doctor passes every home (exit $RC)" [ "$RC" -eq 0 ]
+
+  advance_cortex "a change the second-mate homes lag behind"
+  typed "$primary" git pull
+  step main fleet
+  expect "after a pull typed in the primary the doctor fails (exit $RC)" [ "$RC" -eq 1 ]
+  for id in $REHEARSAL_MATES; do
+    expect "it names the $id home as behind" has "$OUT" "fail secondmate $id: "
+  done
+  step main update
+  expect "the update: exit $RC" [ "$RC" -eq 0 ]
+  for id in $REHEARSAL_MATES; do
+    expect "it moves the $id home" has "$OUT" "secondmate $id: updated "
+  done
+  expect "every home is on the primary's commit" all_homes_at main "$(cortex_tip)"
+  step main fleet
+  expect "and the doctor passes again (exit $RC)" [ "$RC" -eq 0 ]
+  finish "a second-mate home is checked by its id, its commit and its clean checkout, and a home left behind by a hand-typed pull catches up at the next update"
+}
+
+test_second_mate_home_that_diverged_keeps_its_commits() {
+  local primary id home own
+  on_page second-mates
+  primary=$(primary_of main)
+  for id in linked clone; do
+    home=$(mate_home main "$id")
+    printf 'made in the %s home\n' "$id" > "$home/cortex/made-in-this-home"
+    git -C "$home" add cortex/made-in-this-home
+    git -C "$home" commit -qm "a change made in the $id home"
+    own=$(head_of "$home")
+    advance_cortex "a Cortex change after the $id home diverged"
+    step main update
+    expect "$id: the update skips the home" has "$OUT" "secondmate $id: skipped"
+    expect "$id: the home stays on its own commit" [ "$(head_of "$home")" = "$own" ]
+    expect "$id: the primary moved on" [ "$(head_of "$primary")" = "$(cortex_tip)" ]
+
+    step main diverged-look "ONE_HOME=$home"
+    expect "$id: looking: exit $RC" [ "$RC" -eq 0 ]
+    expect "$id: it lists the commit only that home holds" has "$OUT" "a change made in the $id home"
+    expect "$id: looking moved nothing" [ "$(head_of "$home")" = "$own" ]
+
+    step main diverged-keep "ONE_HOME=$home" "KEEP_BRANCH=kept-from-$id"
+    expect "$id: keeping: exit $RC" [ "$RC" -eq 0 ]
+    expect "$id: the branch holds the home's commit" [ "$(head_of "$home" "kept-from-$id")" = "$own" ]
+    expect "$id: the checkout is on the primary's commit" [ "$(head_of "$home")" = "$(cortex_tip)" ]
+    expect "$id: the checkout is clean" [ -z "$(git -C "$home" status --porcelain)" ]
+    step main update
+    expect "$id: the next update skips nothing" lacks "$OUT" "skipped"
+    expect "$id: no record of the divergence remains" absent "$primary/state/.secondmate-update-reconcile/$id.pending"
+  done
+  expect "every home is on the primary's commit" all_homes_at main "$(cortex_tip)"
+  finish "a second-mate home that holds a commit of its own is skipped by the update, and the page's two blocks keep that commit on a branch and let the home follow the primary again"
+}
+
+test_second_mate_home_with_an_uncommitted_edit_is_left_alone() {
+  local primary slot before
+  on_page second-mates
+  primary=$(primary_of main)
+  slot=$(mate_home main slot)
+  printf 'an edit nobody committed\n' >> "$slot/README.md"
+  before=$(head_of "$slot")
+  advance_cortex "a Cortex change while a home holds an uncommitted edit"
+  step main update
+  expect "the update: exit $RC" [ "$RC" -eq 0 ]
+  expect "it skips that home and says so" has "$OUT" "secondmate slot: skipped"
+  expect "the home did not move" [ "$(head_of "$slot")" = "$before" ]
+  expect "the edit is still there" grep -q 'an edit nobody committed' "$slot/README.md"
+  expect "the other homes moved" [ "$(head_of "$(mate_home main linked)")" = "$(cortex_tip)" ]
+  step main home-state "ONE_HOME=$slot"
+  expect "the home's own check shows the edit" has "$OUT" "README.md"
+  # The person's decision, taken here as: the edit was a slip.
+  git -C "$slot" checkout -q -- README.md
+  step main update
+  expect "once the checkout is clean the next update moves it" has "$OUT" "secondmate slot: updated "
+  expect "every home is on the primary's commit" all_homes_at main "$(cortex_tip)"
+  finish "a second-mate home with an uncommitted edit to a tracked file is skipped and named, its edit is untouched, and it follows again once a person has dealt with the edit"
+}
+
 # --- the catch-up of step 4 -------------------------------------------------
 
 test_original_past_the_base_goes_straight_to_cortex() {
@@ -1101,6 +1191,9 @@ test_activation_private_layer_home_by_home
 test_activation_quality_mode_home_by_home
 test_activation_switches_home_by_home
 test_activation_touches_nothing_else_and_can_be_undone
+test_second_mate_homes_are_checked_and_a_lagging_one_catches_up
+test_second_mate_home_that_diverged_keeps_its_commits
+test_second_mate_home_with_an_uncommitted_edit_is_left_alone
 test_worker_copy_from_the_pool
 test_original_past_the_base_goes_straight_to_cortex
 test_catch_up_past_the_base_blocks_the_cutover
