@@ -1,0 +1,108 @@
+# The launch hook
+
+`cortex/bin/cortex-spawn-hook.sh` adds the quality section to a ship worker's instructions when the worker is first launched.
+`bin/fm-spawn.sh` runs it through one line, integration point IP1, so the section is delivered by the launch itself and not by anyone remembering to add it.
+In a home that has not turned the quality layer on it does nothing at all.
+
+[`quality-script.md`](quality-script.md) owns the modes, the levels, the settings file and how a section is rendered.
+The hook's own header, printed by `cortex/bin/cortex-spawn-hook.sh --help`, owns its arguments, its output lines and the format of the record it writes.
+
+## What it does
+
+When a ship task is launched for the first time, the hook:
+
+1. asks the quality script for the mode that applies to this home and project;
+2. asks it for the level the task text implies, and takes the higher of that level and the configured minimum;
+3. has it append the section `# Quality: <level>` to the task's instruction file, `data/<task-id>/brief.md`;
+4. writes `data/<task-id>/quality.record`, which says which level was chosen and why;
+5. prints one line naming the level and the reason.
+
+The launch script then renders the launch file from the instruction file, as it always does.
+The section therefore reaches the worker on every harness, with no step that is specific to one of them.
+
+The hook names the home the way [`private-layer.md`](private-layer.md) does, as `main` or as the second mate's id, and names the project by its folder name, which is how the Firstmate registry spells it.
+
+## The strict mode
+
+Under `strict`, a task at level high is launched only in the `no-mistakes` delivery mode, the one that runs the validation pipeline.
+In any other delivery mode the launch is refused with one line that names the setting, the delivery mode and the rule that made the task high.
+Nothing has been written or started at that point.
+Scaffold the task for `no-mistakes`, or, when the words overstate the risk, correct the level with a reasoned `Quality:` line in the task text.
+
+Under `auto` the same task is launched, and the hook adds one `notice:` line saying that high-risk work is skipping the pipeline.
+
+## When it does nothing
+
+- The home has no private layer, or its private layer has no `quality.conf`.
+- The mode that applies is `off`.
+- The launch is a scout launch or a secondmate launch.
+- The launch is a relaunch.
+- `cortex/bin/cortex-spawn-hook.sh` is not there.
+
+In each case nothing is written and nothing is printed, and the instruction file and the launch file are byte for byte what Firstmate produces.
+For a scout, a secondmate and a relaunch the hook reads no quality setting either, so a mistake in a settings file cannot stop them.
+
+A relaunch needs no second pass.
+It renders the launch file from the same instruction file, which still holds the section the first launch added.
+For the same reason, a task that was launched before the layer was turned on stays without a section when it is relaunched.
+
+## When it stops the launch
+
+- A malformed line in `quality.conf` or in a rule file, a pointer that does not name a folder, or a level text the quality script refuses.
+- A task text with more than one `Quality:` line, or with one that names no level.
+- The strict refusal above.
+- In a home whose private layer has a `quality.conf`: a `.fm-secondmate-home` marker that does not hold a usable id, because a `home` line could then be applied to the wrong home.
+- A `quality.record` that cannot be written.
+  This is the one stop that comes after the section was added, so the next attempt finds the section and keeps it, as described below.
+
+The launch prints one line starting with `error: cortex-spawn-hook:` and ends before the launch file is rendered and before any window, worktree or task record exists.
+Fix what the line names and launch again.
+
+## A first launch that is tried again
+
+A launch can fail after the hook has run, for example when the terminal backend refuses.
+The section is then already in the instruction file, so the next attempt leaves it as it is and says so.
+When the task text changed in between and the level should be decided again, delete the `# Quality:` section from the instruction file before launching.
+
+## Turning it off
+
+Add or change a line in `quality.conf` in the private layer.
+
+```
+default off
+home docs-mate off
+project notes off
+```
+
+- `default off` turns it off for every home and project that has no line of its own.
+- A `home` or `project` line turns it off for that home or that project only.
+- The setting is read at each launch, so nothing needs a restart.
+- A task that already has its section keeps it: turning the layer off changes launches from then on.
+
+A home that never opted in to the private layer has nothing to turn off.
+
+## Limits to know
+
+- A scout that is promoted to a ship task gets no section, because promotion hands the worker its new instructions without a launch.
+- At launch there is no diff yet, so only the word rules can set the level, and a path counts only when a word rule lists it.
+  The worker's own check of the real diff, which the standard and high texts ask for, covers the rest.
+- The section names files in the code root's `cortex/quality/` folder by full path.
+  A launch grants a Claude Code worker's file tools the task's own folders and not that one.
+  That matters in a home that sets `config/claude-permission-mode` to `auto`, and on a machine whose user settings block reads outside the working directories, where such a read stops for a question or is refused.
+  No live launch has tried it.
+
+## Where the line sits
+
+The line is in the instruction validation block of `bin/fm-spawn.sh`, after every check on the instruction file has passed and immediately before the launch file is rendered from it.
+Later would be too late, because the launch file is a copy of the instruction file taken at that point.
+Earlier would let the hook read a task text that has not yet been checked for unfilled placeholders.
+[`IP1`](../integration-points/IP1) records the file and the marker for upstream merges.
+
+## Verify
+
+```sh
+bash cortex/tests/spawn-hook.test.sh
+```
+
+The cases run the real launch script in a temporary home with upstream's fake terminal and worktree pool.
+They start no harness and no model, so what a real worker does with the section is not covered here.

@@ -1,0 +1,331 @@
+#!/usr/bin/env bash
+# cortex-spawn-hook.sh - adds the quality section to a ship worker's instructions when the worker is first launched.
+#
+# Owns: integration point IP1, the one line in bin/fm-spawn.sh that runs this
+# script before the launch file is rendered; which launches get a quality
+# section; the launch refusal under the strict mode; and the record
+# <task-data>/quality.record. cortex/bin/cortex-quality.sh owns the mode, the
+# level and the section text, and is called only through its documented
+# commands. cortex/docs/spawn-hook.md describes the behavior and how to turn
+# it off; this header owns the arguments, the output and the record format.
+#
+# Usage: cortex-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id>
+#          --instructions <file> --task-data <dir> --mode <delivery-mode>
+#          --project <dir>
+#        cortex-spawn-hook.sh -h | --help
+#
+#   --kind          the launch kind: ship, scout or secondmate
+#   --relaunch      1 when a replacement agent is launched for an existing task
+#   --task          the task id, used in messages
+#   --instructions  the worker's instruction file, as it stands before the
+#                   launch file is rendered from it
+#   --task-data     the task's data folder, an absolute path; the record and
+#                   the worker's evidence file live there
+#   --mode          the task's delivery mode (may be empty); only no-mistakes
+#                   runs the validation pipeline
+#   --project       the project folder; its last component is the project
+#                   name that quality.conf uses
+#
+# Every option is required. What a run does, in order:
+#
+#   1. Any kind but ship, and every relaunch: exits 0, having read no setting
+#      and written nothing. A relaunch reuses the instruction file as the
+#      first launch left it, so a section added then is still there.
+#   2. `cortex-quality.sh resolve` for this home and project. Mode off, which
+#      includes a home with no private layer: exits 0, silent, nothing written.
+#   3. `cortex-quality.sh floor --text` on the instruction file. The task's
+#      level is the higher of the minimum from step 2 and that level.
+#   4. Strict mode, level high, and a delivery mode other than no-mistakes:
+#      the launch is refused and nothing is written.
+#   5. `cortex-quality.sh render` appends the section `# Quality: <level>`.
+#      When the file already holds a quality section, nothing is written and
+#      that section's level stands; a high one is refused as in step 4.
+#   6. When a section was added, writes <task-data>/quality.record.
+#   7. Prints one line on standard output naming the level and why. Under the
+#      auto mode a high-risk task in a delivery mode other than no-mistakes
+#      also gets one `notice:` line on standard error.
+#
+# quality.record holds one `key=value` line per fact, the value being the rest
+# of the line:
+#
+#   level=<low|standard|high>       the level of the section that was added
+#   mode=<auto|strict>              the quality mode that applied
+#   min=<low|standard|high>         the minimum from quality.conf
+#   source=<where>                  the quality.conf line that set the mode
+#   floor=<low|standard|high>       the level the task words alone imply
+#   declared=<level>                only when the task text declares a level
+#   reason=<text>                   only when that declaration gives a reason
+#   note=<text>                     only when a declaration was ignored
+#   benchmark=<yes|no>              whether the task claims speed or size
+#   delivery=<mode>                 the delivery mode the task launched in
+#   home=<id>                       the home id used for quality.conf
+#   project=<name>                  the project name used for quality.conf
+#   match=<class> word <label>: <words>   one line per word rule that matched
+#
+# The record describes the section this script added. It is rewritten only
+# when a section is added again, and never when one was already present.
+#
+# Exit status:
+#   0  nothing to do, or the section is in place
+#   1  the launch must stop: a refusal, a malformed setting, rule or level
+#      text, or a failed write; one `error:` line on standard error says why
+#   2  usage error
+#
+# Environment:
+#   FM_HOME             the home being launched from (default: the repository
+#                       root above cortex/)
+#   FM_CONFIG_OVERRIDE  that home's config folder (default: $FM_HOME/config)
+#   CORTEX_PRIVATE_DIR, CORTEX_PRIVATE_POINTER, CORTEX_QUALITY_DIR
+#                       read by cortex-quality.sh, which owns them
+#
+# This script starts no model, no agent, no watcher and no network request.
+set -eu
+export LC_ALL=C
+
+PROG=cortex-spawn-hook
+
+usage() {
+  # The whole leading comment block, ending at the first non-comment line.
+  sed -n '2,${/^#/!q;p;}' "$0" | sed 's/^# \{0,1\}//'
+}
+
+die_usage() {  # <message>
+  echo "$PROG: $1" >&2
+  echo "usage: cortex-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id> --instructions <file> --task-data <dir> --mode <delivery-mode> --project <dir> (see --help)" >&2
+  exit 2
+}
+
+HOOK_TMP=
+hook_cleanup() {
+  [ -z "$HOOK_TMP" ] || rm -rf "$HOOK_TMP"
+}
+trap hook_cleanup EXIT
+
+# Stops the launch with one line.
+stop() {  # <message>
+  echo "error: $PROG: launch of $TASK stopped: $1" >&2
+  exit 1
+}
+
+KIND='' RELAUNCH='' TASK='' INSTRUCTIONS='' TASK_DATA='' MODE='' PROJECT=''
+SEEN=' '
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    -h|--help) usage; exit 0 ;;
+    --kind|--relaunch|--task|--instructions|--task-data|--mode|--project)
+      [ "$#" -ge 2 ] || die_usage "$1 requires a value"
+      case $SEEN in
+        *" $1 "*) die_usage "$1 was given twice" ;;
+      esac
+      SEEN="$SEEN$1 "
+      case $1 in
+        --kind) KIND=$2 ;;
+        --relaunch) RELAUNCH=$2 ;;
+        --task) TASK=$2 ;;
+        --instructions) INSTRUCTIONS=$2 ;;
+        --task-data) TASK_DATA=$2 ;;
+        --mode) MODE=$2 ;;
+        --project) PROJECT=$2 ;;
+      esac
+      shift 2 ;;
+    *) die_usage "unexpected argument '$1'" ;;
+  esac
+done
+for opt in --kind --relaunch --task --instructions --task-data --mode --project; do
+  case $SEEN in
+    *" $opt "*) ;;
+    *) die_usage "$opt is required" ;;
+  esac
+done
+[ -n "$KIND" ] || die_usage "--kind requires a value"
+case $RELAUNCH in
+  0|1) ;;
+  *) die_usage "--relaunch must be 0 or 1, found '$RELAUNCH'" ;;
+esac
+
+# Only the first launch of a ship worker is this script's business. Nothing
+# below this line runs for a scout, a secondmate or a relaunch.
+[ "$KIND" = ship ] || exit 0
+[ "$RELAUNCH" = 0 ] || exit 0
+
+[ -n "$TASK" ] || die_usage "--task requires a value"
+[ -n "$INSTRUCTIONS" ] || die_usage "--instructions requires a value"
+[ -n "$PROJECT" ] || die_usage "--project requires a value"
+case $TASK_DATA in
+  /*) ;;
+  *) die_usage "--task-data must be an absolute path, found '$TASK_DATA'" ;;
+esac
+
+HOOK_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+CODE_ROOT=$(cd "$HOOK_DIR/../.." && pwd)
+QUALITY=$HOOK_DIR/cortex-quality.sh
+[ -f "$QUALITY" ] || stop "missing $QUALITY, which decides the quality mode and level"
+
+# The quality script finds the private layer through the home, so both must
+# see the same one.
+FM_HOME=${FM_HOME:-$CODE_ROOT}
+export FM_HOME
+
+HOOK_TMP=$(mktemp -d "${TMPDIR:-/tmp}/cortex-spawn-hook.XXXXXX") \
+  || stop "cannot create a temporary folder"
+
+# Runs one quality script command and sets Q_OUT to its output. A failure
+# stops the launch with the script's own first message line.
+quality() {  # <command> [args...]
+  local rc=0 reason
+  Q_OUT=$("$BASH" "$QUALITY" "$@" 2> "$HOOK_TMP/err") || rc=$?
+  [ "$rc" -ne 0 ] || return 0
+  reason=$(sed -n '1p' "$HOOK_TMP/err")
+  reason=${reason#cortex-quality: }
+  stop "${reason:-cortex-quality.sh $1 failed with status $rc}"
+}
+
+# The value of the first <key>= line of the last quality output.
+q_value() {  # <key>
+  printf '%s\n' "$Q_OUT" | sed -n "s/^$1=//p" | sed -n '1p'
+}
+
+level_rank() {  # <level>
+  case $1 in
+    low) echo 1 ;;
+    standard) echo 2 ;;
+    high) echo 3 ;;
+    *) echo 0 ;;
+  esac
+}
+
+# Sets HOME_ID, or HOME_ID_ERROR when the home's marker cannot be trusted.
+# The derivation is cortex-private.sh's: main unless the home's
+# .fm-secondmate-home names a second mate.
+home_id() {
+  local marker=$FM_HOME/.fm-secondmate-home id=''
+  HOME_ID='' HOME_ID_ERROR=''
+  if [ -L "$marker" ]; then
+    HOME_ID_ERROR="$marker is a symbolic link, so this home's id cannot be trusted"
+  elif [ ! -e "$marker" ]; then
+    HOME_ID=main
+  elif [ ! -f "$marker" ] || [ ! -r "$marker" ]; then
+    HOME_ID_ERROR="$marker is not a readable file, so this home's id cannot be trusted"
+  else
+    IFS= read -r id < "$marker" || [ -n "$id" ] || id=
+    id=$(printf '%s' "$id" | tr -d '[:space:]')
+    case $id in
+      ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*)
+        HOME_ID_ERROR="$marker does not hold a valid second mate id" ;;
+      *) HOME_ID=$id ;;
+    esac
+  fi
+}
+
+# Refuses a high-risk task that would skip the validation pipeline under the
+# strict mode. Called only while this run has written nothing.
+strict_gate() {  # <level> <why>
+  [ "$QMODE" = strict ] && [ "$1" = high ] && [ "$MODE" != no-mistakes ] || return 0
+  stop "quality mode strict ($QSOURCE) refuses a high-risk task in delivery mode ${MODE:-none}, which does not run the validation pipeline; this task is high because $2. Launch it with --mode no-mistakes from a brief scaffolded for that mode, or correct the level as cortex/docs/spawn-hook.md describes"
+}
+
+# --- 2. the mode ------------------------------------------------------------
+
+PROJECT_NAME=$(basename "$PROJECT")
+home_id
+if [ -n "$HOME_ID" ]; then
+  quality resolve --home-id "$HOME_ID" --project "$PROJECT_NAME"
+else
+  quality resolve --project "$PROJECT_NAME"
+fi
+QMODE=$(q_value mode)
+QMIN=$(q_value min)
+QSOURCE=$(q_value source)
+case $QSOURCE in
+  'none (no private layer)'|'none (no quality.conf)') exit 0 ;;
+esac
+# With a quality.conf to read, a `home` line may apply, so the id must be known.
+[ -z "$HOME_ID_ERROR" ] || stop "$HOME_ID_ERROR"
+case $QMODE in
+  off) exit 0 ;;
+  auto|strict) ;;
+  *) stop "cortex-quality.sh resolve printed no usable mode (found '${QMODE}')" ;;
+esac
+
+# --- 3. the level -----------------------------------------------------------
+
+quality floor --text "$INSTRUCTIONS"
+FLOOR_OUT=$Q_OUT
+LEVEL=$(q_value level)
+FLOOR=$(q_value floor)
+DECLARED=$(q_value declared)
+REASON=$(q_value reason)
+NOTE=$(q_value note)
+BENCHMARK=$(q_value benchmark)
+[ "$(level_rank "$LEVEL")" -gt 0 ] && [ "$(level_rank "$FLOOR")" -gt 0 ] \
+  || stop "cortex-quality.sh floor printed no usable level (found '${LEVEL}')"
+[ "$(level_rank "$QMIN")" -gt 0 ] \
+  || stop "cortex-quality.sh resolve printed no usable minimum (found '${QMIN}')"
+
+# Why the level is what it is, for the output line and a refusal.
+if [ "$LEVEL" = "$FLOOR" ]; then
+  WHY=$(printf '%s\n' "$FLOOR_OUT" | sed -n "s/^match=$FLOOR word //p" | sed -n '1p')
+  if [ -n "$WHY" ]; then
+    WHY="its task text matches the $FLOOR rule $WHY"
+  elif [ "$BENCHMARK" = yes ]; then
+    WHY="its task text claims speed or size"
+  else
+    WHY="no rule matches its task text"
+  fi
+else
+  WHY="its task text declares $DECLARED${REASON:+ - $REASON}"
+fi
+if [ "$(level_rank "$QMIN")" -gt "$(level_rank "$LEVEL")" ]; then
+  LEVEL=$QMIN
+  WHY="the minimum for $QSOURCE is $QMIN"
+fi
+[ -z "$NOTE" ] || WHY="$WHY ($NOTE)"
+
+# --- 4 and 5. the gate and the section -------------------------------------
+
+strict_gate "$LEVEL" "$WHY"
+
+[ -d "$TASK_DATA" ] || stop "task data folder '$TASK_DATA' is not a folder"
+quality render "$INSTRUCTIONS" "$LEVEL" --task-data "$TASK_DATA"
+RENDER=$(q_value render)
+case $RENDER in
+  "added $LEVEL")
+    EFFECTIVE=$LEVEL
+    SUMMARY="quality level $LEVEL added to the instructions of $TASK (mode $QMODE from $QSOURCE): $WHY"
+    ;;
+  'present low'|'present standard'|'present high')
+    EFFECTIVE=${RENDER#present }
+    strict_gate "$EFFECTIVE" "its instructions already hold the section # Quality: $EFFECTIVE"
+    SUMMARY="the instructions of $TASK already hold the section # Quality: $EFFECTIVE, which stands (mode $QMODE from $QSOURCE)"
+    [ "$EFFECTIVE" = "$LEVEL" ] \
+      || SUMMARY="$SUMMARY; this launch would choose $LEVEL because $WHY - remove that section from $INSTRUCTIONS to have it rendered again"
+    ;;
+  *) stop "cortex-quality.sh render reported '${RENDER}' for level $LEVEL" ;;
+esac
+
+# --- 6. the record ----------------------------------------------------------
+
+if [ "$RENDER" = "added $LEVEL" ]; then
+  RECORD=$TASK_DATA/quality.record
+  RECORD_TMP=$TASK_DATA/.quality.record.$$
+  if ! {
+    printf 'level=%s\nmode=%s\nmin=%s\nsource=%s\nfloor=%s\n' \
+      "$LEVEL" "$QMODE" "$QMIN" "$QSOURCE" "$FLOOR"
+    [ -z "$DECLARED" ] || printf 'declared=%s\n' "$DECLARED"
+    [ -z "$REASON" ] || printf 'reason=%s\n' "$REASON"
+    [ -z "$NOTE" ] || printf 'note=%s\n' "$NOTE"
+    printf 'benchmark=%s\ndelivery=%s\nhome=%s\nproject=%s\n' \
+      "$BENCHMARK" "$MODE" "$HOME_ID" "$PROJECT_NAME"
+    printf '%s\n' "$FLOOR_OUT" | sed -n '/^match=/p'
+  } 2>/dev/null > "$RECORD_TMP" || ! mv -f "$RECORD_TMP" "$RECORD" 2>/dev/null; then
+    rm -f "$RECORD_TMP" 2>/dev/null
+    stop "the section # Quality: $LEVEL was added to $INSTRUCTIONS, but $RECORD could not be written"
+  fi
+fi
+
+# --- 7. the output ----------------------------------------------------------
+
+if [ "$QMODE" = auto ] && [ "$EFFECTIVE" = high ] && [ "$MODE" != no-mistakes ]; then
+  echo "notice: $PROG: $TASK is high risk and ships in delivery mode ${MODE:-none}, which does not run the validation pipeline; high-risk work belongs in --mode no-mistakes" >&2
+fi
+echo "$PROG: $SUMMARY"

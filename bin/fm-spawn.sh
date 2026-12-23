@@ -4577,6 +4577,7 @@ if [ "$KIND" = ship ] || [ "$KIND" = scout ]; then
     echo "error: $BRIEF records a Base branch line but the spawn has no --base-branch; pass the brief's base with --base-branch or re-scaffold the brief without one" >&2
     exit 1
   fi
+  [ ! -f "$SCRIPT_DIR/../cortex/bin/cortex-spawn-hook.sh" ] || FM_HOME=$FM_HOME FM_CONFIG_OVERRIDE=$CONFIG "$SCRIPT_DIR/../cortex/bin/cortex-spawn-hook.sh" --kind "$KIND" --relaunch "$RELAUNCH" --task "$ID" --instructions "$BRIEF" --task-data "$DATA/$ID" --mode "$MODE" --project "$PROJ_ABS" || exit 1 # cortex:IP1
   # Use the existing launch-brief overlay for every worker kind, including
   # pre-scope briefs and relaunches. Charters never enter this worker path.
   SOURCE_BRIEF=$BRIEF
