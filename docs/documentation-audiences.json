@@ -134,6 +134,7 @@
     {"path": "cortex/docs/configuration.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/cutover.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/error-pause.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/harnesses.md", "audience": "maintainer-verification", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/launcher.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/maintenance.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/pending.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},

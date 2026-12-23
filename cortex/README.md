@@ -102,6 +102,7 @@ Without any of them a Cortex home behaves as a Firstmate home does.
 - [`docs/configuration.md`](docs/configuration.md): every setting Cortex reads, its default, what it may hold and what removing it does.
 - [`docs/cutover.md`](docs/cutover.md): moving an installation onto Cortex, and back.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
+- [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and how it is known.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor and the update command.
 - [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
 - [`docs/pending.md`](docs/pending.md): the decisions, actions and checks that await publication, activation or approval, and the statements only a real run can confirm.

@@ -1,0 +1,323 @@
+# Harnesses: Claude Code, Pi and the Codex CLI
+
+Cortex is meant to run wherever Firstmate runs.
+This page says, for each part Cortex adds, what is known about it on Claude Code, on Pi and on the Codex CLI, and how it is known.
+Every claim carries one of five labels, and no claim is `live test` unless a dated run of that harness is listed under [Live runs](#live-runs).
+Upstream's adapters are described only where Cortex meets them, and the pages linked from each section own their details.
+
+## The labels
+
+| Label | What stands behind the claim |
+| --- | --- |
+| `automated test` | A test in this repository runs the part's real code and checks what the row claims; the harness plays no part in that behavior, so the one test stands for all three columns. |
+| `simulated test` | A test checks it against a stand-in for the harness, such as a stub command, a hook input the test wrote or a fake terminal, which shows Cortex's side and nothing about the harness's. |
+| `static inspection` | It was read from the code, or from upstream's adapter documents and verification records, on this commit, and nothing was run for the claim. |
+| `live test` | It was run in a real session of that harness, and the run is listed under [Live runs](#live-runs). |
+| `untested assumption` | It is expected to hold, and none of the above stands behind it. |
+
+A cell may add one word after its label.
+
+- `enforced`: a script refuses, or computes the result, whatever the agent does.
+- `advisory`: it is text the agent is asked to follow, and nothing notices when it is skipped.
+- `absent`: the part does nothing on that harness, and the label says how that is known.
+
+[`tests/harnesses.test.sh`](../tests/harnesses.test.sh) holds both tables below to these words, to the parts that exist in this copy, and to the list of live runs.
+
+## The parts
+
+| Row | Parts | What is claimed | Claude Code | Pi | Codex CLI | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| `launcher` | [`bin/cortex`](../bin/cortex), the setting `config/cortex-primary` | It changes to the home and replaces itself with the configured harness command, so no process of its own stays above the session, and it refuses a worker runtime's launch arguments | simulated test, enforced | simulated test, enforced | simulated test, enforced | [`tests/launcher.test.sh`](../tests/launcher.test.sh) |
+| `doctor` | [`bin/cortex-doctor.sh`](../bin/cortex-doctor.sh) | It reads git settings and records and reports whether the home updates from Cortex alone, with no harness in the path | automated test | automated test | automated test | [`tests/doctor.test.sh`](../tests/doctor.test.sh) |
+| `status` | [`bin/cortex-status.sh`](../bin/cortex-status.sh) | It reports revisions, pending updates and each worker's recorded harness from records, and starts nothing | automated test | automated test | automated test | [`tests/status.test.sh`](../tests/status.test.sh) |
+| `sync` | [`bin/cortex-sync.sh`](../bin/cortex-sync.sh), [`bin/cortex-provenance-lib.sh`](../bin/cortex-provenance-lib.sh) | It compares upstream with Cortex through git and `gh api`, in a workflow or by hand | automated test | automated test | automated test | [`tests/sync.test.sh`](../tests/sync.test.sh), [`tests/provenance-lib.test.sh`](../tests/provenance-lib.test.sh) |
+| `workflows` | [`cortex-ci.yml`](../../.github/workflows/cortex-ci.yml), [`cortex-sync-firstmate.yml`](../../.github/workflows/cortex-sync-firstmate.yml), [`cortex-sync-pstack.yml`](../../.github/workflows/cortex-sync-pstack.yml) | They run on the hosting service's runners, on a push, a pull request, a schedule or by hand, and never inside a session | automated test | automated test | automated test | [`tests/workflows.test.sh`](../tests/workflows.test.sh) |
+| `publish-check` | [`bin/cortex-publish-check.sh`](../bin/cortex-publish-check.sh), [`hooks/pre-push`](../hooks/pre-push) | Where the hook is installed, git runs it on a push, and the check refuses private paths, links, words and secrets, whichever harness made the commits | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/publish-check.test.sh`](../tests/publish-check.test.sh) |
+| `private-layer` | [`bin/cortex-private.sh`](../bin/cortex-private.sh), [`bin/cortex-private-lib.sh`](../bin/cortex-private-lib.sh), the setting `config/cortex-private` | The pointer and the home's id are read one way by every script, and the skill links are made and verified by a script | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/private-layer.test.sh`](../tests/private-layer.test.sh), [`tests/private-pointer.test.sh`](../tests/private-pointer.test.sh) |
+| `private-skill-links` | The links that `cortex private link` makes in a home's `.agents/skills/` | The harness lists a private skill whose folder is a link to a place outside the repository, and loads it when asked | untested assumption, advisory | untested assumption, advisory | untested assumption, advisory | [Private skill links](#private-skill-links) |
+| `quality-script` | [`bin/cortex-quality.sh`](../bin/cortex-quality.sh), [`quality/rules.default`](../quality/rules.default) | The mode, the level and the verdict on an evidence file are computed from files and git, with no harness among the inputs | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/quality-script.test.sh`](../tests/quality-script.test.sh) |
+| `launch-hook` | [`bin/cortex-spawn-hook.sh`](../bin/cortex-spawn-hook.sh), [`integration-points/IP1`](../integration-points/IP1) | Before the launch script fills any harness's command, a ship worker's first launch gets one quality section, an unconfigured home gets nothing, and `strict` refuses a high-level task outside the pipeline | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/spawn-hook.test.sh`](../tests/spawn-hook.test.sh), [`tests/off-identity.test.sh`](../tests/off-identity.test.sh) |
+| `quality-texts` | [`quality/low.md`](../quality/low.md), [`quality/standard.md`](../quality/standard.md), [`quality/high.md`](../quality/high.md) | The section reaches the worker as plain text inside its instructions, with no skill syntax and no tool name in it, and what it asks is advice | static inspection, advisory | static inspection, advisory | static inspection, advisory | [Worker instruction delivery](#worker-instruction-delivery), [`tests/quality-texts.test.sh`](../tests/quality-texts.test.sh) |
+| `reference-copies` | [`quality/blast-radius.md`](../quality/blast-radius.md), [`quality/benchmark.md`](../quality/benchmark.md), and the copies a launch puts in the task's data folder | Every file a section sends a worker to is inside the task's data folder, which that harness's worker can read under upstream's default launch | static inspection | static inspection | static inspection | [What a worker can read](#what-a-worker-can-read), [`tests/spawn-hook.test.sh`](../tests/spawn-hook.test.sh) |
+| `evidence-check` | The worker's own run of `cortex-quality.sh check` and `floor --diff`, its evidence file, and the line it appends when it raises its level | Under upstream's default launch the worker is given a shell that can run the script, write the evidence file and append a status line, and whether it does so is up to the worker | static inspection, advisory | static inspection, advisory | static inspection, advisory | [What a worker can run](#what-a-worker-can-run) |
+| `update-notice` | [`bin/cortex-update-notice-lib.sh`](../bin/cortex-update-notice-lib.sh), [`integration-points/IP5`](../integration-points/IP5), the switch `config/cortex-update-notice-dedupe` | The repeat test runs inside upstream's tool update check, a child of the watcher, whichever harness started that watcher | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/update-notice-repeat.test.sh`](../tests/update-notice-repeat.test.sh), [The update notice](#the-update-notice) |
+| `error-pause` | [`bin/cortex-error-pause-lib.sh`](../bin/cortex-error-pause-lib.sh), [`integration-points/IP6`](../integration-points/IP6), the switch `config/cortex-error-pause` | In Claude Code's Stop and StopFailure hook the pause between error-ended continuations grows to a ceiling, and on another primary nothing of it runs | simulated test, enforced | static inspection, absent | static inspection, absent | [`tests/error-pause.test.sh`](../tests/error-pause.test.sh), [The error pause off Claude Code](#the-error-pause-off-claude-code) |
+| `identity` | The last section of [`AGENTS.md`](../../AGENTS.md), [`integration-points/IP2`](../integration-points/IP2) | The harness loads the section with the rest of the file, and calling the product Cortex in chat is an instruction | static inspection, advisory | static inspection, advisory | static inspection, advisory | [`tests/identity.test.sh`](../tests/identity.test.sh), [Context management](#context-management) |
+| `update-skill` | [`updatecortex`](../../.agents/skills/updatecortex/SKILL.md) | The harness lists the skill beside upstream's, and what it tells the agent to run is two scripts | static inspection, advisory | static inspection, advisory | static inspection, advisory | [Skill discovery](#skill-discovery), [`tests/doctor.test.sh`](../tests/doctor.test.sh) |
+| `documentation-inventory` | [`integration-points/IP7`](../integration-points/IP7) | The lines Cortex adds to upstream's documentation inventory are read by upstream's check and by no harness | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/documentation-inventory.test.sh`](../tests/documentation-inventory.test.sh) |
+
+Three things to know when reading it.
+
+- A row labelled `automated test` in all three columns is a part that never meets a harness: a person, a workflow or another script runs it.
+  [`tests/responsibilities.test.sh`](../tests/responsibilities.test.sh) is the standing check that no Cortex script, hook line or workflow runs a harness command, the launcher's one start apart.
+- The launcher's cases start stand-ins named `claude`, `codex` and a neutral name.
+  The launcher treats the name as a command and nothing more, so the cases stand for any harness, and none of them starts a real one.
+- The launch hook's cases launch with the Codex command template.
+  The hook is not told which harness is launching, and its line runs before the launch script fills any harness's command, so the cases stand for all three; what each harness then does with the file is under [Worker instruction delivery](#worker-instruction-delivery).
+
+## The ten points
+
+Each row is one place where a harness can differ, with what Cortex adds or changes there.
+The sections below say what upstream's adapter does on each harness; all of that is `static inspection` of upstream's own pages, which hold their own dated evidence.
+
+| Point | What Cortex adds or changes | Claude Code | Pi | Codex CLI | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| `stop-hooks` | One opt-in line in the script Claude Code's Stop and StopFailure hooks run, and nothing in Pi's extensions or Codex's hook file | simulated test, enforced | static inspection, absent | static inspection, absent | [`tests/error-pause.test.sh`](../tests/error-pause.test.sh), [Stop hooks](#stop-hooks) |
+| `background-execution` | Nothing: no Cortex script waits, repeats on a timer or starts a background job | static inspection, absent | static inspection, absent | static inspection, absent | [Background polling](#background-polling) |
+| `watcher-re-arming` | Nothing new re-arms the watcher, and on Claude Code the error pause lengthens a wait the hook already makes and still delivers what it held | simulated test, enforced | static inspection, absent | static inspection, absent | [`tests/error-pause.test.sh`](../tests/error-pause.test.sh), [Watcher re-arming](#watcher-re-arming) |
+| `native-event-delivery` | No new channel and no polling: the update notice still arrives as upstream's own check notification | static inspection, absent | static inspection, absent | static inspection, absent | [Native event delivery](#native-event-delivery) |
+| `turn-completion` | Nothing: the lines Cortex adds to upstream's files touch no turn-end wiring | static inspection, absent | static inspection, absent | static inspection, absent | [Turn completion](#turn-completion) |
+| `session-ownership` | The launcher puts no process of its own between the shell and the harness, so the session lock is owned as if the harness had been typed by hand | simulated test, enforced | simulated test, enforced | simulated test, enforced | [`tests/launcher.test.sh`](../tests/launcher.test.sh), [Session ownership](#session-ownership) |
+| `context-management` | Seven lines in the always-loaded `AGENTS.md`, one section in a ship worker's instructions when the quality layer is on, and one more skill in the listing | static inspection | static inspection | static inspection | [Context management](#context-management) |
+| `tool-availability` | A worker needs only a shell with git, and write access to its task data folder and its status file, which upstream's own instructions already need | static inspection | static inspection | static inspection | [Tool availability](#tool-availability) |
+| `skill-discovery` | One tracked skill, in a home that opted in links to private skills, and no worker instruction that depends on a skill | untested assumption, advisory | untested assumption, advisory | untested assumption, advisory | [Skill discovery](#skill-discovery) |
+| `worker-instruction-delivery` | The section is appended to the instruction file before the launch file is rendered from it, so the same bytes go to every harness | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/spawn-hook.test.sh`](../tests/spawn-hook.test.sh), [Worker instruction delivery](#worker-instruction-delivery) |
+
+### Stop hooks
+
+- Claude Code: upstream's `.claude/settings.json` runs the turn-end guard, which can block a turn end, on `Stop`, and the auto-arm, which waits in the background and can wake an idle session, on `Stop` and on `StopFailure`.
+- Pi: there is no stop hook; upstream's extension listens for the end of a run and schedules at most one follow-up, and it steps aside when it cannot decide.
+- Codex CLI: upstream registers a `Stop` hook in `.codex/hooks.json` that can block once per turn, and a second entry for the opt-in native park; a Codex worker's launch asks Codex to switch its hook layer off.
+- [`turnend-guard.md`](../../docs/turnend-guard.md#harness-integrations) owns all three.
+
+Cortex adds one line to the script behind Claude Code's auto-arm, described under [The error pause off Claude Code](#the-error-pause-off-claude-code).
+[`tests/integration-points.test.sh`](../tests/integration-points.test.sh) fails when Cortex changes any other upstream file, the hook registrations and Pi's extensions included.
+
+### Background execution
+
+- Claude Code: the auto-arm hook itself stays in the background for the length of a watcher cycle.
+- Pi: the watcher extension keeps one child process attached to the Pi process.
+- Codex CLI: by default nothing runs in the background, and the model runs a bounded foreground command again and again; the opt-in native park waits in a hook instead.
+- [`watcher-continuity.md`](../../docs/watcher-continuity.md#ownership) and the [Codex park setting](../../docs/configuration.md#codex-native-stop-park-configcodex-stop-park) own these.
+
+Cortex adds none; [Background polling](#background-polling) says how that was checked.
+
+### Watcher re-arming
+
+- Claude Code: the Stop and StopFailure hook re-arms, with no model call.
+- Pi: the watcher extension re-arms, and confirms the next cycle before it delivers a notification.
+- Codex CLI: by default the model must start the next foreground checkpoint itself; with the native park the hook re-arms.
+- The [Claude](../../docs/supervision-protocols/claude.md), [Pi](../../docs/supervision-protocols/pi.md), [Codex park](../../docs/supervision-protocols/codex.md) and [Codex checkpoint](../../docs/supervision-protocols/codex-checkpoint.md) protocols own what each session is told.
+
+Cortex re-arms nothing.
+On Claude Code the error pause sets how long an error-ended continuation waits before upstream's hook delivers it, and the hook still delivers it.
+
+### Native event delivery
+
+- Claude Code: the hook's exit status 2 becomes a turn.
+- Pi: the extension sends a follow-up message into the session.
+- Codex CLI: the foreground command's output is the event; with the native park, the hook queues a message into the session's thread.
+
+Cortex adds no channel.
+The one notification it changes is the tool update notice, which stays upstream's check notification and, with the switch on, is repeated less often.
+
+### Turn completion
+
+- Claude Code: a worker's own hooks mark each turn's start and end for the supervisor.
+- Pi: an extension the launch loads from outside the worktree marks them.
+- Codex CLI: a notify program on the launch marks the turn end, and upstream records the busy state of a Codex worker as unknown.
+- The [Claude](../../.agents/skills/harness-adapters/references/harness/claude.md), [Pi](../../.agents/skills/harness-adapters/references/harness/pi.md) and [Codex](../../.agents/skills/harness-adapters/references/harness/codex.md) adapter records own these facts.
+
+Cortex adds nothing here.
+A worker's quality steps are ordinary commands inside its own turns.
+
+### Session ownership
+
+On all three harnesses one session holds the home's lock, and upstream decides ownership chiefly from the process tree above the caller.
+[`bin/fm-harness.sh`](../../bin/fm-harness.sh) owns how a harness is recognized there.
+
+The launcher is the one Cortex part on that path.
+It replaces itself with the harness, so the tree above a session is what it would be had the harness been typed by hand; a case in the launcher's test asks upstream's own detector from inside a started stand-in.
+
+### Context management
+
+- Claude Code: the harness compacts, and upstream's session-start hook prints a short digest again after a clear or a compaction.
+- Pi: upstream's extension does the same on Pi's compaction event, and keeps routine notifications in a second conversation.
+- Codex CLI: upstream delivers the digest at session start and claims no delivery after a compaction in the interactive session.
+- [`sessionstart-nudge.md`](../../docs/sessionstart-nudge.md#harness-transports) owns these.
+
+What Cortex adds to any context is small and the same on every harness.
+The identity section is seven lines of `AGENTS.md`, which Claude Code loads through `CLAUDE.md` and the others load directly.
+A ship worker's instructions gain one section when the quality layer is on, and the files it names are read only when the worker opens them.
+The `updatecortex` skill is one more entry in a harness's skill listing, and so is each private skill a home links.
+
+### Tool availability
+
+- Claude Code: a worker is launched with permission prompts bypassed, or reviewed by a model when the home selects that, and its file tools reach the worktree plus the folders the launch grants.
+- Pi: upstream records that Pi has no permission system, so a worker's tools reach everything the user can.
+- Codex CLI: a worker is launched with approvals and sandbox bypassed, unless the home selects one of two sandboxed modes.
+- A home that hides tools from its workers can launch them only on Claude Code and Pi; upstream [refuses other runtimes](../../docs/configuration.md#worker-tool-exclusions-configcrew-exclude-tools) while that list is not empty.
+
+Cortex needs no tool of its own on any harness: no plugin, no connector, no extension.
+[What a worker can read](#what-a-worker-can-read) and [What a worker can run](#what-a-worker-can-run) give the detail.
+
+### Skill discovery
+
+- Claude Code: upstream tracks `.claude/skills` as a link to `.agents/skills`, and a skill is invoked as `/<name>`.
+- Pi: upstream's live guard loads `.agents/skills` with Pi's own skill loader, and records no separate invocation form, so a skill is asked for in plain words.
+- Codex CLI: upstream records the form `$<name>` and says its built-in skills answer to it.
+- The [built-in skills table](../../docs/configuration.md#built-in-skills) and the three adapter records own these.
+
+`updatecortex` is a tracked folder beside `updatefirstmate` with the same front matter, so it is listed wherever upstream's own skills are.
+Nothing Cortex gives a worker depends on a skill: the quality section is text in its instructions, and the reference files are opened by path.
+[Private skill links](#private-skill-links) covers the linked skills, which are the reason this point is an `untested assumption`.
+
+### Worker instruction delivery
+
+- Claude Code: the launch file is published as a record in the home's state folder, and the launch prompt is one line that names it; a statement added to the system prompt marks that record and the task's inbox as first-party.
+- Pi: the launch file is passed, encoded, as one argument of the launch command.
+- Codex CLI: the same one argument.
+- [`bin/fm-spawn.sh`](../../bin/fm-spawn.sh) owns the launch commands.
+
+The launch file is a copy of the task's instruction file, taken after the Cortex hook has run.
+So the section is in the bytes each harness is handed, and no step of the delivery is Cortex's.
+What a real worker does with the section is not shown by any test here.
+
+## What a worker can read
+
+The level texts send a worker to files: the high text, the two reference files and its own evidence file.
+A launch puts a copy of each text and reference file in the task's data folder, where the evidence file also lives, on every harness alike, because the hook does not know the harness.
+
+- Claude Code: the file tools are checked against the worktree and the folders the launch grants, which are the home's operational inbox, the task's inbox, the task's data folder and the code root's skills folder.
+  The copies are inside the third.
+  The code root's `cortex/quality/` folder is not granted, which is why the copies exist; upstream's [permission mode section](../../docs/configuration.md#claude-permission-mode-configclaude-permission-mode) describes what a read outside the grants can do.
+- Pi: nothing limits what a worker reads, so the copies are reachable, and so are the stored texts.
+- Codex CLI: under the default launch nothing limits reads either.
+  Under the two sandboxed modes upstream's pages describe limits on writes outside the worktree and on the network, and record a worker in one of them reading its inbox outside the worktree; that a worker reads the copies there is an `untested assumption`.
+
+## What a worker can run
+
+The standard and high texts ask a worker to run the quality script, to write lines into its evidence file, and to append one line to its status file when it raises its level.
+The script needs bash, git and the standard text tools, reads the repository and the evidence file, and writes only a temporary folder.
+The status line is the same append upstream's instructions give every worker.
+
+- Claude Code: the worker has a shell, and its commands run without a prompt, or after a model's review in the reviewed mode.
+  The evidence file is in a granted folder.
+- Pi: the worker has a shell and no permission system.
+- Codex CLI: under the default launch the worker has a shell with no sandbox.
+  Under [automatic approval review](../../docs/configuration.md#codex-automatic-approval-review) a write outside the worktree goes to a reviewer first; upstream [records](../../docs/verification/runtime-backends.md#codex-automatic-approval-review) a worker appending its status file that way.
+  Under the [restricted mode](../../docs/configuration.md#codex-permission-mode-configcodex-permission-mode) upstream says a status report waits for a person's approval, and the evidence file and the raise line are writes of the same kind.
+
+On every harness these steps are advice.
+The verdict the script prints is computed, and nothing makes a worker ask for it.
+
+## The error pause off Claude Code
+
+The error pause is one line in `bin/fm-claude-stop-autoarm.sh`, the script behind Claude Code's `Stop` and `StopFailure` hooks, and it runs only in a home that has `config/cortex-error-pause`.
+
+- A home whose primary is the Codex CLI gets nothing, by construction: Codex reads its hooks from `.codex/hooks.json`, which never names that script.
+- A home whose primary is Pi gets nothing either: Pi reads no Claude Code settings, and its turn end belongs to upstream's extension.
+- One case reaches the script from Pi: a Pi extension that replays Claude Code's hooks.
+  Upstream's script recognizes such a call by the session path in the hook's input and ends before Cortex's line.
+  When that input cannot be read, upstream's script goes on and Cortex's line with it, where all it can do is set how long an error-ended continuation waits and add one line to it.
+- The switch file is harmless in such a home: nothing reads it.
+
+Upstream registers a `StopFailure` hook for Claude Code only.
+Its Pi and Codex adapters have no counterpart on this commit, so there is no place on those harnesses where the same pause could be added without new upstream code.
+
+## The update notice
+
+The hooked check is `bin/fm-tool-update-check.sh`.
+Once it is armed, the watcher runs it as a child on its regular sweep of the home's checks.
+The watcher is one script on every primary; only what starts each of its cycles differs.
+So the repeat test is reached on all three harnesses, in a home that armed the check and has `config/cortex-update-notice-dedupe`.
+Its result reaches the session as upstream's check notification, by each harness's own delivery.
+
+The test runs the real check with no watcher and no harness, which is why its row says `automated test`.
+That the watcher runs the check on Pi and on the Codex CLI as it does on Claude Code is `static inspection`: it is the same watcher.
+
+## Private skill links
+
+`cortex private link` puts, for each private skill a home is given, a link in that home's `.agents/skills/` to the skill's folder in the private layer, which is outside every repository copy.
+
+- Claude Code: upstream [records](../../docs/verification/stow-memory.md) that a skill folder hidden from git is still listed and loaded, and it ships one entry of that folder, a plugin, as a link to a place inside the repository.
+  A link to a folder outside the repository is not covered by either.
+  Claude Code keeps skill descriptions within a share of the context, and drops the least-used first, so each linked skill competes with upstream's own.
+- Pi: upstream loads the folder's skills with Pi's own loader in a live guard.
+  Whether that loader follows a link out of the repository is not recorded.
+- Codex CLI: upstream records how a skill is invoked and not which folders are searched.
+
+So on all three a linked private skill is an `untested assumption`.
+The links are made in a home, so they are for that home's own session.
+A worker runs in a project's worktree, which has its own skills folder, and nothing Cortex gives a worker depends on a skill.
+
+## The launcher and the other `cortex`
+
+`cortex` with no argument, or `cortex start`, runs `cd <home>` and then the command named in `config/cortex-primary`, or `claude` when that file is absent, with the caller's environment and whatever follows `start`.
+
+- With `pi` in that file it starts `pi` in the home, which is the command upstream gives for a Pi primary under [install and launch](../../docs/configuration.md#install-and-launch).
+  Pi then asks once to trust the project and loads upstream's extensions.
+- With `codex` it starts `codex` in the home.
+  Upstream's Codex hooks find the home from the working directory, which the launcher has set, and the choice of the native park is read when the session starts.
+- The file holds a command name and nothing else.
+  A harness that upstream starts with a marker in the environment, such as the signed Pi wrapper, needs that marker set by the caller, as in `FM_PI_HARNESS=pi-signed cortex`.
+  Without `start` nothing is passed on, and an option the launcher does not know is refused.
+
+Upstream also supports a worker runtime named `cortex`, and that does not depend on which harness the primary is.
+
+- With the launcher's link first on the PATH, a worker launch on that runtime reaches the launcher, which refuses it in one line and starts nothing.
+- With that runtime first on the PATH, the name no longer starts the launcher.
+- So a machine uses the name for one of the two; [launcher](launcher.md#the-other-cortex) says how to choose.
+
+Nothing in Cortex holds a home to its present primary.
+The primary is named in one file that only the launcher reads, and removing the file restores the default.
+After a switch away from Claude Code the error pause goes quiet, the linked skills and the update skill are found by the new harness's own rules, and every other part behaves as before.
+What changes with the primary beyond that is upstream's: its supervision protocol, its hooks and its settings for that harness.
+
+## Background polling
+
+Cortex adds no background polling on any harness.
+
+- No script under `cortex/bin/` or `cortex/hooks/` calls a wait, repeats on a timer, puts a command in the background or installs a scheduled job; this commit was searched for each.
+  Every loop in them ends with its input: the lines of a file, the arguments, or a count.
+- The update notice fix runs inside a sweep the watcher already makes.
+- The error pause changes the length of a wait that upstream's hook already makes, inside a hook run that already exists.
+- The two sync workflows run once a day on the hosting service's schedule, and by hand.
+  They are the only scheduled thing Cortex adds, and they run on no machine of the owner's and in no session.
+
+[`tests/responsibilities.test.sh`](../tests/responsibilities.test.sh) is evidence for a narrower thing, that Cortex starts nothing.
+It fails when a Cortex script, a line Cortex adds to an upstream script, or a Cortex workflow runs the pipeline, a harness, one of upstream's commands, a forge tool other than `gh api`, a `gh api` request that asks for a review or starts a run, or a program that reaches the network directly.
+It does not look for a wait, a timed loop or a background job, and it cannot follow a command held in a variable.
+So the first bullet above is `static inspection`, not a test.
+
+## What can be claimed
+
+No session of any harness was started for this page, so nothing on it is a `live test`.
+It was written on 2026-12-23 on a machine where `command -v` found Claude Code 2.1.353 and found neither `pi` nor `codex`.
+Upstream's pages carry their own live evidence for their adapters, at the versions each records; this page repeats none of it as Cortex's.
+
+### Live runs
+
+| Harness | Version | Date | Rows |
+| --- | --- | --- | --- |
+
+There are none yet.
+To record one, add a line with the harness as its column above names it, the version it printed, the date as `YYYY-MM-DD`, and the names of the rows the run showed, in backticks.
+Then change those cells to `live test`; the test accepts a `live test` cell only when such a line names its row and its harness.
+
+### What would turn each open claim into a tested one
+
+For Claude Code, one ship worker launched from a disposable home with the quality layer on would show the delivery, the read of a copy and the worker's own run of the check, and the same home's primary session would show the skill listing.
+
+| Row | On Pi | On the Codex CLI |
+| --- | --- | --- |
+| `launcher` | Start `cortex` in a disposable home whose `config/cortex-primary` holds `pi`, and run upstream's opt-in Pi primary test there. | Start `cortex` in a disposable home whose `config/cortex-primary` holds `codex`, and confirm upstream's session-start digest arrives. |
+| `quality-texts` | Launch one ship worker on Pi with the quality layer on, and read the section back from its first turn. | Launch one ship worker on the Codex CLI with the quality layer on, and read the section back from its first turn. |
+| `reference-copies` | In that worker, open a file the section names. | In that worker, open a file the section names, once under the default launch and once under each sandboxed mode. |
+| `evidence-check` | In that worker, run the check, write the evidence file and append the raise line. | The same, once under the default launch and once under each sandboxed mode. |
+| `error-pause` | End a turn of a Pi primary in an opted-in home, with and without a Claude-hook compatibility extension, and confirm the pause record is never written. | End a turn of a Codex primary in an opted-in home and confirm the pause record is never written. |
+| `identity` | Ask a Pi primary in a Cortex home what the product is called. | Ask a Codex primary in a Cortex home what the product is called. |
+| `update-skill` | Ask a Pi primary to list its skills, and to run the update on a home that has nothing to update. | Type `$updatecortex` in a Codex primary on a home that has nothing to update. |
+| `private-skill-links` | Link one harmless private skill into a disposable home, start Pi there and ask for the skill by name. | Link one harmless private skill into a disposable home, start the Codex CLI there and invoke the skill by name. |
+
+Installing a harness is the machine owner's step.
+A second harness is tried in its own disposable home, never by switching a home that is in use.
+
+## Verify
+
+```sh
+bash cortex/tests/harnesses.test.sh
+```
+
+The test reads this page and runs none of the parts.
+It fails when a script, a hook, a quality file, an integration point, a workflow or a skill that Cortex holds has no row, when a cell holds anything but one label and at most one of the three words, when a `live test` cell has no matching live run, or when a row labelled as tested names no test that exists.
