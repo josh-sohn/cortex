@@ -632,9 +632,11 @@ test_every_named_path_is_inside_the_task_data() {
     REACHED_FILE="$TMP_ROOT/unit/names$n/reached"
     : > "$REACHED_FILE"
     check_named_paths "$level" "$section"
-    # What was copied is exactly what the section leads to.
-    assert_equals "$(sort "$REACHED_FILE")" "$(find "$UNIT_DATA/quality" -type f | sort)" \
-      "level $level: the copies in the task data folder are not exactly the files the section leads to"
+    # What was copied is exactly what the section leads to, and the level's
+    # own text, which the evidence check reads.
+    assert_equals "$( { cat "$REACHED_FILE"; printf '%s\n' "$UNIT_DATA/quality/$level.md"; } | sort -u)" \
+      "$(find "$UNIT_DATA/quality" -type f | sort)" \
+      "level $level: the copies in the task data folder are not exactly the level's text and the files the section leads to"
     # A worker that raises its level follows the high text, so one of the
     # copies the section leads to must be it.
     high_text=''
@@ -818,6 +820,41 @@ test_unwritable_task_data_stops_the_launch() {
   pass "a task data folder that cannot be written: the launch stops with one line, before the section when the copies fail and after it when the record does, and the next attempt keeps the section it finds"
 }
 
+# A record is moved into its place, and a move onto a folder would put the
+# file inside the folder and report success with no record written.
+test_a_folder_in_the_records_place_stops_the_launch() {
+  local p="$TMP_ROOT/private-record-folder" kind
+  make_private "$p" 'default auto'
+  for kind in folder link-to-a-folder; do
+    unit_case "record-$kind" "$STANDARD_TASK"
+    if [ "$kind" = folder ]; then
+      mkdir "$UNIT_DATA/quality.record"
+    else
+      mkdir "$TMP_ROOT/unit/record-$kind/elsewhere"
+      ln -s "$TMP_ROOT/unit/record-$kind/elsewhere" "$UNIT_DATA/quality.record"
+    fi
+    run_hook_as "$p" ship 0 local-only
+    expect_code 1 "$STATUS" "a $kind where the record belongs should stop the launch"
+    assert_equals "1|" "$(printf '%s\n' "$ERR" | grep -c .)|$OUT" "$kind: the stop should be one line and nothing else"$'\n'"$ERR"
+    assert_contains "$ERR" "error: cortex-spawn-hook: launch of unit-task stopped: '$UNIT_DATA/quality.record', where the quality record belongs, is a folder" \
+      "$kind: the message should name what is in the record's place"
+    cmp -s "$TMP_ROOT/unit/record-$kind/brief.before" "$UNIT_FILE" || fail "$kind: the stopped run changed the instruction file"
+    assert_absent "$UNIT_DATA/quality" "$kind: the stopped run copied reference files"
+    assert_equals '' "$(find "$UNIT_DATA/quality.record/" "$TMP_ROOT/unit/record-$kind" -name '.quality.record.*')" \
+      "$kind: the stopped run left its unfinished record behind"
+  done
+
+  # With the folder gone the launch goes through and the record is a file.
+  rmdir "$TMP_ROOT/unit/record-link-to-a-folder/elsewhere"
+  rm -f "$UNIT_DATA/quality.record"
+  run_hook_as "$p" ship 0 local-only
+  expect_code 0 "$STATUS" "the next attempt should succeed: $ERR"
+  [ -f "$UNIT_DATA/quality.record" ] && [ ! -L "$UNIT_DATA/quality.record" ] || fail "the next attempt left no record file"
+  assert_grep 'level=standard' "$UNIT_DATA/quality.record" "the record should hold the level"
+  assert_equals 1 "$(quality_headings "$UNIT_FILE")" "quality sections after the next attempt"
+  pass "a folder where the record belongs: the launch stops with one line before anything is written, and the next attempt writes the section and the record"
+}
+
 test_home_and_project_lines_select_the_mode() {
   local p="$TMP_ROOT/private-lines"
   make_private "$p" 'default off' 'home main auto' 'home docs-mate strict min=high' 'project notes off'
@@ -897,5 +934,6 @@ fm_test_run \
   test_strict_refuses_high_risk_outside_the_pipeline \
   test_a_second_first_launch_keeps_the_section \
   test_unwritable_task_data_stops_the_launch \
+  test_a_folder_in_the_records_place_stops_the_launch \
   test_home_and_project_lines_select_the_mode \
   test_usage

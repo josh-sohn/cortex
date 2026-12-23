@@ -866,7 +866,9 @@ cs_pstack() {
       die "$where tracks another repository or directory than Cortex $CS_CORTEX_BRANCH; a person reconciles the two"
   fi
 
-  last=$(jq -r .last_detected.tree "$record")
+  # $record is the record the library checked last, main's or the proposal
+  # branch's, so its values are this record's.
+  last=$CORTEX_PROVENANCE_PS_DETECTED_TREE reviewed=$CORTEX_PROVENANCE_PS_REVIEWED
   if [ "$tree" = "$last" ]; then
     if [ "$base" = "$CS_MAIN" ]; then
       echo "cortex-sync pstack: nothing new: $PS_ID $PS_DIR at tree $(cs_short "$tree") is the last detected one"
@@ -883,7 +885,6 @@ cs_pstack() {
     return 0
   fi
 
-  reviewed=$(jq -r .last_reviewed.commit "$record")
   ps_git rev-parse -q --verify "$reviewed^{commit}" >/dev/null ||
     die "the last reviewed commit $(cs_short "$reviewed") is not in the history of $PS_ID"
   reviewed_tree=$(ps_tree "$reviewed:$PS_DIR") ||

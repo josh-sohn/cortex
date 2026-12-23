@@ -8,11 +8,16 @@
 # and no end, and an expired sign-in was retried the same way although no retry
 # can repair it. These cases pin the changed behavior: consecutive errors are
 # spaced further and further apart up to a ceiling, one ordinary Stop puts the
-# spacing back, and a sign-in failure is retried only at that ceiling, with one
-# line saying so. They also pin what must not change: an ordinary Stop behaves as it
-# always did, a paused continuation is still delivered, and the hook is exactly
-# upstream's in a home that did not opt in with config/cortex-error-pause,
-# whether or not the Cortex file is there.
+# spacing back, and an error that needs a person, a sign-in failure first of
+# all, is retried only at that ceiling, with one line that names it and says
+# what to look at first. A firing that ends a failed turn also hands what it starts a
+# longer hand-back retry interval, its pause plus upstream's cooldown, so that
+# upstream's hand-back owner does not ring inside the pause; the cases here pin
+# the value, and cortex/tests/error-pause-handback.test.sh runs it against
+# upstream's real host and owner. They also pin what must not change: an
+# ordinary Stop behaves as it always did, a paused continuation is still
+# delivered, and the hook is exactly upstream's in a home that did not opt in
+# with config/cortex-error-pause, whether or not the Cortex file is there.
 #
 # The seams are the hook's own, as tests/fm-claude-stop-autoarm.test.sh uses
 # them: the hook runs as a child of a fake harness (a bash symlink named
@@ -41,7 +46,8 @@ fm_git_identity fmtest fmtest@example.invalid
 # Nothing from the caller's environment may bend a run's timing; each case sets
 # what it needs.
 unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN CORTEX_ERROR_PAUSE_MAX FM_GUARD_GRACE \
-  FM_CLAUDE_AUTOARM_ATTEMPTS FM_ARM_SUCCESSOR_CONFIRM_TIMEOUT FM_CLAUDE_TURNEND_BLOCK_BUDGET
+  FM_CLAUDE_AUTOARM_ATTEMPTS FM_ARM_SUCCESSOR_CONFIRM_TIMEOUT FM_CLAUDE_TURNEND_BLOCK_BUDGET \
+  FM_SUPERVISION_HANDOFF_RETRY_SECONDS
 
 FAKEBIN=$(fm_fakebin "$TMP_ROOT/fakebin")
 BASH_BIN=$(command -v bash) || fail "bash is not on PATH"
@@ -97,6 +103,35 @@ printf 'supervision-host: the away session could not take this wake: fixture; th
 exit 0
 SH
   chmod +x "$1/bin/fm-supervision-host.sh"
+}
+
+# The same stand-in, keeping the environment each run was started with: one
+# file per run, $FM_HOME/host-env/<n>. The host is what starts upstream's
+# hand-back owner, so what the host is given is what that owner is given.
+write_recording_host_fixture() {  # <dir>
+  mkdir -p "$1/host-env"
+  cat > "$1/bin/fm-supervision-host.sh" <<'SH'
+#!/usr/bin/env bash
+n=$(( $(find "$FM_HOME/host-env" -type f | wc -l) + 1 ))
+env > "$FM_HOME/host-env/$n"
+printf 'pending:downtime:fixture-generation\n' > "$FM_HOME/state/.watcher-down"
+touch "$FM_HOME/state/.last-watcher-beat"
+printf 'signal: fixture.status\n'
+printf 'supervision-host: the away session could not take this wake: fixture; this wake is yours\n'
+exit 0
+SH
+  chmod +x "$1/bin/fm-supervision-host.sh"
+}
+
+# The hand-back retry interval the host's run <n> was started with, or "unset".
+host_retry() {  # <dir> <n>
+  local file="$1/host-env/$2"
+  [ -f "$file" ] || { printf 'no-run\n'; return 0; }
+  if grep -q '^FM_SUPERVISION_HANDOFF_RETRY_SECONDS=' "$file"; then
+    sed -n 's/^FM_SUPERVISION_HANDOFF_RETRY_SECONDS=//p' "$file"
+  else
+    printf 'unset\n'
+  fi
 }
 
 # make_home <name> <kind>: a primary home with one task in flight and the
@@ -401,13 +436,19 @@ test_a_stop_that_defers_to_a_parked_firing_still_resets() {
 
 # --- sign-in failure ----------------------------------------------------------
 
-sign_in_lines() {  # <hook output>
-  printf '%s\n' "$1" | grep -c '^firstmate sign-in failure - ' || true
+# How many times the hook's output holds the one line for an error that needs
+# a person.
+person_lines() {  # <hook output>
+  printf '%s\n' "$1" | grep -c '^firstmate needs a person - ' || true
 }
 
 # A sign-in failure is never given up on: supervision has to come back by
 # itself once somebody signs in. It is retried at the ceiling from the first
-# continuation that failed that way, and that one continuation says so.
+# continuation that failed that way, and that one continuation says so. The
+# value Claude Code sends for it also covers a revoked sign-in, a missing
+# credential, an organization sign-in and a request refused on the way, so the
+# line must hold for all of them: it promises nothing about signing in, and it
+# says what to look at first.
 test_signin_failure_is_retried_at_the_ceiling_and_says_so_once() {
   local dir payload out status step
   dir=$(make_home signin cortex) || fail "could not build the fixture home"
@@ -416,23 +457,28 @@ test_signin_failure_is_retried_at_the_ceiling_and_says_so_once() {
   # The first sign-in failure is retried like any other error, and says nothing.
   expect_delivered_at_once "$dir" "$payload" "first sign-in failure"
   expect_record "$dir" 0 300 none "first sign-in failure"
-  [ "$(sign_in_lines "$LAST_OUT")" -eq 0 ] || fail "a first sign-in failure must not print the sign-in line: $LAST_OUT"
+  [ "$(person_lines "$LAST_OUT")" -eq 0 ] || fail "a first sign-in failure must not print the sign-in line: $LAST_OUT"
 
   # That continuation failed the same way: straight to the ceiling, not to the
   # next step of the growing pause, with the one line.
   age_marker "$dir" "$LONG_AGO"
   expect_delivered_at_once "$dir" "$payload" "second sign-in failure"
   expect_record "$dir" 1 900 announced "second sign-in failure"
-  [ "$(sign_in_lines "$LAST_OUT")" -eq 1 ] || fail "the first continuation paced at the ceiling must carry exactly one sign-in line: $LAST_OUT"
-  assert_contains "$LAST_OUT" "only every 900 seconds until somebody signs in" "the line must say how often a retry is made and what ends it"
+  [ "$(person_lines "$LAST_OUT")" -eq 1 ] || fail "the first continuation paced at the ceiling must carry exactly one sign-in line: $LAST_OUT"
+  [ "$(record_field "$dir" kind)" = authentication_failed ] || fail "the record must name the error the line was printed for: $(cat "$(record_of "$dir")")"
+  assert_contains "$LAST_OUT" "ended in authentication_failed" "the line must name the error value"
+  assert_contains "$LAST_OUT" "only every 900 seconds until one is answered" "the line must say how often a retry is made and what ends it"
   assert_contains "$LAST_OUT" "resumes by itself" "the line must say that no message is needed"
+  assert_contains "$LAST_OUT" "first at this session's sign-in" "the line must say what to look at first"
+  assert_contains "$LAST_OUT" "a network or policy block" "the line must also hold for a request that signing in does not repair"
+  assert_not_contains "$LAST_OUT" "until somebody signs in" "the line must not promise that signing in ends it"
 
   # Every later sign-in failure is still retried, at the ceiling, and silently.
   for step in 3 4 5 6; do
     age_marker "$dir" "$LONG_AGO"
     expect_delivered_at_once "$dir" "$payload" "sign-in failure $step"
     expect_record "$dir" $(( step - 1 )) 900 told "sign-in failure $step"
-    [ "$(sign_in_lines "$LAST_OUT")" -eq 0 ] || fail "sign-in failure $step: the line must not be repeated: $LAST_OUT"
+    [ "$(person_lines "$LAST_OUT")" -eq 0 ] || fail "sign-in failure $step: the line must not be repeated: $LAST_OUT"
   done
   [ "$(arm_runs "$dir")" -eq 6 ] || fail "every one of the 6 sign-in failures must have armed, saw $(arm_runs "$dir")"
 
@@ -448,7 +494,7 @@ test_signin_failure_is_retried_at_the_ceiling_and_says_so_once() {
   expect_record "$dir" 0 300 none "sign-in failure in a new episode"
   age_marker "$dir" "$LONG_AGO"
   expect_delivered_at_once "$dir" "$payload" "second sign-in failure in a new episode"
-  [ "$(sign_in_lines "$LAST_OUT")" -eq 1 ] || fail "a new episode must print the sign-in line again: $LAST_OUT"
+  [ "$(person_lines "$LAST_OUT")" -eq 1 ] || fail "a new episode must print the sign-in line again: $LAST_OUT"
 
   pass "error pause: a sign-in failure is retried at the ceiling and says so once"
 }
@@ -471,7 +517,7 @@ test_signin_ceiling_is_waited_then_delivered() {
   expect_record "$dir" 1 6 announced "second sign-in failure"
   [ "$elapsed" -ge 4 ] || fail "the second sign-in failure must wait out the ceiling, took ${elapsed}s"
   expect_code 2 "$status" "a sign-in retry that waited out the ceiling must still be delivered"
-  [ "$(sign_in_lines "$out")" -eq 1 ] || fail "the delayed retry must carry the sign-in line: $out"
+  [ "$(person_lines "$out")" -eq 1 ] || fail "the delayed retry must carry the sign-in line: $out"
   assert_contains "$out" "stale: fixture-win actionable" "the delayed retry must carry the arm's reason"
 
   pass "error pause: a sign-in retry waits out the ceiling and is still delivered"
@@ -491,15 +537,107 @@ test_another_error_goes_back_to_the_growing_pause() {
 
   age_marker "$dir" "$LONG_AGO"
   expect_delivered_at_once "$dir" "$(failure_payload server_error)" "an error of another kind"
-  [ "$(sign_in_lines "$LAST_OUT")" -eq 0 ] || fail "an error of another kind must not carry the sign-in line: $LAST_OUT"
+  [ "$(person_lines "$LAST_OUT")" -eq 0 ] || fail "an error of another kind must not carry the sign-in line: $LAST_OUT"
   expect_record "$dir" 2 600 none "an error of another kind"
 
   age_marker "$dir" "$LONG_AGO"
   expect_delivered_at_once "$dir" "$payload" "a sign-in failure after the other error"
-  [ "$(sign_in_lines "$LAST_OUT")" -eq 1 ] || fail "a sign-in failure after another kind of error must be announced again: $LAST_OUT"
+  [ "$(person_lines "$LAST_OUT")" -eq 1 ] || fail "a sign-in failure after another kind of error must be announced again: $LAST_OUT"
   expect_record "$dir" 3 900 announced "a sign-in failure after the other error"
 
   pass "error pause: an error of another kind goes back to the growing pause"
+}
+
+# Three more error values name a cause no retry repairs by itself, by the
+# vendor's own error reference: an organization that does not accept the
+# sign-in, a held account, and cloud credentials that did not load. Each is
+# treated as a sign-in failure is: straight to the ceiling, with one line that
+# names the value and says what to look at, and silently from then on.
+test_other_errors_that_need_a_person_are_retried_at_the_ceiling() {
+  local kind hint dir payload
+  for kind in oauth_org_not_allowed account_on_hold cloud_credential_error; do
+    case "$kind" in
+      oauth_org_not_allowed) hint="does not accept subscription sign-ins" ;;
+      account_on_hold) hint="is on hold" ;;
+      cloud_credential_error) hint="cloud provider's credentials did not load" ;;
+    esac
+    dir=$(make_home "person-$kind" cortex) || fail "could not build the fixture home"
+    payload=$(failure_payload "$kind")
+
+    expect_delivered_at_once "$dir" "$payload" "$kind: first failure"
+    expect_record "$dir" 0 300 none "$kind: first failure"
+    [ "$(person_lines "$LAST_OUT")" -eq 0 ] || fail "$kind: a first failure must not print the line: $LAST_OUT"
+
+    age_marker "$dir" "$LONG_AGO"
+    expect_delivered_at_once "$dir" "$payload" "$kind: second failure"
+    expect_record "$dir" 1 900 announced "$kind: second failure"
+    [ "$(record_field "$dir" kind)" = "$kind" ] || fail "$kind: the record must name the error the line was printed for: $(cat "$(record_of "$dir")")"
+    [ "$(person_lines "$LAST_OUT")" -eq 1 ] || fail "$kind: the first continuation paced at the ceiling must carry exactly one line: $LAST_OUT"
+    assert_contains "$LAST_OUT" "ended in $kind." "$kind: the line must name the error value"
+    assert_contains "$LAST_OUT" "$hint" "$kind: the line must say what to look at"
+    assert_contains "$LAST_OUT" "only every 900 seconds until one is answered" "$kind: the line must say how often a retry is made and what ends it"
+
+    age_marker "$dir" "$LONG_AGO"
+    expect_delivered_at_once "$dir" "$payload" "$kind: third failure"
+    expect_record "$dir" 2 900 told "$kind: third failure"
+    [ "$(person_lines "$LAST_OUT")" -eq 0 ] || fail "$kind: the line must not be repeated: $LAST_OUT"
+  done
+  pass "error pause: an organization that refuses the sign-in, a held account and cloud credentials that do not load are each retried at the ceiling, with one line naming the error"
+}
+
+# When one such error follows another, the cause changed: the new one gets its
+# own line, once.
+test_another_error_that_needs_a_person_is_announced_by_its_own_line() {
+  local dir
+  dir=$(make_home person-change cortex) || fail "could not build the fixture home"
+
+  expect_delivered_at_once "$dir" "$(failure_payload authentication_failed)" "first sign-in failure"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$(failure_payload authentication_failed)" "second sign-in failure"
+  assert_contains "$LAST_OUT" "ended in authentication_failed." "the sign-in failure must be announced"
+
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$(failure_payload account_on_hold)" "a held account after the sign-in failures"
+  [ "$(person_lines "$LAST_OUT")" -eq 1 ] || fail "an error with another cause must be announced by a line of its own: $LAST_OUT"
+  assert_contains "$LAST_OUT" "ended in account_on_hold." "the new line must name the new error value"
+  expect_record "$dir" 2 900 announced "a held account after the sign-in failures"
+  [ "$(record_field "$dir" kind)" = account_on_hold ] || fail "the record must name the new error: $(cat "$(record_of "$dir")")"
+
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$(failure_payload account_on_hold)" "the held account again"
+  [ "$(person_lines "$LAST_OUT")" -eq 0 ] || fail "the line for the held account must not be repeated: $LAST_OUT"
+  expect_record "$dir" 3 900 told "the held account again"
+
+  pass "error pause: when another error that needs a person follows, it is announced by its own line, once"
+}
+
+# Every other value keeps the growing pause and prints nothing: a billing
+# error, which the vendor's documentation does not tie to a cause only a
+# person removes, a value this file has never heard of, and a failure that
+# names no error at all. After one failed continuation the pause is still
+# upstream's, where an error that needs a person would already be at the
+# ceiling.
+test_other_error_values_keep_the_growing_pause() {
+  local kind dir payload
+  for kind in billing_error rate_limit unknown a_value_nobody_documented none-given; do
+    dir=$(make_home "other-$kind" cortex) || fail "could not build the fixture home"
+    if [ "$kind" = none-given ]; then
+      payload='{"session_id":"sess-cortex","hook_event_name":"StopFailure"}'
+    else
+      payload=$(failure_payload "$kind")
+    fi
+    expect_delivered_at_once "$dir" "$payload" "$kind: first failure"
+    age_marker "$dir" "$LONG_AGO"
+    expect_delivered_at_once "$dir" "$payload" "$kind: second failure"
+    expect_record "$dir" 1 300 none "$kind: second failure"
+    [ "$(record_field "$dir" kind)" = none ] || fail "$kind: the record must name no error: $(cat "$(record_of "$dir")")"
+    [ "$(person_lines "$LAST_OUT")" -eq 0 ] || fail "$kind: an error that is not singled out must not print the line: $LAST_OUT"
+    age_marker "$dir" "$LONG_AGO"
+    expect_delivered_at_once "$dir" "$payload" "$kind: third failure"
+    expect_record "$dir" 2 600 none "$kind: third failure"
+    [ "$(person_lines "$LAST_OUT")" -eq 0 ] || fail "$kind: an error that is not singled out must not print the line: $LAST_OUT"
+  done
+  pass "error pause: a billing error, an unknown value and a failure that names no error keep the growing pause and print no line"
 }
 
 # --- the supervision host -----------------------------------------------------
@@ -533,18 +671,123 @@ test_the_supervision_host_path_is_paced_the_same() {
   age_marker "$dir" "$LONG_AGO"
   out=$(run_hook "$dir" "$payload"); status=$?
   expect_code 2 "$status" "a sign-in failure must be retried through the host path"
-  [ "$(sign_in_lines "$out")" -eq 1 ] || fail "the first sign-in retry at the ceiling must carry exactly one sign-in line: $out"
+  [ "$(person_lines "$out")" -eq 1 ] || fail "the first sign-in retry at the ceiling must carry exactly one sign-in line: $out"
   assert_contains "$out" "supervision-host: the away session could not take this wake" "the retry must still carry the host's hand-back"
   expect_record "$dir" 3 900 announced "sign-in failure after three errors"
   runs_before=$(wc -l < "$dir/state/host-ran" | tr -d ' ')
   age_marker "$dir" "$LONG_AGO"
   out=$(run_hook "$dir" "$payload"); status=$?
   expect_code 2 "$status" "a later sign-in failure must still be retried through the host path"
-  [ "$(sign_in_lines "$out")" -eq 0 ] || fail "the sign-in line must not be repeated: $out"
+  [ "$(person_lines "$out")" -eq 0 ] || fail "the sign-in line must not be repeated: $out"
   expect_record "$dir" 4 900 told "second sign-in failure"
   [ "$(wc -l < "$dir/state/host-ran" | tr -d ' ')" -eq $(( runs_before + 1 )) ] || fail "a later sign-in failure must run the supervision host again"
 
   pass "error pause: with the supervision host running the cycle, the pause and the sign-in retry are the same"
+}
+
+# --- the hand-back retry ------------------------------------------------------
+
+# The rule by itself: the pause plus upstream's cooldown, exported, and an
+# interval the session already set at least that long is kept. A value the
+# owner itself would not accept (empty, a leading 0, not a number) is no
+# interval to keep. Nothing is printed: in the hook, standard error is the
+# banner a continuation carries.
+test_handback_retry_is_the_pause_plus_the_cooldown_and_is_never_lowered() {
+  local got
+  got=$(bash -c '
+    . "$1"
+    show() {  # <pause> <base>: the value a child process sees afterwards
+      cortex_error_pause_handoff_retry "$1" "$2"
+      bash -c '"'"'printf "%s " "${FM_SUPERVISION_HANDOFF_RETRY_SECONDS-unset}"'"'"'
+    }
+    unset FM_SUPERVISION_HANDOFF_RETRY_SECONDS; show 300 300
+    unset FM_SUPERVISION_HANDOFF_RETRY_SECONDS; show 900 300
+    unset FM_SUPERVISION_HANDOFF_RETRY_SECONDS; show 12 4
+    FM_SUPERVISION_HANDOFF_RETRY_SECONDS=300; show 300 300
+    FM_SUPERVISION_HANDOFF_RETRY_SECONDS=1199; show 900 300
+    FM_SUPERVISION_HANDOFF_RETRY_SECONDS=600; show 300 300
+    FM_SUPERVISION_HANDOFF_RETRY_SECONDS=1500; show 900 300
+    FM_SUPERVISION_HANDOFF_RETRY_SECONDS=99999999999999999999; show 900 300
+    FM_SUPERVISION_HANDOFF_RETRY_SECONDS=; show 300 300
+    FM_SUPERVISION_HANDOFF_RETRY_SECONDS=soon; show 300 300
+    FM_SUPERVISION_HANDOFF_RETRY_SECONDS=0900; show 300 300
+    FM_SUPERVISION_HANDOFF_RETRY_SECONDS=-5; show 300 300
+  ' _ "$CORTEX_LIB" 2>&1)
+  [ "$got" = "600 1200 16 600 1200 600 1500 99999999999999999999 600 600 600 600 " ] \
+    || fail "the hand-back retry must be the pause plus the cooldown (600 1200 16), lengthen a shorter interval (600 1200), keep one at least as long (600 1500 99999999999999999999) and replace a value the owner would not accept (600 600 600 600), got: $got"
+  pass "error pause: the hand-back retry is the pause plus upstream's cooldown, and a longer interval is kept"
+}
+
+# Through the real hook: every firing that ends a failed turn starts its host
+# with the interval of its own pause, and the firing that ends an answered turn
+# starts its host with whatever the session itself has, here nothing.
+test_a_failed_turn_starts_its_host_with_the_longer_handback_retry() {
+  local dir payload step want run=0
+  dir=$(make_home retry cortex) || fail "could not build the fixture home"
+  rm -f "$dir/config/supervision-host-off"
+  write_recording_host_fixture "$dir"
+  payload=$(failure_payload server_error)
+
+  # Pauses of 300, 300, 600, 900 and 900 seconds, each plus upstream's 300.
+  step=1
+  for want in 600 600 900 1200 1200; do
+    [ "$step" -eq 1 ] || age_marker "$dir" "$LONG_AGO"
+    run_hook "$dir" "$payload" >/dev/null
+    run=$((run + 1))
+    [ "$(host_retry "$dir" "$run")" = "$want" ] \
+      || fail "failed turn $step: its host must be started with a hand-back retry of $want seconds, got: $(host_retry "$dir" "$run") (record: $(cat "$(record_of "$dir")" 2>/dev/null))"
+    step=$((step + 1))
+  done
+
+  # A sign-in failure pauses at the ceiling at once, and so does its interval.
+  age_marker "$dir" "$LONG_AGO"
+  run_hook "$dir" "$(failure_payload authentication_failed)" >/dev/null
+  run=$((run + 1))
+  [ "$(host_retry "$dir" "$run")" = 1200 ] \
+    || fail "a sign-in failure's host must be started with the ceiling plus the cooldown, 1200, got: $(host_retry "$dir" "$run")"
+
+  # The answered turn: nothing is exported, so upstream's owner uses its own
+  # interval, and the next failed turn starts from the first step again.
+  run_hook "$dir" "$STOP_PAYLOAD" >/dev/null
+  run=$((run + 1))
+  [ "$(host_retry "$dir" "$run")" = unset ] \
+    || fail "the firing that ends an answered turn must start its host with the session's own hand-back retry, here none, got: $(host_retry "$dir" "$run")"
+  age_marker "$dir" "$LONG_AGO"
+  run_hook "$dir" "$payload" >/dev/null
+  run=$((run + 1))
+  [ "$(host_retry "$dir" "$run")" = 600 ] \
+    || fail "the first failed turn after an answered one must start its host with 600 again, got: $(host_retry "$dir" "$run")"
+
+  pass "error pause: a firing that ends a failed turn starts its host with its pause plus the cooldown as hand-back retry, and an answered turn's firing with the session's own"
+}
+
+# The session's own interval, when it has one: kept while it is the longer,
+# lengthened once the pause outgrows it, and handed on untouched by the firing
+# that ends an answered turn.
+test_a_sessions_longer_handback_retry_is_kept() {
+  local dir payload step want run=0
+  dir=$(make_home retry-kept cortex) || fail "could not build the fixture home"
+  rm -f "$dir/config/supervision-host-off"
+  write_recording_host_fixture "$dir"
+  payload=$(failure_payload server_error)
+  export FM_SUPERVISION_HANDOFF_RETRY_SECONDS=700
+
+  step=1
+  for want in 700 700 900; do
+    [ "$step" -eq 1 ] || age_marker "$dir" "$LONG_AGO"
+    run_hook "$dir" "$payload" >/dev/null
+    run=$((run + 1))
+    [ "$(host_retry "$dir" "$run")" = "$want" ] \
+      || fail "failed turn $step in a session that set 700: its host must be started with $want, got: $(host_retry "$dir" "$run")"
+    step=$((step + 1))
+  done
+  run_hook "$dir" "$STOP_PAYLOAD" >/dev/null
+  run=$((run + 1))
+  unset FM_SUPERVISION_HANDOFF_RETRY_SECONDS
+  [ "$(host_retry "$dir" "$run")" = 700 ] \
+    || fail "the firing that ends an answered turn must hand on the session's own 700, got: $(host_retry "$dir" "$run")"
+
+  pass "error pause: a hand-back retry the session set longer is kept, and lengthened only once the pause outgrows it"
 }
 
 # --- opt-in -------------------------------------------------------------------
@@ -581,7 +824,7 @@ test_without_the_flag_the_hook_is_upstream() {
   for kind in upstream cortex-off broken-off; do
     dir=$(make_home "unconfigured-$kind" "$kind") || fail "could not build the $kind fixture home"
     run_upstream_error_sequence "$dir" "$kind"
-    [ "$(sign_in_lines "$SEQUENCE_OUT")" -eq 0 ] || fail "$kind: a home that did not opt in must not print the Cortex sign-in line"
+    [ "$(person_lines "$SEQUENCE_OUT")" -eq 0 ] || fail "$kind: a home that did not opt in must not print the Cortex sign-in line"
     if [ "$kind" = upstream ]; then
       upstream_out=$SEQUENCE_OUT
     else
@@ -591,6 +834,56 @@ test_without_the_flag_the_hook_is_upstream() {
   done
   unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN
   pass "error pause: without the opt-in flag the hook is upstream's, with or without the Cortex file"
+}
+
+# The environment one run of the host was started with, without the three
+# values that differ between any two runs: the home's own path, the hook's
+# process id and the shell's record of the last command.
+host_environment() {  # <dir> <n>
+  sed -e "s#$1#<home>#g" -e 's/^FM_SUPERVISION_HOST_OWNER_PID=.*/FM_SUPERVISION_HOST_OWNER_PID=<pid>/' \
+    -e '/^_=/d' "$1/host-env/$2" | LC_ALL=C sort
+}
+
+# Without the flag nothing about the hand-back changes. The host is what
+# starts upstream's hand-back owner, and in a home that did not opt in it is
+# started with byte for byte the same environment whether there is no Cortex
+# file, the Cortex file, or one that cannot be loaded: after an answered turn
+# and after failed ones, with the session's retry interval unset and set.
+test_without_the_flag_the_host_is_started_as_upstream_starts_it() {
+  local kind dir run runs=0 env_now upstream_env=''
+  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=300
+  for kind in upstream cortex-off broken-off; do
+    dir=$(make_home "host-unconfigured-$kind" "$kind") || fail "could not build the $kind fixture home"
+    rm -f "$dir/config/supervision-host-off"
+    write_recording_host_fixture "$dir"
+    run_hook "$dir" "$STOP_PAYLOAD" >/dev/null
+    run_hook "$dir" "$(failure_payload server_error)" >/dev/null
+    age_marker "$dir" 301
+    run_hook "$dir" "$(failure_payload authentication_failed)" >/dev/null
+    export FM_SUPERVISION_HANDOFF_RETRY_SECONDS=450
+    age_marker "$dir" 301
+    run_hook "$dir" "$(failure_payload server_error)" >/dev/null
+    run_hook "$dir" "$STOP_PAYLOAD" >/dev/null
+    unset FM_SUPERVISION_HANDOFF_RETRY_SECONDS
+    assert_absent "$(record_of "$dir")" "$kind: no Cortex record may appear"
+
+    runs=$(find "$dir/host-env" -type f | wc -l | tr -d ' ')
+    [ "$runs" -eq 5 ] || fail "$kind: each of the 5 turn ends must have started the host once, saw $runs"
+    [ "$(host_retry "$dir" 1) $(host_retry "$dir" 2) $(host_retry "$dir" 3) $(host_retry "$dir" 4) $(host_retry "$dir" 5)" = "unset unset unset 450 450" ] \
+      || fail "$kind: a home that did not opt in must hand the host the session's own hand-back retry, got: $(host_retry "$dir" 1) $(host_retry "$dir" 2) $(host_retry "$dir" 3) $(host_retry "$dir" 4) $(host_retry "$dir" 5)"
+    env_now=
+    for run in 1 2 3 4 5; do
+      env_now="$env_now--- host run $run ---"$'\n'"$(host_environment "$dir" "$run")"$'\n'
+    done
+    if [ "$kind" = upstream ]; then
+      upstream_env=$env_now
+    else
+      [ "$env_now" = "$upstream_env" ] \
+        || fail "$kind: a home that did not opt in must start the host with exactly the environment upstream gives it"$'\n'"$(diff <(printf '%s' "$upstream_env") <(printf '%s' "$env_now") || true)"
+    fi
+  done
+  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN
+  pass "error pause: without the opt-in flag the host, and so the hand-back owner, is started with exactly upstream's environment"
 }
 
 # The flag is read at every turn end. Deleting it turns the pause off at the
@@ -715,8 +1008,15 @@ fm_test_run \
   test_signin_failure_is_retried_at_the_ceiling_and_says_so_once \
   test_signin_ceiling_is_waited_then_delivered \
   test_another_error_goes_back_to_the_growing_pause \
+  test_other_errors_that_need_a_person_are_retried_at_the_ceiling \
+  test_another_error_that_needs_a_person_is_announced_by_its_own_line \
+  test_other_error_values_keep_the_growing_pause \
   test_the_supervision_host_path_is_paced_the_same \
+  test_handback_retry_is_the_pause_plus_the_cooldown_and_is_never_lowered \
+  test_a_failed_turn_starts_its_host_with_the_longer_handback_retry \
+  test_a_sessions_longer_handback_retry_is_kept \
   test_without_the_flag_the_hook_is_upstream \
+  test_without_the_flag_the_host_is_started_as_upstream_starts_it \
   test_the_flag_turns_the_pause_off_and_on \
   test_an_ordinary_stop_is_unchanged \
   test_a_cortex_file_that_cannot_load_never_stops_the_hook \

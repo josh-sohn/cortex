@@ -25,6 +25,9 @@ high word caches cach(e|es|ed|ing)|invalidat(e|es|ed|ing|ion)|ttl|memoi[sz](e|es
 high word public-contract public (api|apis|interface|interfaces|contract|contracts)|api contracts?|breaking changes?|backwards?[ -]compat(ible|ibility)|wire (format|protocol)|webhooks?|openapi|graphql schema|grpc|semver
 high word shared-infrastructure infrastructure|shared (config|configuration|library|libraries|service|services|database|databases|daemon|daemons|pipeline|pipelines|state)|terraform|kubernetes|k8s|helm|cloudformation|ansible|dns|load balancers?|firewalls?|ci pipelines?|ci/cd|github actions
 high word deployment deploy(s|ed|ing|ment|ments)?|rollouts?|roll(ing)? back|rollbacks?|cutover|go[ -]live|production (database|data|traffic|environment|release|server|servers|cluster)|release (process|pipeline)
+# The four file names in the path rules below that have no dot: written bare
+# in a task text they do not have a path's shape, so no path rule reads them.
+high word ci-and-deployment-files dockerfiles?|containerfiles?|jenkinsfiles?|procfiles?
 high word data-loss data loss|lose data|losing data|delet(e|es|ed|ing|ion) (user|customer|production|stored) data|drop(ping)? (tables?|databases?|columns?)|purg(e|es|ed|ing)|wip(e|es|ed|ing)|truncat(e|es|ed|ing|ion)|irreversible|destructive|retention|backups?|restor(e|es|ed|ing)
 
 # --- standard: words that mean real code work, so a docs word alone ---------
