@@ -61,6 +61,7 @@ Nothing Cortex adds starts a review, a pipeline run, a worker or a model:
 
 - No script under `cortex/bin/` or `cortex/hooks/` runs the pipeline's command, a harness or any of upstream's commands.
   Beyond the standard tools they run `git`, `jq` and `gh api`, and they source a few of upstream's libraries.
+  The fleet view is the one exception, held to reading: see [Reading other machines](#reading-other-machines).
 - The lines Cortex adds to upstream's scripts run only Cortex's own scripts and functions.
   The line in the launch script runs inside a launch Firstmate has already begun: it can stop that launch and cannot begin one.
 - The quality texts ask a worker for evidence, never for a reviewer.
@@ -75,6 +76,21 @@ Two things do start something, and neither is a review:
 
 A worker starts a pipeline run because Firstmate's delivery contract tells it to, and the pipeline starts its own review sessions.
 Both happen exactly as they do without Cortex.
+
+## Reading other machines
+
+The [fleet view](fleet.md) is the one place where a Cortex script runs a command of upstream's, and the one place where one reaches another machine.
+Both are held to reading.
+
+- `cortex/bin/cortex-fleet-gate.sh` runs three of upstream's commands and no other: `bin/fm-inbox.sh status`, `bin/fm-inbox.sh ready` and `bin/fm-fleet-snapshot.sh --contribution-input`.
+  Each reads a home's records and sends no wake; none starts a worker, a review, a pipeline run or a model, and none leaves a note.
+- `cortex/bin/cortex-fleet.sh` runs `ssh`, once for each listed machine, with one fixed request that the gate on the far side compares as data.
+  It runs no other program that reaches another machine, and nothing of upstream's.
+
+So nothing travels down: another machine is asked what it holds and is never told to do anything.
+The scan below admits exactly those three commands, each with exactly that argument, in the gate, and `ssh` in the fleet script.
+Either file running anything else of that kind fails it, and so does `ssh`, `scp`, `sftp` or `rsync` in any other Cortex file.
+What the gate lets cross to the machine that asked, and what each machine's SSH server is assumed to do, are in [fleet](fleet.md).
 
 ## Where the quality layer and the pipeline do not line up
 
@@ -160,6 +176,7 @@ bash cortex/tests/responsibilities.test.sh
 The test reads the code and runs none of it.
 It fails when a script under `cortex/bin/` or `cortex/hooks/`, a line Cortex adds to an upstream script, or a step of a workflow Cortex adds runs the pipeline's command, a harness, one of upstream's commands, a forge command other than `gh api`, a `gh api` request that asks for a review or starts a run, or a program that reaches the network without `git` or `gh`.
 It also fails when such a workflow uses an action the test does not list.
+The two files of the fleet view are held to the lists in [Reading other machines](#reading-other-machines), and every other file is refused those commands and programs too.
 It reads commands by name, so a command held in a variable or assembled at run time is beyond it.
 The launcher's start of the primary harness is such a call; the others run one Cortex script from another.
 What a real worker does with its quality section, and what a hosting service is set up to do when a pull request opens, no test here can show.

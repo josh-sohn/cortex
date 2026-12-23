@@ -37,6 +37,8 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 | --- | --- |
 | [`bin/cortex`](bin/cortex) | `cortex`: the launcher |
 | [`bin/cortex-doctor.sh`](bin/cortex-doctor.sh) | `cortex doctor` |
+| [`bin/cortex-fleet.sh`](bin/cortex-fleet.sh) | `cortex fleet` |
+| [`bin/cortex-fleet-gate.sh`](bin/cortex-fleet-gate.sh) | `cortex fleet-gate`; run by the SSH server as the forced command of the key another machine reads this one with |
 | [`bin/cortex-private.sh`](bin/cortex-private.sh) | `cortex private` |
 | [`bin/cortex-publish-check.sh`](bin/cortex-publish-check.sh) | `cortex publish-check` |
 | [`bin/cortex-quality.sh`](bin/cortex-quality.sh) | `cortex quality` |
@@ -44,6 +46,7 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 | [`bin/cortex-status.sh`](bin/cortex-status.sh) | `cortex status` |
 | [`bin/cortex-sync.sh`](bin/cortex-sync.sh) | `cortex sync` |
 | [`bin/cortex-error-pause-lib.sh`](bin/cortex-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
+| [`bin/cortex-fleet-lib.sh`](bin/cortex-fleet-lib.sh) | sourced by the fleet and status commands, which read the machine list |
 | [`bin/cortex-private-lib.sh`](bin/cortex-private-lib.sh) | sourced by the scripts that read `config/cortex-private` or a home's id |
 | [`bin/cortex-provenance-lib.sh`](bin/cortex-provenance-lib.sh) | sourced by the doctor, the status command and the sync, which read the provenance records |
 | [`bin/cortex-update-notice-lib.sh`](bin/cortex-update-notice-lib.sh) | sourced by `bin/fm-tool-update-check.sh` |
@@ -102,6 +105,7 @@ Without any of them a Cortex home behaves as a Firstmate home does.
 - [`docs/configuration.md`](docs/configuration.md): every setting Cortex reads, its default, what it may hold and what removing it does.
 - [`docs/cutover.md`](docs/cutover.md): moving an installation onto Cortex, and back.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
+- [`docs/fleet.md`](docs/fleet.md): `cortex fleet status`, the read-only view of several machines, and the setup on each.
 - [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and how it is known.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor and the update command.
 - [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.

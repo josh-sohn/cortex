@@ -7,6 +7,7 @@ The script's header and `--help` own its usage; this page owns what each line me
 
 It only reads.
 It changes no file, no git reference and no setting in any repository or home, fetches nothing, and starts no model, agent or background job.
+It contacts no other machine: its `machines` line only counts a list.
 When it asks GitHub anything, it keeps GitHub's answers in a temporary folder of its own and removes it before it ends.
 
 Every GitHub request is a read (`gh api --method GET`) addressed to the Cortex repository, and all of them go through one function, `st_gh`.
@@ -76,6 +77,13 @@ Each home gets one indented `home <id>` line: `home primary` for the code root's
 A home on another commit than the primary says `differs from the primary's <commit>`.
 A home on another machine is not checked, because only its own machine can read it.
 
+### Machines
+
+`machines` gives how many machines the private layer's list names for [`cortex fleet status`](fleet.md), the one command that reads them, and the list's file.
+The line only counts the list: this report contacts no machine, and runs neither `ssh` nor the fleet command.
+Without a private layer, without the list or with a list that names no machine it says `none listed` and why.
+[`cortex/bin/cortex-fleet-lib.sh`](../bin/cortex-fleet-lib.sh) reads the list for both commands, so both give the same count and refuse the same malformed line.
+
 ### Summary
 
 The last line counts the lines with something not checked, the broken lines, and the homes on another commit than the primary.
@@ -101,7 +109,8 @@ A value that starts with `broken:` means the installation itself is wrong, not t
 
 - a provenance record that is missing or unusable, named on its `source` line with the field or the problem, once;
 - the code root's default-branch commit that cannot be read;
-- a registered local home whose folder is missing or whose commit cannot be read, or a registry entry that cannot be read.
+- a registered local home whose folder is missing or whose commit cannot be read, or a registry entry that cannot be read;
+- a machine list that cannot be used: an unusable private-layer pointer, a list that is not a readable regular file, or a malformed line, named by its file and line number.
 
 Without git or jq, or outside a git working tree, the report is one `broken:` line.
 
@@ -133,5 +142,6 @@ A network that is down never makes the exit status non-zero.
 ## Tests
 
 `bash cortex/tests/status.test.sh` builds disposable repositories and homes, replaces `gh` with a stand-in that logs every request and answers from files, and checks every line online and offline, with and without remotes, with homes on other commits, with malformed records, and that a run changes nothing.
+The `machines` line is checked with no list, one and two machines, a malformed list and an unusable pointer, with a guard in place of `ssh` that fails the case when anything runs it.
 Each case is labelled automated or simulated in its output line.
 The stand-in's answers follow GitHub's documented responses; that GitHub answers these requests in this form, for example that a workflow's state tells a fork's disabled workflow from an inactive repository's, is checked only by a live run on the published repository.

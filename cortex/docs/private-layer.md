@@ -17,6 +17,7 @@ A plain local folder is enough; giving it local git history, or a private remote
   quality-rules       private path and word rules, added to the public defaults
   flags               the switches chosen for each home, by home id
   publish-denylist    private words the publish check refuses in outgoing commits
+  machines            the machines `cortex fleet status` reads
 ```
 
 Homes link to the one copy of each private skill, so nothing is copied and nothing drifts.

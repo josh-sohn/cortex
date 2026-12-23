@@ -775,4 +775,55 @@ done
 finish "simulated GitHub, the real sync script" \
   "the sync's real report, with no integration point, one kept and one at risk in a conflict, read as the status command reads it"
 
+# 13. Machines: how many the private layer's list names, and the command that
+# reads them. The line counts the list and contacts nothing: ssh is a guard
+# stub here, and any use of it fails the case.
+cat >"$FAKEBIN/ssh" <<GUARD
+#!/bin/sh
+echo "ssh \$*" >>"$TMP_ROOT/contacted"
+exit 97
+GUARD
+chmod +x "$FAKEBIN/ssh"
+before_summary() { printf '%s\n' "$OUT" | tail -n 2 | sed -n '1p'; }
+new_world machines
+run --offline
+expect "no private layer: exit 0" status_is 0
+expect "no private layer: the line, last before the summary" equal "$(before_summary)" \
+  "machines: none listed, this home has no private layer; \`cortex fleet status\` reads the machines a list names"
+mkdir -p "$W/home/config" "$W/private"
+printf '%s\n' "$W/private" >"$W/home/config/cortex-private"
+run --offline
+expect "no list: exit 0" status_is 0
+expect "no list: the line" equal "$(line machines)" \
+  "none listed, $W/private/machines does not exist; \`cortex fleet status\` reads the machines a list names"
+printf '# the machines of this fixture\n\n' >"$W/private/machines"
+run --offline
+expect "a list naming no machine: the line" equal "$(line machines)" \
+  "none listed, $W/private/machines names no machine; \`cortex fleet status\` reads the machines a list names"
+printf 'desk-1 local /srv/cortex\n' >>"$W/private/machines"
+run --offline
+expect "one machine: the line" equal "$(line machines)" \
+  "1 machine listed in $W/private/machines; \`cortex fleet status\` reads them, this report contacts none"
+printf 'lap-a ssh:lap-a /srv/cortex # the laptop\n' >>"$W/private/machines"
+github_online
+run
+expect "two machines: exit 0" status_is 0
+expect "two machines: the line, last before the summary" equal "$(before_summary)" \
+  "machines: 2 machines listed in $W/private/machines; \`cortex fleet status\` reads them, this report contacts none"
+expect "two machines: the line is neither unchecked nor broken" equal "$(printf '%s\n' "$OUT" | tail -n 1)" \
+  "summary: 0 lines not fully checked, 0 broken, 0 homes on another commit than the primary"
+expect "two machines: GitHub is still only read, on the Cortex repository" all_on_cortex
+printf 'mini-b mini-b /srv/cortex\n' >>"$W/private/machines"
+run --offline
+expect "a malformed line: exit 1" status_is 1
+expect "a malformed line: one broken line naming it" equal "$(line machines)" \
+  "broken: $W/private/machines line 5: mini-b is reached by neither 'local' nor 'ssh:<alias>'"
+expect "a malformed line: counted as broken" has "$(printf '%s\n' "$OUT" | tail -n 1)" ", 1 broken, "
+printf '%s\n' "$W/gone" >"$W/home/config/cortex-private"
+run --offline
+expect "an unusable pointer: exit 1" status_is 1
+expect "an unusable pointer: broken, naming the pointer" starts "$(line machines)" "broken: $W/home/config/cortex-private names $W/gone, which "
+expect "no run contacted a machine" test ! -e "$TMP_ROOT/contacted"
+finish automated "machines: none, one and two listed, a malformed list and an unusable pointer, each in one line before the summary, and nothing contacted"
+
 [ "$FAILURES" -eq 0 ]
