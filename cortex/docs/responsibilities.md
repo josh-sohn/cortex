@@ -9,7 +9,7 @@ It holds only the boundaries between them: each owner's page or script header ho
 | Owner | What it is | What it owns |
 | --- | --- | --- |
 | The original Firstmate | Upstream's files, which Cortex leaves as upstream wrote them except at the recorded [integration points](../README.md#integration-points) | Launching and supervising workers, the delivery modes, whether a ready claim is accepted, who may merge and when a merge is refused, and where a question the pipeline raises for a person goes |
-| Cortex | The files under `cortex/`, and the few the [index](../README.md) lists outside it | Its name and launcher, the private layer and the publish check, the upstream sync and the status report, two opt-in reliability changes, and the script side of the quality layer: the mode, the level, adding the quality section once, and the verdict on a worker's evidence |
+| Cortex | The files under `cortex/`, and the few the [index](../README.md) lists outside it | Its name and launcher, the private layer and the publish check, the upstream sync and the status report, two opt-in reliability changes, and the script side of the quality layer: the mode, the level, adding the quality section once with copies of the level's text and the files it names, and the verdict on a worker's evidence |
 | The adopted quality practices | The texts under `cortex/quality/`, adapted from pstack as [quality texts](quality-texts.md) records | What a worker is asked to do at each level, and which evidence to leave |
 | The validation pipeline | `no-mistakes`, a separate program with its own settings, which Firstmate's `no-mistakes` delivery mode hands a change to | Review, fixes, tests, documentation, lint, push, the pull request and CI for that change |
 
@@ -36,14 +36,14 @@ It is advice when it is text in a worker's instructions: a worker can skip it, a
 | Under `auto`, the same task is launched with a notice | Advice, to whoever launches it | Cortex |
 | A worker raises its level when the code touches a listed surface | Advice | The quality practices |
 | Blast radius, the safety fact, two shapes, the run-twice check, the rollback and the benchmark check | Advice | The quality practices |
-| The verdict on an evidence file: each required item has a passing line that still covers the current patch, or a reasoned `n/a` | Code, when someone runs `cortex-quality.sh check` | Cortex |
+| The verdict on an evidence file: each required item has a passing line that still covers the current patch, or a reasoned `n/a` | Code, when someone runs `cortex-quality.sh check`; the required items are read from the copy of the level's text in the task's data folder when there is one, a file a worker can change, and the check prints which text it read | Cortex |
 | A worker runs the diff floor and the evidence check before it reports ready | Advice | The quality practices |
 | A worker ran what its evidence line says | Not checked: the check reads what was recorded | Nobody |
 | An unchanged patch is not reviewed a second time | Not enforced by anything: see [below](#an-unchanged-patch-can-be-reviewed-again) | The operator |
 
 ## The quality section is advice
 
-The launch hook puts a `# Quality: <level>` section at the end of a worker's instructions, and that is where the code stops.
+The launch hook copies the level's text and the files it names into the task's data folder, appends a `# Quality: <level>` section that names the copied files to the end of a worker's instructions, and writes the quality record; that is where the code stops.
 What the section asks for, a worker may do, do badly or skip.
 No Firstmate gate reads the quality record, the evidence file or the check's verdict: a ready claim is accepted or refused by Firstmate's own rule alone, with the quality layer on or off.
 `strict` adds one refusal, at launch, and nothing after it.
@@ -81,6 +81,7 @@ Both happen exactly as they do without Cortex.
 Both layers can treat a change differently because of the paths it touches, and they do not agree on which paths those are.
 
 The quality script's path rules are regular expressions, matched without regard to case anywhere in a changed path, and its line rules read the changed lines themselves; [quality script](quality-script.md#rule-files) owns the format.
+At launch the `high` and `standard` path rules are also matched against the paths the task text names, so a named path can only raise the level.
 A rule can therefore name a folder at any depth, or a word between separators inside a file name.
 The default rules use that for several classes of sensitive path, among them migrations, sign-in and permissions, secret files, money, caches, public contracts, CI and deployment.
 
@@ -109,7 +110,7 @@ What follows from it:
 - Which entries exist is the operator's choice, made in the pipeline's settings.
   Cortex ships none and applies none.
 - The two layers judge at different moments.
-  The level a worker is launched with comes from the task text, before any diff exists, while the pipeline sees the diff.
+  The level a worker is launched with comes from the task text, its words and the paths it names, before any diff exists, while the pipeline sees the diff.
   The quality script's own reading of the diff, `floor --diff`, is advice to run.
 
 These are the matcher's rules in pipeline version 1.106.
@@ -140,7 +141,7 @@ Cortex changes upstream's files only at its integration points, and none of them
 
 One integration point lies on a worker's path, the line in `bin/fm-spawn.sh`.
 With the quality layer off it changes nothing.
-With it on, it appends one section to the end of the instructions and leaves every generated section above it as Firstmate wrote it, the rule about pipeline questions included; [`tests/spawn-hook.test.sh`](../tests/spawn-hook.test.sh) compares them byte for byte.
+With it on, it appends one section to the end of the instructions, writes the copies of the level's text and of the files it names and the quality record into the task's data folder, and leaves every generated section above it as Firstmate wrote it, the rule about pipeline questions included; [`tests/spawn-hook.test.sh`](../tests/spawn-hook.test.sh) compares them byte for byte.
 
 Upstream's own suites are the proof that the refusals hold, and they run unchanged in a Cortex copy:
 
