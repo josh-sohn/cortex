@@ -15,7 +15,7 @@ A plain local folder is enough; giving it local git history, or a private remote
   skills.map          which home gets which skill, by home id
   quality.conf        the quality mode per home and project
   quality-rules       private path and word rules, added to the public defaults
-  flags               the supervision flags chosen for each home
+  flags               the switches chosen for each home, by home id
   publish-denylist    private words the publish check refuses in outgoing commits
 ```
 
@@ -25,7 +25,7 @@ A plain local folder is enough; giving it local git history, or a private remote
 | `skills.map` | `cortex/bin/cortex-private.sh` | Gives each home id its skills; its format is in that script's `--help`. |
 | `quality.conf` | the quality layer | The quality mode per home and project; the quality layer owns its format. |
 | `quality-rules` | the quality layer | Private rules added to the public quality defaults; the quality layer owns its format. |
-| `flags` | supervision | The supervision flags chosen for each home; the feature that reads them owns their format. |
+| `flags` | `cortex/bin/cortex-private.sh` | Gives each home id its [switches](#switches-for-a-home); its format is in that script's `--help`. |
 | `publish-denylist` | `cortex/bin/cortex-publish-check.sh` | Private words that must never reach public history; its format is in that script's `--help`. |
 
 Without `publish-denylist` the publish check skips the deny list and says so.
@@ -61,6 +61,44 @@ After the folder moves, run `link <home> --private <new folder>` for each home; 
 3. Remove `<home>/config/cortex-private`.
 
 The exclude lines can stay, because they only hide names; `verify` then reports that the home has no private layer.
+
+## Switches for a home
+
+A switch is a setting that is on while an empty file of its name exists in a home's `config/` folder, such as [`config/cortex-error-pause`](error-pause.md).
+The private folder's `flags` file gives each home id the switches chosen for it, in the same form as `skills.map`.
+A setting whose file must hold content cannot be written there.
+
+Run, from the top level of any Cortex copy:
+
+```sh
+cortex/bin/cortex-private.sh switches <home>
+cortex/bin/cortex-private.sh switches <home> --apply
+```
+
+The first is a dry run: it prints one line for each switch the file gives that home, `present`, `would create` or `refused` with the reason, and creates nothing.
+The second creates each missing file, empty, and prints after each one the command that removes it again.
+It never removes or rewrites a file and never touches a switch the file does not give that home, so running it again changes nothing.
+When any switch is refused it creates none; correct the file or the home and run it again.
+
+It is a subcommand of the script that links the private layer, so one script owns everything the private folder puts into a home and one reader owns the line form the two files share.
+The script's `--help` owns the exact rules; the rest of this section says where its answers come from.
+
+### What it refuses, and how it knows
+
+Every answer about a home's code is read from that home's own checkout, so a home on an older commit is judged by what that commit reads.
+The home must have the pointer, be the top level of a git working copy, and hold a `bin/` and a `cortex/bin/` that are exactly those of its commit; otherwise nothing is created.
+
+| Refused | How it is established |
+| --- | --- |
+| A switch the home's code does not read | A file nobody reads is a false comfort. A switch counts as read when a tracked script under the home's `bin/` or `cortex/bin/` tests that file for existence, as in `[ -e "$CONFIG/<name>" ]`, directly or through a variable the same script gives that path. A mention in a comment or in a message does not count. |
+| A setting whose file holds content | The same lines are read: one that opens the path, or uses it in any way other than an existence test or a comparison of file ages, shows that the code expects more than an empty file. |
+| A switch the primary mirrors into a second mate's home | Firstmate copies a declared list of settings from the primary into every second mate's home, and removes there what the primary does not set. The list is asked of the home's own `bin/fm-config-inherit-lib.sh` and never restated. Such a switch belongs in the primary's line. |
+| A path that exists and is not an empty regular file | Read from the file system; nothing is overwritten. |
+| `supervision-handoff-ack` together with `cortex-error-pause` in one home | Allowed only when the home's `cortex/bin/cortex-error-pause-lib.sh` sets `FM_SUPERVISION_HANDOFF_RETRY_SECONDS` on a line that is not a comment. Without that line the retry of the first switch starts a failing turn in every gap of the [pause](error-pause.md) the second one grows, so the pause saves nothing. |
+
+The search reads text, and its limits follow from that.
+A real switch that a script tests only through a helper function, or writes into a command it generates, is refused; create that one by hand, as its own documentation says.
+A setting whose content a script reads through some other expression than a path in its config folder is not recognized as one, so keep `flags` to switches and read the dry run before applying.
 
 ## Four layers that keep private material out of public history
 
