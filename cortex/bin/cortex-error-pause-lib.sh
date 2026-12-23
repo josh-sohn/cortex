@@ -29,14 +29,20 @@
 #      The ceiling is also the longest a held notification can lag behind a
 #      recovery, which is why its default is short.
 #
-#   2. Sign-in failure. A retry cannot repair an expired sign-in; somebody
-#      has to sign in. Supervision must still come back by itself once
-#      somebody has, in every home, without a message typed into each session.
-#      So a sign-in failure keeps being retried, but only at the ceiling: when
-#      a continuation ends in a sign-in failure the pause goes straight to the
-#      ceiling and stays there, and the first continuation paced that way
-#      carries one line saying so. An ordinary Stop ends it, and an error of
-#      another kind goes back to the growing pause.
+#   2. Errors that need a person. Four error values name a cause no retry
+#      repairs by itself (cortex_error_pause_person_hint lists them): the
+#      sign-in or what else refuses the session's requests, an organization
+#      that does not accept the sign-in, an account on hold, and cloud
+#      credentials that do not load. Supervision must still come back by
+#      itself once somebody has put the cause right, in every home, without a
+#      message typed into each session. So such an error keeps being retried,
+#      but only at the ceiling: when a continuation ends in one, the pause
+#      goes straight to the ceiling and stays there, and the first continuation
+#      paced that way carries one line that names the value and says what to
+#      look at first. An ordinary Stop ends it, an error of another kind goes
+#      back to the growing pause, and another of the four is announced with a
+#      line of its own. Every other value, a billing error and a value this
+#      file does not know included, gets the growing pause and no line.
 #
 #   3. The hand-back retry. A home that also has upstream's
 #      config/supervision-handoff-ack gets, with every hand-back, an owner
@@ -78,11 +84,13 @@
 #     StopFailure-driven continuation is committed, so a StopFailure firing that
 #     finds it moved since the last look follows a continuation that ended in an
 #     error.
-#   - The sign-in line: printed when the pause first goes to the ceiling for
-#     a sign-in failure, and not again once a continuation has delivered it.
+#   - The one line for an error that needs a person: printed when the pause
+#     first goes to the ceiling for that error value, and not again once a
+#     continuation has delivered it.
 #   - Its record, state/.cortex-error-pause, kept beside upstream's
 #     state/.claude-autoarm-stopfailure-rewake. One line:
-#       count=<n> marker=<mtime> signin=<none|announced|told> pause=<seconds>
+#       count=<n> marker=<mtime> signin=<none|announced|told> kind=<error value|none> pause=<seconds>
+#     signin is the state of that one line and kind the error value it named.
 #     It reads upstream's marker and never writes it. A record that is missing,
 #     unreadable or cannot be written leaves upstream's fixed pause in force.
 #     A record older than the flag was written under an earlier opt-in and is
@@ -124,8 +132,10 @@ Sourced by bin/fm-claude-stop-autoarm.sh in a home that has the presence
 flag config/cortex-error-pause; never run on its own. Off without the flag.
 Claude Code primary only. After consecutive error-ended continuations the
 pause doubles up to CORTEX_ERROR_PAUSE_MAX (default 900 seconds), and one
-ordinary Stop resets it. A sign-in failure is retried at that ceiling, with
-one line saying so, until somebody signs in. With upstream's
+ordinary Stop resets it. An error that needs a person (a sign-in or refused
+request, an organization that does not accept the sign-in, an account on
+hold, cloud credentials that do not load) is retried at that ceiling, with
+one line that names it and says what to look at first. With upstream's
 config/supervision-handoff-ack also on, the hand-back of a firing that ends
 a failed turn is rung again only after that firing's pause plus upstream's
 cooldown. Its record is state/.cortex-error-pause.
@@ -142,14 +152,46 @@ fi
 CORTEX_ERROR_PAUSE_MAX_DEFAULT=900
 # Half of the 28800 seconds the hook is registered with in .claude/settings.json.
 CORTEX_ERROR_PAUSE_HARD_MAX=14400
-# The StopFailure payload's error value for a sign-in a retry cannot repair.
-CORTEX_ERROR_PAUSE_SIGNIN_ERROR=authentication_failed
 
 # Set by cortex_error_pause_read.
 CORTEX_ERROR_PAUSE_SEEN=0
 CORTEX_ERROR_PAUSE_COUNT=0
 CORTEX_ERROR_PAUSE_MARKER=
 CORTEX_ERROR_PAUSE_SIGNIN=none
+CORTEX_ERROR_PAUSE_KIND=none
+
+# Set by cortex_error_pause_person_hint.
+CORTEX_ERROR_PAUSE_HINT=
+
+# The StopFailure payload's error values whose cause no retry repairs by
+# itself, each with what somebody looks at first. Returns 0 and sets
+# CORTEX_ERROR_PAUSE_HINT for one of them; returns 1 for every other value.
+#
+# authentication_failed is wider than an expired sign-in: Claude Code also
+# sends it for a revoked sign-in, for a session with no credential at all, for
+# a sign-in that would replace an organization's, and for a request refused on
+# the way, by a firewall or a policy, that signing in again does not repair.
+# The other three are the values the vendor's error reference ties to a cause
+# a person removes: an organization that does not accept subscription sign-ins,
+# a held account, and AWS, Google Cloud or Azure credentials that did not load.
+# billing_error is not here on purpose: the vendor documents billing conditions
+# that clear without anybody, such as a plan window that resets, and does not
+# say which of them carry that value.
+cortex_error_pause_person_hint() {  # <error value>
+  case "$1" in
+    authentication_failed)
+      CORTEX_ERROR_PAUSE_HINT="first at this session's sign-in (an expired or revoked login, a missing credential, an organization sign-in), then at whatever else refuses its requests, such as a network or policy block." ;;
+    oauth_org_not_allowed)
+      CORTEX_ERROR_PAUSE_HINT="the organization does not accept subscription sign-ins for Claude Code; an administrator can allow them, or the session can use another credential." ;;
+    account_on_hold)
+      CORTEX_ERROR_PAUSE_HINT="the account behind this session's sign-in is on hold, and signing in again with the same account does not lift it." ;;
+    cloud_credential_error)
+      CORTEX_ERROR_PAUSE_HINT="the cloud provider's credentials did not load on this machine; the provider's own sign-in command is the usual repair." ;;
+    *)
+      CORTEX_ERROR_PAUSE_HINT=
+      return 1 ;;
+  esac
+}
 
 # The configured ceiling in seconds, after the default and the hard limit.
 cortex_error_pause_max() {
@@ -180,9 +222,9 @@ cortex_error_pause_seconds() {  # <count> <base> <max>
   printf '%s\n' "$pause"
 }
 
-# Read <record> into CORTEX_ERROR_PAUSE_COUNT, _MARKER and _SIGNIN, and set
-# CORTEX_ERROR_PAUSE_SEEN to 1 when a record was there. Anything missing or
-# malformed reads as no consecutive error and no sign-in state.
+# Read <record> into CORTEX_ERROR_PAUSE_COUNT, _MARKER, _SIGNIN and _KIND, and
+# set CORTEX_ERROR_PAUSE_SEEN to 1 when a record was there. Anything missing or
+# malformed reads as no consecutive error and no line said.
 cortex_error_pause_read() {  # <record>
   local record=$1 tok value
   local -a toks=()
@@ -190,6 +232,7 @@ cortex_error_pause_read() {  # <record>
   CORTEX_ERROR_PAUSE_COUNT=0
   CORTEX_ERROR_PAUSE_MARKER=
   CORTEX_ERROR_PAUSE_SIGNIN=none
+  CORTEX_ERROR_PAUSE_KIND=none
   [ -f "$record" ] && [ ! -L "$record" ] || return 0
   CORTEX_ERROR_PAUSE_SEEN=1
   # 2> before <: a failed input redirection reports through whatever stderr is
@@ -207,16 +250,19 @@ cortex_error_pause_read() {  # <record>
       signin=*)
         case "$value" in announced|told) CORTEX_ERROR_PAUSE_SIGNIN=$value ;; esac
         ;;
+      kind=*)
+        case "$value" in ''|*[!a-z_]*) : ;; *) CORTEX_ERROR_PAUSE_KIND=$value ;; esac
+        ;;
     esac
   done
   return 0
 }
 
 # Replace <record> in one rename. Failure is silent and leaves the old record.
-cortex_error_pause_write() {  # <record> <count> <marker> <signin> <pause>
+cortex_error_pause_write() {  # <record> <count> <marker> <signin> <kind> <pause>
   local record=$1 tmp
   tmp="$record.tmp.${BASHPID:-$$}"
-  if printf 'count=%s marker=%s signin=%s pause=%s\n' "$2" "$3" "$4" "$5" 2>/dev/null > "$tmp" \
+  if printf 'count=%s marker=%s signin=%s kind=%s pause=%s\n' "$2" "$3" "$4" "$5" "$6" 2>/dev/null > "$tmp" \
     && mv -f "$tmp" "$record" 2>/dev/null; then
     return 0
   fi
@@ -242,10 +288,10 @@ cortex_error_pause_handoff_retry() {  # <pause> <base>
 }
 
 # The hook's one call. It always returns 0: it sets the pause and the
-# hand-back retry for this firing and may print the sign-in line, and never
-# ends the firing.
+# hand-back retry for this firing and may print the one line for an error that
+# needs a person, and never ends the firing.
 cortex_error_pause_turn_end() {
-  local record base max marker_now error_kind count told signin pause advanced=0
+  local record base max marker_now error_kind count told told_kind signin kind pause advanced=0
   [ -n "${STATE:-}" ] || return 0
   record="$STATE/.cortex-error-pause"
 
@@ -276,9 +322,11 @@ cortex_error_pause_turn_end() {
     CORTEX_ERROR_PAUSE_COUNT=0
     CORTEX_ERROR_PAUSE_MARKER=
     CORTEX_ERROR_PAUSE_SIGNIN=none
+    CORTEX_ERROR_PAUSE_KIND=none
   fi
   count=$CORTEX_ERROR_PAUSE_COUNT
   told=$CORTEX_ERROR_PAUSE_SIGNIN
+  told_kind=$CORTEX_ERROR_PAUSE_KIND
   # Upstream's marker moved since the last look: a continuation was committed,
   # and this StopFailure says a turn after it ended in an error. With no record
   # there was no last look: this firing only notes where the marker stands.
@@ -294,10 +342,14 @@ cortex_error_pause_turn_end() {
   pause=$(cortex_error_pause_seconds "$count" "$base" "$max")
 
   signin=none
-  if [ "$error_kind" = "$CORTEX_ERROR_PAUSE_SIGNIN_ERROR" ] && [ "$count" -ge 1 ]; then
-    # A continuation ended in a sign-in failure: straight to the ceiling.
+  kind=none
+  if [ "$count" -ge 1 ] && cortex_error_pause_person_hint "$error_kind"; then
+    # A continuation ended in an error that needs a person: straight to the
+    # ceiling.
     [ "$pause" -ge "$max" ] || pause=$max
-    if [ "$told" = told ] || { [ "$told" = announced ] && [ "$advanced" -eq 1 ]; }; then
+    kind=$error_kind
+    if [ "$told_kind" = "$kind" ] \
+      && { [ "$told" = told ] || { [ "$told" = announced ] && [ "$advanced" -eq 1 ]; }; }; then
       # A continuation committed since the line was printed has delivered it.
       signin=told
     else
@@ -305,11 +357,11 @@ cortex_error_pause_turn_end() {
       # Text on stderr reaches the session only with the exit-2 continuation
       # this firing ends in, so a firing that ends silently has said nothing
       # and the next one prints the line again.
-      printf 'firstmate sign-in failure - the last automatic continuation ended in %s. A retry cannot repair that, so from now on one is made only every %s seconds until somebody signs in; supervision then resumes by itself, and queued wakes stay durable until then.\n' "$error_kind" "$pause" >&2
+      printf 'firstmate needs a person - the last automatic continuation ended in %s. A retry alone cannot repair that, so from now on one is made only every %s seconds until one is answered; supervision then resumes by itself, and queued wakes stay durable until then. Somebody has to look: %s\n' "$kind" "$pause" "$CORTEX_ERROR_PAUSE_HINT" >&2
     fi
   fi
 
-  cortex_error_pause_write "$record" "$count" "$marker_now" "$signin" "$pause" || true
+  cortex_error_pause_write "$record" "$count" "$marker_now" "$signin" "$kind" "$pause" || true
   # shellcheck disable=SC2034 # Read by the hook's stopfailure_pace.
   STOPFAIL_REWAKE_COOLDOWN=$pause
   cortex_error_pause_handoff_retry "$pause" "$base"

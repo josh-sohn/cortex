@@ -33,20 +33,42 @@ The hook that loads it is integration point IP6 in `bin/fm-claude-stop-autoarm.s
   The ceiling is short on purpose: it is also the longest a held notification can lag behind a recovery.
 - **One answered turn resets it.**
   Any turn the API answers puts the pause back to five minutes.
-- **A sign-in failure is retried at the ceiling, and says so once.**
-  A retry cannot repair an expired sign-in, so there is no point in building up to the ceiling step by step.
-  When a retry ends in a sign-in failure, the pause goes straight to fifteen minutes and stays there, and the first retry spaced that way carries one line that says so.
-  It is still retried, because supervision has to come back by itself: once somebody signs in, every home recovers within fifteen minutes with no message typed into any session.
+- **An error that needs a person is retried at the ceiling, and says so once.**
+  A retry alone cannot repair an expired sign-in, so there is no point in building up to the ceiling step by step.
+  When a retry ends in such an error, the pause goes straight to fifteen minutes and stays there, and the first retry spaced that way carries one line that names the error and says what to look at first.
+  It is still retried, because supervision has to come back by itself: once the cause is put right, every home recovers within fifteen minutes with no message typed into any session.
+  [Errors that need a person](#errors-that-need-a-person) lists them.
 
 ## What does not change
 
 - A notification is still delayed and never dropped by the growing pause.
   The hook waits in the same place as before, for longer, and then delivers.
 - Nothing is ever withheld.
-  Cortex only changes how long the hook waits and adds the one sign-in line; every held notification is delivered when its pause ends.
+  Cortex only changes how long the hook waits, adds that one line and, with Firstmate's acknowledged hand-back, changes how soon its owner rings; every held notification is delivered when its pause ends.
 - An ordinary turn end is never paused, and it prints and records exactly what it did before.
 - A home without `config/cortex-error-pause` is Firstmate's, unchanged, whether or not the Cortex file is there.
 - In a home that turned it on, a Cortex file that cannot be loaded leaves Firstmate's behavior.
+
+## Errors that need a person
+
+Claude Code names the error that ended a turn in the hook's input.
+Four of its values name a cause that no retry removes by itself, and each gets the ceiling and its own line.
+
+| Value | What it stands for | What the line points at |
+| --- | --- | --- |
+| `authentication_failed` | An expired or revoked sign-in, a session with no credential, a sign-in that would replace an organization's, or a request refused on the way by a firewall or a policy | The session's sign-in first, then whatever else refuses its requests |
+| `oauth_org_not_allowed` | The organization does not accept subscription sign-ins for Claude Code | An administrator's setting, or another credential for the session |
+| `account_on_hold` | The account behind the sign-in is on hold, and signing in again with it changes nothing | The hold on the account |
+| `cloud_credential_error` | AWS, Google Cloud or Azure credentials did not load on the machine | The cloud provider's own sign-in command |
+
+- The line says that a retry is now made only at the ceiling until one is answered, and that supervision then resumes by itself.
+  It promises nothing about what ends the error, because the first value alone covers causes as different as an expired sign-in and a firewall.
+- When one of the four follows another, the cause changed, and the new one gets its own line.
+- **A billing error is left with the growing pause, on purpose.**
+  Claude Code's hook documentation lists `billing_error` without saying which condition carries it, and the billing conditions its error reference describes include ones that end without anybody acting, such as a plan window that resets.
+  It reaches the same ceiling two retries later and prints no line.
+- Every other value is treated the same way, so a value a later Claude Code release adds changes nothing here until somebody decides what it means.
+- Where the meanings come from: the [hook documentation](https://code.claude.com/docs/en/hooks) lists the values without describing them, the [error reference](https://code.claude.com/docs/en/errors) describes the last three, and the first is read from the text Claude Code 2.1.353 carries about its own error kinds.
 
 ## With Firstmate's acknowledged hand-back
 
@@ -81,9 +103,10 @@ A turn that ends in an API error acknowledges nothing, so in a home with both sw
 - A pause that has already started runs to its end.
   If the API recovers and a person's own turn is answered while the hook is still waiting, the held notification arrives when that pause ends, at most fifteen minutes later.
   A turn that runs a command is told about queued notifications by Firstmate's command guard in the meantime, and the next pause starts from five minutes again.
-- The sign-in case is recognized by the `authentication_failed` value Claude Code puts in the hook's input.
-  If a later Claude Code release names it differently, a sign-in failure is treated like any other error: it reaches the same ceiling two retries later and does not print the line.
-- Other errors that need a person, such as an exhausted balance, are not singled out and get the growing pause.
+- An error that needs a person is recognized only by the value Claude Code puts in the hook's input.
+  If a later Claude Code release names one differently, that error is treated like any other: it reaches the same ceiling two retries later and does not print the line.
+- None of the four values was seen in a real hook input.
+  They are read from Claude Code's documentation and program text, and no failure was provoked to check them.
 
 ## Setting
 
@@ -101,4 +124,4 @@ bash cortex/tests/error-pause-handback.test.sh
 
 The cases of the first file run the real hook in a temporary home with a stand-in for Claude Code and for the watcher, and simulate the passing of time.
 The second file runs the two switches together with Firstmate's real supervision host, hand-back owner and watcher, at four seconds for Firstmate's five minutes; its header says what that scale assumes.
-Neither starts Claude Code, so the wording of a real sign-in failure is taken from Firstmate's recorded check of Claude Code 2.1.317 and is not re-checked here.
+Neither starts Claude Code, so the value a real sign-in failure carries is taken from Firstmate's recorded check of Claude Code 2.1.317 and from the sources named above, and is not re-checked here.
