@@ -31,6 +31,13 @@
 # it is not listed and not run. An unknown name, or an option before any
 # subcommand, prints the usage and exits 2.
 #
+# Summaries. Line 2 of every script under cortex/bin/ and cortex/hooks/ is
+# `# <file name> - <summary>`, where the summary is one complete sentence that
+# ends with a full stop and is not continued on line 3, which is a bare `#` or
+# ends the comment block. --help prints each subcommand's summary from that
+# line, without the full stop. cortex/tests/script-summaries.test.sh holds
+# every script to it.
+#
 # The other cortex. Upstream ships a worker runtime also named cortex (Cortex
 # Code): bin/fm-spawn.sh finds it with `command -v cortex` and starts it as
 # `cortex --dangerously-allow-all-tool-calls --plugin-dir <dir> ...`, and

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# cortex-quality.sh - the deterministic half of the Cortex quality layer:
-# which quality mode applies, which risk level a task or a diff implies,
-# appending a level's text to worker instructions once, and whether a
-# worker's evidence still matches the code being delivered.
+# cortex-quality.sh - the deterministic half of the Cortex quality layer, from quality mode to evidence verdict.
+#
+# It answers which quality mode applies, which risk level a task or a diff
+# implies, appends a level's text to worker instructions once, and says
+# whether a worker's evidence still matches the code being delivered.
 #
 # Usage: cortex-quality.sh resolve [--home-id <id>] [--project <name>]
 #        cortex-quality.sh floor --text <file>

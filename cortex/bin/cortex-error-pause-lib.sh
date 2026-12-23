@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# cortex-error-pause-lib.sh - Cortex's pause after error-ended continuations
-# (integration point IP6). bin/fm-claude-stop-autoarm.sh sources it in a home
-# that opted in. Anywhere else that hook is exactly upstream's.
+# cortex-error-pause-lib.sh - Cortex's pause after error-ended continuations, integration point IP6.
+#
+# bin/fm-claude-stop-autoarm.sh sources it in a home that opted in. Anywhere
+# else that hook is exactly upstream's.
 #
 # Opt-in, one home at a time: the presence flag config/cortex-error-pause.
 # The file's presence turns this on; its content is not read. It is off when

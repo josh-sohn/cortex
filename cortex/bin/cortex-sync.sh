@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# cortex-sync.sh - detect what changed upstream and report it on the Cortex
-# repository; one subcommand per upstream, and the two share no state.
+# cortex-sync.sh - detect what changed upstream and report it on the Cortex repository.
+#
+# One subcommand per upstream, and the two share no state.
 #
 # Usage: cortex-sync.sh firstmate     (reached as `cortex sync firstmate`)
 #        cortex-sync.sh pstack

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cortex/hooks/pre-push - sample pre-push hook for the Cortex development copy.
+# pre-push - sample pre-push hook for the Cortex development copy.
 #
 # Installed by hand, never by a script: cortex/docs/private-layer.md gives the
 # one command. For every ref the push updates, it runs

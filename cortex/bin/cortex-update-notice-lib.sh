@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# cortex-update-notice-lib.sh - the Cortex repeat test for the watched tool
-# update notice (integration point IP5). bin/fm-tool-update-check.sh sources it
-# when this file exists. Without it, that script is exactly upstream's.
+# cortex-update-notice-lib.sh - the Cortex repeat test for the watched tool update notice, integration point IP5.
+#
+# bin/fm-tool-update-check.sh sources it when this file exists. Without it,
+# that script is exactly upstream's.
 #
 # Opt-in per home. It takes effect only when the home has the presence flag
 # config/cortex-update-notice-dedupe (under FM_CONFIG_OVERRIDE when that is
