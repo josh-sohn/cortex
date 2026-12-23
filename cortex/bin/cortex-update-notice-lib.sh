@@ -3,6 +3,12 @@
 # update notice (integration point IP5). bin/fm-tool-update-check.sh sources it
 # when this file exists. Without it, that script is exactly upstream's.
 #
+# Opt-in per home. It takes effect only when the home has the presence flag
+# config/cortex-update-notice-dedupe (under FM_CONFIG_OVERRIDE when that is
+# set), the way Firstmate's own opt-in flags work. Without the flag, loading
+# stops before any hook is defined and the check stays exactly upstream's.
+# Deleting the flag turns the fix off again.
+#
 # Upstream decides whether a report is news by comparing its whole finding text
 # with the last report's. When a probe failure comes and goes, that text changes,
 # so an update that was already announced looks new each time the probe answers
@@ -46,6 +52,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 cortex-update-notice-lib.sh - Cortex repeat test for bin/fm-tool-update-check.sh (IP5).
 
 Sourced by bin/fm-tool-update-check.sh when present; never run on its own.
+Active only in a home with the presence flag config/cortex-update-notice-dedupe.
 While an update is held, a report that changed only in its probe failure
 lines is not announced again. Its record is state/.tool-updates-cortex.
 EOF
@@ -57,6 +64,10 @@ EOF
       ;;
   esac
 fi
+
+# Without the opt-in flag, loading stops here and the hooks stay inert.
+CORTEX_NOTICE_FLAG="${FM_CONFIG_OVERRIDE:-${FM_HOME:-}/config}/cortex-update-notice-dedupe"
+[ -e "$CORTEX_NOTICE_FLAG" ] || return 1
 
 CORTEX_NOTICE_SCHEMA=cortex-tool-updates-v1
 CORTEX_NOTICE_RECORD=${RECORD:+$RECORD-cortex}
