@@ -276,6 +276,13 @@ function start_heredocs(f,    k) {
   nhere = 0
 }
 
+# in_double_quotes <k>: whether the context at depth k, read through the
+# parameter expansions it is nested in, is a double-quoted string.
+function in_double_quotes(k) {
+  while (k >= 1 && ctx[k] == "p") k--
+  return k >= 1 && ctx[k] == "d"
+}
+
 function scan(    n, i, c, c2, c3, f, top, j, k, rest, line, text, quoted, strip, delim, named) {
   n = length(src)
   depth = 0
@@ -377,6 +384,20 @@ function scan(    n, i, c, c2, c3, f, top, j, k, rest, line, text, quoted, strip
     if (top == "p") {
       if (c == "}") { add(f, "}"); depth-- }
       else if (c == DQ) push("d", f)
+      else if (c == SQ && !in_double_quotes(depth - 1)) {
+        # Outside double quotes a single quote in an expansion quotes up to the
+        # next one, as in ${name#'{x}'}: a } in it does not end the expansion,
+        # and nothing in it runs. Inside double quotes it is an ordinary
+        # character, and a substitution after it still runs.
+        rest = substr(src, i + 1)
+        j = index(rest, SQ)
+        if (j == 0) { push("s", f); break }
+        text = substr(rest, 1, j - 1)
+        lineno += gsub(/\n/, NL, text)
+        add(f, text)
+        i += j + 1
+        continue
+      }
       else { if (c == NL) lineno++; add(f, c) }
       i++
       continue
@@ -751,6 +772,7 @@ marks "a call is flagged wherever the shell runs one: substitution, pipeline, su
 out=$(codex exec "summarise") # flag
 out=`claude -p x` # flag
 echo "the answer is $(claude -p x)" # flag
+echo "${x:-'$(claude -p hi)'}" # flag
 printf '%s' "$prompt" | claude -p # flag
 ( cd "$copy" && no-mistakes axi run ) # flag
 { claude -p x; } # flag
@@ -818,6 +840,7 @@ FIXTURE
 
 marks "a name that is not a command passes: comment, message, comparison, case pattern, list, lookup, here-document text, assignment, sourced library, jq program, arithmetic" '' <<'FIXTURE'
 #!/usr/bin/env bash
+name=${name#'{QUALITY}'}
 # claude -p in a comment
 echo "run claude -p yourself" # then claude
 printf 'claude\n'
