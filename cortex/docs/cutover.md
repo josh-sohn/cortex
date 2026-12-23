@@ -177,7 +177,7 @@ The doctor arrives with the update, so this is the first moment it can run.
 cortex/bin/cortex doctor
 ```
 
-It must end with `0 failed`.
+It must exit 0: its `summary:` line reads `0 failed`.
 [Launcher, doctor and update command](launcher.md) says what each line checks.
 The doctor reads local state only and fetches nothing, so it sees a change on the Cortex repository only once an update or a pull has fetched it.
 
