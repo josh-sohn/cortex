@@ -43,7 +43,7 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 | [`bin/cortex-status.sh`](bin/cortex-status.sh) | `cortex status` |
 | [`bin/cortex-sync.sh`](bin/cortex-sync.sh) | `cortex sync` |
 | [`bin/cortex-error-pause-lib.sh`](bin/cortex-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
-| [`bin/cortex-private-lib.sh`](bin/cortex-private-lib.sh) | sourced by the scripts that read `config/cortex-private` |
+| [`bin/cortex-private-lib.sh`](bin/cortex-private-lib.sh) | sourced by the scripts that read `config/cortex-private` or a home's id |
 | [`bin/cortex-update-notice-lib.sh`](bin/cortex-update-notice-lib.sh) | sourced by `bin/fm-tool-update-check.sh` |
 | [`hooks/pre-push`](hooks/pre-push) | installed by hand as a development copy's pre-push hook |
 

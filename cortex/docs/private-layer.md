@@ -36,7 +36,7 @@ A home opts in with `config/cortex-private`: one line holding the absolute path 
 Every Cortex script reads it through [`cortex/bin/cortex-private-lib.sh`](../bin/cortex-private-lib.sh), whose header owns the exact rules, so a pointer one script refuses, every script refuses for the same reason.
 Upstream's ignore file already covers `config/`, so the pointer is never tracked.
 Every home on the machine points at the same folder, so homes share the private layer by reference.
-The home id is `main` for the main home and the second mate's id for a second mate's home.
+The home id is `main` for the main home and the second mate's id for a second mate's home; the same library reads it, and its header owns that rule as well.
 
 ## Opting a home in
 

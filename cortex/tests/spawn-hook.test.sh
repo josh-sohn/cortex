@@ -710,7 +710,8 @@ test_home_and_project_lines_select_the_mode() {
   printf '../escape\n' > "$UNIT_HOME/.fm-secondmate-home"
   run_hook_as "$p" ship 0 no-mistakes
   expect_code 1 "$STATUS" "an unusable home marker should stop the launch when a quality.conf exists"
-  assert_contains "$ERR" '.fm-secondmate-home does not hold a valid second mate id' "the message should name the marker"
+  assert_contains "$ERR" "error: cortex-spawn-hook: launch of unit-task stopped: " "the message should say the launch stopped"
+  assert_contains "$ERR" "$UNIT_HOME/.fm-secondmate-home" "the message should name the marker"
   cmp -s "$TMP_ROOT/unit/lines-broken/brief.before" "$UNIT_FILE" || fail "the stopped run changed the instruction file"
   run_hook_as - ship 0 no-mistakes
   assert_equals "0||" "$STATUS|$OUT|$ERR" "with no private layer an unusable home marker changes nothing"

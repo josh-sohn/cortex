@@ -6,8 +6,9 @@
 # section; the launch refusal under the strict mode; and the record
 # <task-data>/quality.record. cortex/bin/cortex-quality.sh owns the mode, the
 # level and the section text, and is called only through its documented
-# commands. cortex/docs/spawn-hook.md describes the behavior and how to turn
-# it off; this header owns the arguments, the output and the record format.
+# commands; cortex/bin/cortex-private-lib.sh owns the home's id.
+# cortex/docs/spawn-hook.md describes the behavior and how to turn it off;
+# this header owns the arguments, the output and the record format.
 #
 # Usage: cortex-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id>
 #          --instructions <file> --task-data <dir> --mode <delivery-mode>
@@ -160,6 +161,10 @@ HOOK_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CODE_ROOT=$(cd "$HOOK_DIR/../.." && pwd)
 QUALITY=$HOOK_DIR/cortex-quality.sh
 [ -f "$QUALITY" ] || stop "missing $QUALITY, which decides the quality mode and level"
+PRIVATE_LIB=$HOOK_DIR/cortex-private-lib.sh
+[ -f "$PRIVATE_LIB" ] || stop "missing $PRIVATE_LIB, which reads this home's id"
+# shellcheck source=cortex/bin/cortex-private-lib.sh
+. "$PRIVATE_LIB"
 
 # The quality script finds the private layer through the home, so both must
 # see the same one.
@@ -194,29 +199,6 @@ level_rank() {  # <level>
   esac
 }
 
-# Sets HOME_ID, or HOME_ID_ERROR when the home's marker cannot be trusted.
-# The derivation is cortex-private.sh's: main unless the home's
-# .fm-secondmate-home names a second mate.
-home_id() {
-  local marker=$FM_HOME/.fm-secondmate-home id=''
-  HOME_ID='' HOME_ID_ERROR=''
-  if [ -L "$marker" ]; then
-    HOME_ID_ERROR="$marker is a symbolic link, so this home's id cannot be trusted"
-  elif [ ! -e "$marker" ]; then
-    HOME_ID=main
-  elif [ ! -f "$marker" ] || [ ! -r "$marker" ]; then
-    HOME_ID_ERROR="$marker is not a readable file, so this home's id cannot be trusted"
-  else
-    IFS= read -r id < "$marker" || [ -n "$id" ] || id=
-    id=$(printf '%s' "$id" | tr -d '[:space:]')
-    case $id in
-      ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*)
-        HOME_ID_ERROR="$marker does not hold a valid second mate id" ;;
-      *) HOME_ID=$id ;;
-    esac
-  fi
-}
-
 # Refuses a high-risk task that would skip the validation pipeline under the
 # strict mode. Called only while this run has written nothing.
 strict_gate() {  # <level> <why>
@@ -227,7 +209,12 @@ strict_gate() {  # <level> <why>
 # --- 2. the mode ------------------------------------------------------------
 
 PROJECT_NAME=$(basename "$PROJECT")
-home_id
+# HOME_ID is empty, with HOME_ID_ERROR set, when the home's marker cannot be
+# trusted. That stops the launch only once a quality.conf is known to exist.
+HOME_ID_ERROR=''
+cortex_private_home_id "$FM_HOME" \
+  || HOME_ID_ERROR="$CORTEX_PRIVATE_LIB_REASON, so this home's id cannot be trusted"
+HOME_ID=$CORTEX_PRIVATE_LIB_HOME_ID
 if [ -n "$HOME_ID" ]; then
   quality resolve --home-id "$HOME_ID" --project "$PROJECT_NAME"
 else
