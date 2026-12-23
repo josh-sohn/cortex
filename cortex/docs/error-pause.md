@@ -108,6 +108,8 @@ A turn that ends in an API error acknowledges nothing, so in a home with both sw
   If a later Claude Code release names one differently, that error is treated like any other: it reaches the same ceiling two retries later and does not print the line.
 - None of the four values was seen in a real hook input.
   They are read from Claude Code's documentation and program text, and no failure was provoked to check them.
+- With both switches, Firstmate's spacing configured below 150 seconds (`FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN`) and no interval of the session's own (`FM_SUPERVISION_HANDOFF_RETRY_SECONDS` unset), the hand-back interval of the first failures, the pause plus that spacing, is shorter than the 300 seconds Firstmate uses by default.
+  The Cortex file holds no copy of that default, so it keeps no floor at it.
 
 ## Setting
 
