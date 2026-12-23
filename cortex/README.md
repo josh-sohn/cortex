@@ -37,6 +37,8 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 | --- | --- |
 | [`bin/cortex`](bin/cortex) | `cortex`: the launcher |
 | [`bin/cortex-doctor.sh`](bin/cortex-doctor.sh) | `cortex doctor` |
+| [`bin/cortex-fleet.sh`](bin/cortex-fleet.sh) | `cortex fleet` |
+| [`bin/cortex-fleet-gate.sh`](bin/cortex-fleet-gate.sh) | `cortex fleet-gate`; run by the SSH server as the forced command of the key another machine reads this one with |
 | [`bin/cortex-private.sh`](bin/cortex-private.sh) | `cortex private` |
 | [`bin/cortex-publish-check.sh`](bin/cortex-publish-check.sh) | `cortex publish-check` |
 | [`bin/cortex-quality.sh`](bin/cortex-quality.sh) | `cortex quality` |
@@ -44,6 +46,7 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 | [`bin/cortex-status.sh`](bin/cortex-status.sh) | `cortex status` |
 | [`bin/cortex-sync.sh`](bin/cortex-sync.sh) | `cortex sync` |
 | [`bin/cortex-error-pause-lib.sh`](bin/cortex-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
+| [`bin/cortex-fleet-lib.sh`](bin/cortex-fleet-lib.sh) | sourced by the fleet command, which reads the machine list |
 | [`bin/cortex-private-lib.sh`](bin/cortex-private-lib.sh) | sourced by the scripts that read `config/cortex-private` or a home's id |
 | [`bin/cortex-provenance-lib.sh`](bin/cortex-provenance-lib.sh) | sourced by the doctor, the status command and the sync, which read the provenance records |
 | [`bin/cortex-update-notice-lib.sh`](bin/cortex-update-notice-lib.sh) | sourced by `bin/fm-tool-update-check.sh` |
@@ -66,6 +69,7 @@ Each is a file in the home's ignored `config/` folder, like Firstmate's own sett
 | `config/cortex-private` | The pointer to the owner's private folder, which also holds the quality mode for each home and project | [private layer](docs/private-layer.md) |
 | `config/cortex-update-notice-dedupe` | Presence flag: the update notice repeat fix is on | [update notice](docs/update-notice.md) |
 | `config/cortex-error-pause` | Presence flag: the pause after error-ended turns is on | [error pause](docs/error-pause.md) |
+| `config/cortex-fleet-text` | Presence flag: this home also sends the text of its read-only views to a machine that reads it with `cortex fleet status` | [fleet](docs/fleet.md#the-second-level-text) |
 | `config/self-update-source` | Upstream's existing setting, holding `cortex main` once a home updates from Cortex | [cutover](docs/cutover.md) |
 
 ## Integration points
@@ -94,6 +98,7 @@ Each is a file in the home's ignored `config/` folder, like Firstmate's own sett
 - [`docs/compatibility.md`](docs/compatibility.md): every identifier that keeps the Firstmate name, and why.
 - [`docs/cutover.md`](docs/cutover.md): moving an installation onto Cortex, and back.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
+- [`docs/fleet.md`](docs/fleet.md): `cortex fleet status`, the read-only view of several machines, and the setup on each.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor and the update command.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.

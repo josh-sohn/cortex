@@ -17,6 +17,7 @@ A plain local folder is enough; giving it local git history, or a private remote
   quality-rules       private path and word rules, added to the public defaults
   flags               the supervision flags chosen for each home
   publish-denylist    private words the publish check refuses in outgoing commits
+  machines            the machines `cortex fleet status` reads
 ```
 
 | File | Read by | Purpose |
@@ -27,6 +28,7 @@ A plain local folder is enough; giving it local git history, or a private remote
 | `quality-rules` | the quality layer | Private rules added to the public quality defaults; the quality layer owns its format. |
 | `flags` | supervision | The supervision flags chosen for each home; the feature that reads them owns their format. |
 | `publish-denylist` | `cortex/bin/cortex-publish-check.sh` | Private words that must never reach public history; its format is in that script's `--help`. |
+| `machines` | `cortex/bin/cortex-fleet-lib.sh`, for `cortex fleet status` | The machines the [fleet view](fleet.md) reads, each with a name, how it is reached and its home; its format is in that script's `--help`. |
 
 Without `publish-denylist` the publish check skips the deny list and says so.
 
