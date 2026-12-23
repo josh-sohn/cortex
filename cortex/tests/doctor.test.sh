@@ -53,6 +53,10 @@ pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'not ok - %s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 lacks() { ! has "$1" "$2"; }
+# line_has <text> <first> <second>: one line of the text holds both. Other
+# scripts' lines, the updater's and the provenance library's, are matched by
+# what they name, never by their wording.
+line_has() { printf '%s\n' "$1" | grep -F -e "$2" | grep -q -F -e "$3"; }
 exits() {  # <status> <command>...
   local rc=0
   "${@:2}" >/dev/null 2>&1 || rc=$?
@@ -314,12 +318,12 @@ test_provenance_check_fails() {
   rm "$w/main/cortex/provenance/firstmate.json"
   doctor "$w"
   expect "missing: exit $RC" [ "$RC" -eq 1 ]
-  expect "missing: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json is missing"
+  expect "missing: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json"
   expect "missing: address not compared" has "$OUT" "fail address: remote cortex is path:$w/cortex.git; not compared"
   expect "missing: lineage not compared" has "$OUT" "fail lineage: not compared"
   printf '{"original": {"repository": "github.com/example/upstream"}}\n' > "$w/main/cortex/provenance/firstmate.json"
   doctor "$w"
-  expect "incomplete: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json must name"
+  expect "incomplete: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json"
   finish "a missing or incomplete provenance record fails, and the checks that need it say they were not compared"
 }
 
@@ -347,7 +351,7 @@ test_lineage_branch_went_backwards_fails() {
   git -C "$w/useed" push -q -f "$w/cortex.git" main:main
   before=$(head_of "$w/main")
   update "$w"
-  expect "updater reports diverged" has "$OUT" "firstmate: skipped: diverged from refs/remotes/cortex/main"
+  expect "updater reports diverged" line_has "$OUT" diverged refs/remotes/cortex/main
   expect "updater did not move the primary" [ "$(head_of "$w/main")" = "$before" ]
   doctor "$w"
   expect "after the overwrite: exit $RC" [ "$RC" -eq 1 ]
@@ -362,7 +366,7 @@ test_lineage_replaced_history_fails() {
   advance "$w" useed "upstream c2"
   git -C "$w/useed" push -q -f "$w/cortex.git" main:main
   update "$w"
-  expect "updater reports diverged" has "$OUT" "firstmate: skipped: diverged from refs/remotes/cortex/main"
+  expect "updater reports diverged" line_has "$OUT" diverged refs/remotes/cortex/main
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 1 ]
   expect "names the unrelated history" has "$OUT" \
@@ -427,8 +431,7 @@ test_both_update_commands_end_at_cortex() {
   expect "updatecortex: doctor passes first (exit $RC)" [ "$RC" -eq 0 ]
   update "$w"
   expect "updatecortex: updater exit $RC" [ "$RC" -eq 0 ]
-  expect "updatecortex: reads the source" has "$OUT" "self-update source: cortex main (config/self-update-source)"
-  expect "updatecortex: advanced" has "$OUT" "firstmate: updated "
+  expect "updatecortex: reads the source" line_has "$OUT" config/self-update-source "cortex main"
   expect "updatecortex: at the Cortex stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/cortex.git" main)" ]
   # Fetch the original's new commit so the ancestry question has an answer.
   git -C "$w/main" fetch -q origin
@@ -438,7 +441,7 @@ test_both_update_commands_end_at_cortex() {
   advance "$w" cseed "cortex c3"
   update "$w"
   expect "updatefirstmate: updater exit $RC" [ "$RC" -eq 0 ]
-  expect "updatefirstmate: reads the source" has "$OUT" "self-update source: cortex main (config/self-update-source)"
+  expect "updatefirstmate: reads the source" line_has "$OUT" config/self-update-source "cortex main"
   expect "updatefirstmate: at the Cortex stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/cortex.git" main)" ]
   finish "updatecortex and updatefirstmate both take the primary to the Cortex stand-in, not the original"
 }
@@ -451,8 +454,8 @@ test_settings_file_removed_reports_diverged() {
   before=$(head_of "$w/main")
   update "$w"
   expect "updater exit $RC" [ "$RC" -eq 0 ]
-  expect "no source line" lacks "$OUT" "self-update source:"
-  expect "reported as diverged" has "$OUT" "firstmate: skipped: diverged from origin/main"
+  expect "no source line" lacks "$OUT" "config/self-update-source"
+  expect "reported as diverged" line_has "$OUT" diverged origin/main
   expect "not moved" [ "$(head_of "$w/main")" = "$before" ]
   expect "still on main" [ "$(git -C "$w/main" symbolic-ref --short HEAD)" = main ]
   doctor "$w"

@@ -21,8 +21,9 @@
 #     Cortex's own prose, tests and fixtures, which mention markers freely);
 #   - the files of the original that the working tree changes, deletes or
 #     retypes are exactly the files the records name;
-#   - the files the working tree adds outside cortex/ are on NEW_OUTSIDE below,
-#     the short list of files that GitHub or a harness needs in their place.
+#   - the files the working tree adds outside cortex/ are on PARITY_OUTSIDE,
+#     the short list in cortex/tests/parity-lib.sh of files that GitHub or a
+#     harness needs in their place.
 # Untracked files are not Cortex's yet and are not looked at.
 #
 # The fixture cases build disposable repositories in a temporary folder and
@@ -33,15 +34,6 @@ set -u
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 # shellcheck source=cortex/tests/parity-lib.sh
 . "$ROOT/cortex/tests/parity-lib.sh"
-
-# Files Cortex may add outside cortex/: the ones a tool reads only from that
-# place. Adding to this list is a deliberate change to this test.
-NEW_OUTSIDE='.agents/skills/updatecortex/SKILL.md
-.github/README.md
-.github/workflows/cortex-ci.yml
-.github/workflows/cortex-sync-firstmate.yml
-.github/workflows/cortex-sync-pstack.yml
-THIRD_PARTY_NOTICES.md'
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-integration-points-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
@@ -228,14 +220,14 @@ check_changed_files() {
 }
 
 # check_new_outside <repo> <base>: every file the working tree adds outside
-# cortex/ is on NEW_OUTSIDE.
+# cortex/ is on PARITY_OUTSIDE.
 check_new_outside() {
   local repo=$1 base=$2 path extra=
   while IFS= read -r path; do
     case $path in cortex/*) continue ;; esac
-    printf '%s\n' "$NEW_OUTSIDE" | grep -qxF -- "$path" || extra="$extra $path"
+    printf '%s\n' "$PARITY_OUTSIDE" | grep -qxF -- "$path" || extra="$extra $path"
   done < <(changes "$repo" "$base" A)
-  REASON="added outside cortex/ and not on the test's list:$extra"
+  REASON="added outside cortex/ and not on the list in cortex/tests/parity-lib.sh:$extra"
   [ -z "$extra" ]
 }
 
@@ -348,7 +340,7 @@ fx=$(fx_clone new-outside)
 printf 'notes\n' >"$fx/NOTES.md"
 fx_git -C "$fx" add NOTES.md
 refuse "fixture: a file added outside cortex/ and not on the list fails" \
-  "not on the test's list: NOTES.md" check_new_outside "$fx" "$FX_BASE"
+  "not on the list in cortex/tests/parity-lib.sh: NOTES.md" check_new_outside "$fx" "$FX_BASE"
 fx=$(fx_clone untracked-outside)
 printf 'notes\n' >"$fx/NOTES.md"
 expect "fixture: an untracked file outside cortex/ is not looked at" check_new_outside "$fx" "$FX_BASE"

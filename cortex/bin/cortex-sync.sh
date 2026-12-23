@@ -49,22 +49,26 @@
 #                                 report leaves the file as it was
 #
 # cortex/docs/sync.md owns what each subcommand reads, writes and guarantees,
-# the inventory format, and how a person reviews an update. Needs git 2.38 or
-# newer, jq, and gh for the GitHub part. Starts no model, no agent and no
-# background job.
+# the report's stable lines, the inventory format, and how a person reviews an
+# update. Both records, the addresses in them and the pull requests are read
+# by cortex-provenance-lib.sh, which the doctor and the status command share.
+# Needs git 2.38 or newer, jq, and gh for the GitHub part. Starts no model, no
+# agent and no background job.
 set -eu
 export LC_ALL=C
 
 CS_SCRIPT=${BASH_SOURCE[0]}
 CS_ROOT=$(CDPATH='' cd -P -- "$(dirname -- "$CS_SCRIPT")/../.." && pwd -P)
-CS_FIRSTMATE_RECORD=${CORTEX_SYNC_FIRSTMATE_RECORD:-$CS_ROOT/cortex/provenance/firstmate.json}
+# shellcheck source=cortex/bin/cortex-provenance-lib.sh
+. "$(dirname -- "$CS_SCRIPT")/cortex-provenance-lib.sh"
+CS_FIRSTMATE_RECORD=${CORTEX_SYNC_FIRSTMATE_RECORD:-$CS_ROOT/$CORTEX_PROVENANCE_FIRSTMATE}
 CS_SUB=
 CS_TMP=
 CS_REFS=refs/cortex-sync/$$
 
-PS_BRANCH=sync/pstack
-PS_RECORD=cortex/provenance/pstack.json
-PS_INVENTORY=cortex/provenance/pstack-inventory.json
+PS_BRANCH=$CORTEX_PROVENANCE_PSTACK_BRANCH
+PS_RECORD=$CORTEX_PROVENANCE_PSTACK
+PS_INVENTORY=$CORTEX_PROVENANCE_INVENTORY
 
 # Base names of the files whose change the pstack inventory lists as a
 # changed dependency, wherever they sit in the directory; requirements*.txt
@@ -162,39 +166,17 @@ cs_gh() {
 
 # --- addresses ---------------------------------------------------------------
 
-# cs_address <value> <field>: reads a recorded repository, host/owner/repo or
-# https://host/owner/repo[.git], into CS_A_URL (the address git uses),
-# CS_A_OWNER, CS_A_SLUG (owner/repo) and CS_A_ID (lowercase host/owner/repo,
-# the form two records are compared in).
+# cs_address <value> <field>: reads a recorded repository with
+# cortex_provenance_github into CS_A_URL (the address git uses), CS_A_OWNER,
+# CS_A_SLUG (owner/repo) and CS_A_ID (lowercase host/owner/repo); any other
+# form stops the run.
 cs_address() {
-  local value=$1 path rest host owner repo part
-  path=${value#https://}
-  path=${path%/}
-  path=${path%.git}
-  host=${path%%/*}
-  rest=${path#*/}
-  owner=${rest%%/*}
-  repo=${rest#*/}
-  for part in "$host" "$owner" "$repo"; do
-    case $part in
-      '' | . | .. | *[!A-Za-z0-9._-]*)
-        die "$2 must be host/owner/repo or https://host/owner/repo, not '$value'"
-        ;;
-    esac
-  done
-  [ "$host/$owner/$repo" = "$path" ] ||
-    die "$2 must be host/owner/repo or https://host/owner/repo, not '$value'"
-  CS_A_URL=https://$host/$owner/$repo.git
-  CS_A_OWNER=$owner
-  CS_A_SLUG=$owner/$repo
-  CS_A_ID=$(printf '%s' "$host/$owner/$repo" | tr '[:upper:]' '[:lower:]')
-}
-
-cs_branch_name() {  # <name> <field>
-  case $1 in
-    -* | '') die "$2 '$1' is not a branch name" ;;
-  esac
-  git check-ref-format --branch "$1" >/dev/null 2>&1 || die "$2 '$1' is not a branch name"
+  cortex_provenance_github "$1" ||
+    die "$2 must be host/owner/repo or https://host/owner/repo, not '$1'"
+  CS_A_URL=$CORTEX_PROVENANCE_URL
+  CS_A_OWNER=$CORTEX_PROVENANCE_OWNER
+  CS_A_SLUG=$CORTEX_PROVENANCE_SLUG
+  CS_A_ID=$CORTEX_PROVENANCE_ID
 }
 
 cs_show_path() {  # <path>: relative to the clone when inside it
@@ -209,26 +191,14 @@ cs_show_path() {  # <path>: relative to the clone when inside it
 # CS_ORIG_BRANCH, CS_CORTEX_URL, CS_CORTEX_SLUG, CS_CORTEX_OWNER,
 # CS_CORTEX_ID, CS_CORTEX_BRANCH, CS_GH_HOSTNAME and CS_MAIN.
 cs_read_addresses() {
-  local file=$CS_FIRSTMATE_RECORD shown fields o_repo o_branch c_repo c_branch
-  shown=$(cs_show_path "$file")
-  [ -f "$file" ] || die "the Firstmate provenance record $shown is missing"
-  fields=$(jq -r '[.original.repository, .original.branch, .cortex.repository, .cortex.branch]
-      | if all(.[]; type == "string" and length > 0 and (test("[\t\n\r]") | not)) then @tsv else "invalid" end' \
-    "$file" 2>/dev/null) || fields=invalid
-  [ "$fields" != invalid ] ||
-    die "$shown must name original.repository, original.branch, cortex.repository and cortex.branch"
-  IFS=$'\t' read -r o_repo o_branch c_repo c_branch <<EOF
-$fields
-EOF
-  cs_branch_name "$o_branch" original.branch
-  cs_branch_name "$c_branch" cortex.branch
-  cs_address "$o_repo" original.repository
-  CS_ORIG_URL=$CS_A_URL CS_ORIG_OWNER=$CS_A_OWNER CS_ORIG_ID=$CS_A_ID CS_ORIG_BRANCH=$o_branch
-  cs_address "$c_repo" cortex.repository
+  local shown
+  shown=$(cs_show_path "$CS_FIRSTMATE_RECORD")
+  cortex_provenance_firstmate "$CS_FIRSTMATE_RECORD" "$shown" || die "$CORTEX_PROVENANCE_REASON"
+  CS_ORIG_BRANCH=$CORTEX_PROVENANCE_ORIGINAL_BRANCH CS_CORTEX_BRANCH=$CORTEX_PROVENANCE_CORTEX_BRANCH
+  cs_address "$CORTEX_PROVENANCE_ORIGINAL_REPO" original.repository
+  CS_ORIG_URL=$CS_A_URL CS_ORIG_OWNER=$CS_A_OWNER CS_ORIG_ID=$CS_A_ID
+  cs_address "$CORTEX_PROVENANCE_CORTEX_REPO" cortex.repository
   CS_CORTEX_URL=$CS_A_URL CS_CORTEX_SLUG=$CS_A_SLUG CS_CORTEX_OWNER=$CS_A_OWNER CS_CORTEX_ID=$CS_A_ID
-  CS_CORTEX_BRANCH=$c_branch
-  [ "$CS_CORTEX_ID" != "$CS_ORIG_ID" ] ||
-    die "$shown names $CS_CORTEX_ID as both the original and Cortex; refusing to address the original"
   # GitHub requests go to the Cortex repository's host; gh's default is github.com.
   CS_GH_HOSTNAME=
   [ "${CS_CORTEX_ID%%/*}" = github.com ] || CS_GH_HOSTNAME=${CS_CORTEX_ID%%/*}
@@ -253,28 +223,24 @@ cs_deliver_report() {
 # (empty when there is none), CS_PR_URL and CS_PR_KEY, the commit its report
 # marker names. More than one is refused: a person decides which to keep.
 cs_pr_lookup() {
-  local label=$1 found=$CS_TMP/pulls-matching.json n
+  local label=$1
   command -v gh >/dev/null 2>&1 || die "gh is not installed; it is needed to keep the pull request on $CS_CORTEX_ID"
-  cs_gh --method GET "repos/$CS_CORTEX_SLUG/pulls" -f state=open -f "base=$CS_CORTEX_BRANCH" \
-    -f "head=$label" -f per_page=100 >"$CS_TMP/pulls.json" ||
+  cortex_provenance_pulls_query "$CS_CORTEX_SLUG" "$CS_CORTEX_BRANCH" "$label"
+  cs_gh --method GET "${CORTEX_PROVENANCE_PULLS_QUERY[@]}" >"$CS_TMP/pulls.json" ||
     die "cannot list the pull requests of $CS_CORTEX_ID: $CS_GH_ERROR"
-  jq --arg label "$label" --arg base "$CS_CORTEX_BRANCH" \
-    '[.[] | select(.state == "open" and .head.label == $label and .base.ref == $base)]' \
-    "$CS_TMP/pulls.json" >"$found" 2>/dev/null ||
+  cortex_provenance_pulls "$CS_TMP/pulls.json" "$label" "$CS_CORTEX_BRANCH" "$CS_SUB" "$CS_TMP/pull.body" ||
     die "GitHub did not answer with a list of pull requests of $CS_CORTEX_ID"
-  n=$(jq length "$found")
   CS_PR_NUMBER='' CS_PR_URL='' CS_PR_KEY=''
-  case $n in
+  case $CORTEX_PROVENANCE_PR_N in
     0) ;;
     1)
-      CS_PR_NUMBER=$(jq -r '.[0].number | numbers' "$found")
+      CS_PR_NUMBER=$CORTEX_PROVENANCE_PR_NUMBER
       [ -n "$CS_PR_NUMBER" ] || die "GitHub listed a pull request of $CS_CORTEX_ID without a number"
-      CS_PR_URL=$(jq -r '.[0].html_url // ""' "$found")
-      CS_PR_KEY=$(jq -r '.[0].body // ""' "$found" | tr -d '\r' |
-        sed -n "s/^<!-- cortex-sync $CS_SUB \([0-9a-f]\{40\}\) -->\$/\1/p" | head -n 1)
+      CS_PR_URL=$CORTEX_PROVENANCE_PR_URL
+      CS_PR_KEY=$CORTEX_PROVENANCE_PR_KEY
       ;;
     *)
-      die "$n open pull requests of $CS_CORTEX_ID have head $label and base $CS_CORTEX_BRANCH ($(jq -r '[.[].html_url] | join(", ")' "$found")); close all but one and run again"
+      die "$CORTEX_PROVENANCE_PR_N open pull requests of $CS_CORTEX_ID have head $label and base $CS_CORTEX_BRANCH ($CORTEX_PROVENANCE_PR_URLS); close all but one and run again"
       ;;
   esac
 }
@@ -664,20 +630,10 @@ ps_tree() {  # <commit>:<path>: prints the tree there; fails when there is no tr
 }
 
 # ps_record_check <file> <where>: the record fields this script reads have their
-# documented types (cortex/docs/provenance.md owns the full format).
+# documented types, as cortex_provenance_pstack checks them.
 ps_record_check() {
-  jq -e '
-    def hash: type == "string" and test("^[0-9a-f]{40}$");
-    def strings: type == "array" and all(.[]; type == "string");
-    .format == 1 and (.repository | type == "string") and (.directory | type == "string")
-    and (.license.path | type == "string") and (.license.blob | hash)
-    and (.last_reviewed.commit | hash) and (.last_detected.commit | hash) and (.last_detected.tree | hash)
-    and (.selected.skills | strings) and (.selected.principles | strings)
-    and (.excluded.skills + .excluded.principles | type == "array"
-      and all(.[]; (.name | type == "string") and (.class | type == "string")))
-    and (.files | type == "array" and all(.[]; (.path | type == "string") and (.blob | hash) and (.local | strings)))
-  ' "$1" >/dev/null 2>&1 ||
-    die "$PS_RECORD in $2 is not a format 1 provenance record; bash cortex/tests/provenance.test.sh names what is wrong"
+  cortex_provenance_pstack "$1" "$PS_RECORD in $2" ||
+    die "$CORTEX_PROVENANCE_REASON; bash cortex/tests/provenance.test.sh names what is wrong"
 }
 
 ps_listing() {  # <tree-ish> [-r]: the tree's entries as a JSON array of {type, oid, path}
@@ -866,8 +822,8 @@ cs_pstack() {
   git -C "$CS_ROOT" show "$CS_MAIN:$PS_RECORD" >"$main_record" 2>/dev/null ||
     die "Cortex $CS_CORTEX_BRANCH has no $PS_RECORD"
   ps_record_check "$main_record" "Cortex $CS_CORTEX_BRANCH"
-  ps_repo=$(jq -r .repository "$main_record")
-  PS_DIR=$(jq -r .directory "$main_record")
+  ps_repo=$CORTEX_PROVENANCE_PS_REPOSITORY
+  PS_DIR=$CORTEX_PROVENANCE_PS_DIRECTORY
   case "/$PS_DIR/" in
     //* | */../* | */./* | *//*) die "directory '$PS_DIR' in $PS_RECORD is not a relative path" ;;
   esac

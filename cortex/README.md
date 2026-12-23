@@ -6,7 +6,7 @@ Upstream's files stay as upstream wrote them, except a few marked integration po
 Upstream's [README](../README.md) remains the guide to everything Cortex inherits.
 
 This page is the index of what this copy holds; a part appears here once it is in the copy.
-[`tests/readme-index.test.sh`](tests/readme-index.test.sh) fails when a script, document, quality text, setting or integration point is missing from it, or when it names a path that does not exist.
+[`tests/readme-index.test.sh`](tests/readme-index.test.sh) fails when a script, document, quality text, setting, integration point, file Cortex owns outside this folder or command of the tests is missing from it, or when it names a path that does not exist.
 
 ## What lives here
 
@@ -26,6 +26,7 @@ Outside this folder Cortex owns:
 - the landing page [`.github/README.md`](../.github/README.md);
 - the identity section at the end of [`AGENTS.md`](../AGENTS.md);
 - the update command, the [`updatecortex`](../.agents/skills/updatecortex/SKILL.md) skill;
+- the three GitHub workflows [`.github/workflows/cortex-ci.yml`](../.github/workflows/cortex-ci.yml), [`.github/workflows/cortex-sync-firstmate.yml`](../.github/workflows/cortex-sync-firstmate.yml) and [`.github/workflows/cortex-sync-pstack.yml`](../.github/workflows/cortex-sync-pstack.yml), described in [workflows](docs/workflows.md);
 - [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), the license of the material Cortex adapts.
 
 ## Scripts
@@ -44,6 +45,7 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 | [`bin/cortex-sync.sh`](bin/cortex-sync.sh) | `cortex sync` |
 | [`bin/cortex-error-pause-lib.sh`](bin/cortex-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
 | [`bin/cortex-private-lib.sh`](bin/cortex-private-lib.sh) | sourced by the scripts that read `config/cortex-private` or a home's id |
+| [`bin/cortex-provenance-lib.sh`](bin/cortex-provenance-lib.sh) | sourced by the doctor, the status command and the sync, which read the provenance records |
 | [`bin/cortex-update-notice-lib.sh`](bin/cortex-update-notice-lib.sh) | sourced by `bin/fm-tool-update-check.sh` |
 | [`hooks/pre-push`](hooks/pre-push) | installed by hand as a development copy's pre-push hook |
 
@@ -51,6 +53,7 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 
 - `cortex [start] [<harness-arg>...]` starts the home's primary harness from any directory, and `cortex <name>` runs a subcommand.
 - `updatecortex` updates a home from Cortex; `updatefirstmate` stays as its alias.
+- `bash cortex/tests/run.sh`, from the repository root, runs every topic's tests, each alone in a clean environment, and names each that failed; its `--help` gives its options.
 - `bash cortex/tests/<topic>.test.sh`, from the repository root, runs one topic's tests offline, prints one line per case and exits non-zero on any failure.
 
 ## Settings

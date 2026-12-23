@@ -82,19 +82,22 @@ if ! git -C "$FM_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 
 # The doctor's readers: the default branch and its commit, paths, the
-# second-mate registry, and addresses compared as git uses them; and
-# upstream's reader of task records.
+# second-mate registry, and addresses compared as git uses them; upstream's
+# reader of task records; and the provenance records, the GitHub address and
+# the sync pull requests read as the doctor and the sync read them.
 # shellcheck source=bin/fm-ff-lib.sh
 . "$CODE_ROOT/bin/fm-ff-lib.sh"
 # shellcheck source=bin/fm-role-lib.sh
 . "$CODE_ROOT/bin/fm-role-lib.sh"
 # shellcheck source=bin/fm-backend.sh
 . "$CODE_ROOT/bin/fm-backend.sh"
+# shellcheck source=cortex/bin/cortex-provenance-lib.sh
+. "$SCRIPT_DIR/cortex-provenance-lib.sh"
 
-FM_RECORD_REL=cortex/provenance/firstmate.json
-PS_RECORD_REL=cortex/provenance/pstack.json
-PS_BRANCH=sync/pstack
-PS_INVENTORY_REL=cortex/provenance/pstack-inventory.json
+FM_RECORD_REL=$CORTEX_PROVENANCE_FIRSTMATE
+PS_RECORD_REL=$CORTEX_PROVENANCE_PSTACK
+PS_BRANCH=$CORTEX_PROVENANCE_PSTACK_BRANCH
+PS_INVENTORY_REL=$CORTEX_PROVENANCE_INVENTORY
 REGISTRY=$FM_HOME/data/secondmates.md
 STATE_DIR=$FM_HOME/state
 
@@ -124,39 +127,6 @@ st_plural() {  # <count> <noun>
 
 # --- the provenance records ----------------------------------------------------
 
-# cortex-doctor.sh's identity of a recorded repository: host/owner/repo, a
-# URL, or an absolute path.
-st_record_identity() {  # <value>
-  case "$1" in
-    /* | *://* | *:*) fm_role_remote_identity "$1" ;;
-    *) fm_role_remote_identity "https://$1" ;;
-  esac
-}
-
-# st_github_address <value>: reads a recorded repository the way
-# cortex-sync.sh addresses GitHub, host/owner/repo or
-# https://host/owner/repo[.git]. Sets ST_A_HOST, ST_A_OWNER and ST_A_SLUG;
-# returns 1 for any other form, such as a local path.
-st_github_address() {
-  local path host rest owner repo part
-  path=${1#https://}
-  path=${path%/}
-  path=${path%.git}
-  host=${path%%/*}
-  rest=${path#*/}
-  owner=${rest%%/*}
-  repo=${rest#*/}
-  for part in "$host" "$owner" "$repo"; do
-    case $part in
-      '' | . | .. | *[!A-Za-z0-9._-]*) return 1 ;;
-    esac
-  done
-  [ "$host/$owner/$repo" = "$path" ] || return 1
-  ST_A_HOST=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
-  ST_A_OWNER=$owner
-  ST_A_SLUG=$owner/$repo
-}
-
 FM_ERR=
 ORIGINAL_REPO='' ORIGINAL_BRANCH='' ORIGINAL_ID='' ORIGINAL_OWNER=''
 CORTEX_REPO='' CORTEX_BRANCH='' CORTEX_ID='' CORTEX_OWNER='' CORTEX_SLUG=''
@@ -164,58 +134,26 @@ ST_GH_HOSTNAME=
 GH_CORTEX_REASON=
 GH_ORIGINAL_REASON=
 
-# Reads cortex/provenance/firstmate.json under cortex-doctor.sh's rules. Sets
-# FM_ERR when it cannot be used.
+# Reads cortex/provenance/firstmate.json. Sets FM_ERR when it cannot be used.
 st_read_firstmate_record() {
-  local file=$FM_ROOT/$FM_RECORD_REL values branch cortex_host
-  if [ ! -f "$file" ]; then
-    FM_ERR="$FM_RECORD_REL is missing"
+  local cortex_host
+  if ! cortex_provenance_firstmate "$FM_ROOT/$FM_RECORD_REL" "$FM_RECORD_REL"; then
+    FM_ERR=$CORTEX_PROVENANCE_REASON
     return 0
   fi
-  if ! jq empty "$file" >/dev/null 2>&1; then
-    FM_ERR="$FM_RECORD_REL is not valid JSON"
-    return 0
-  fi
-  if ! values=$(jq -er '
-      [.original.repository, .original.branch, .cortex.repository, .cortex.branch]
-      | map(select(type == "string" and length > 0 and (explode | all(. > 32))))
-      | if length == 4 then .[] else error("incomplete") end' "$file" 2>/dev/null); then
-    FM_ERR="$FM_RECORD_REL must name original.repository, original.branch, cortex.repository and cortex.branch"
-    return 0
-  fi
-  {
-    read -r ORIGINAL_REPO
-    read -r ORIGINAL_BRANCH
-    read -r CORTEX_REPO
-    read -r CORTEX_BRANCH
-  } <<EOF
-$values
-EOF
-  for branch in "$ORIGINAL_BRANCH" "$CORTEX_BRANCH"; do
-    if [ "${branch#-}" != "$branch" ] || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
-      FM_ERR="$FM_RECORD_REL names '$branch', which is not a branch name"
-      return 0
-    fi
-  done
-  ORIGINAL_ID=$(st_record_identity "$ORIGINAL_REPO") || ORIGINAL_ID=
-  CORTEX_ID=$(st_record_identity "$CORTEX_REPO") || CORTEX_ID=
-  if [ -z "$ORIGINAL_ID" ] || [ -z "$CORTEX_ID" ]; then
-    FM_ERR="a repository in $FM_RECORD_REL cannot be read as an address"
-    return 0
-  fi
-  if [ "$ORIGINAL_ID" = "$CORTEX_ID" ]; then
-    FM_ERR="$FM_RECORD_REL records $CORTEX_ID as both the original and Cortex"
-    return 0
-  fi
-  if st_github_address "$CORTEX_REPO"; then
-    CORTEX_OWNER=$ST_A_OWNER CORTEX_SLUG=$ST_A_SLUG cortex_host=$ST_A_HOST
+  ORIGINAL_REPO=$CORTEX_PROVENANCE_ORIGINAL_REPO ORIGINAL_BRANCH=$CORTEX_PROVENANCE_ORIGINAL_BRANCH
+  ORIGINAL_ID=$CORTEX_PROVENANCE_ORIGINAL_ID
+  CORTEX_REPO=$CORTEX_PROVENANCE_CORTEX_REPO CORTEX_BRANCH=$CORTEX_PROVENANCE_CORTEX_BRANCH
+  CORTEX_ID=$CORTEX_PROVENANCE_CORTEX_ID
+  if cortex_provenance_github "$CORTEX_REPO"; then
+    CORTEX_OWNER=$CORTEX_PROVENANCE_OWNER CORTEX_SLUG=$CORTEX_PROVENANCE_SLUG cortex_host=$CORTEX_PROVENANCE_HOST
     [ "$cortex_host" = github.com ] || ST_GH_HOSTNAME=$cortex_host
-    if ! st_github_address "$ORIGINAL_REPO"; then
+    if ! cortex_provenance_github "$ORIGINAL_REPO"; then
       GH_ORIGINAL_REASON="the original $ORIGINAL_REPO is not a GitHub address"
-    elif [ "$ST_A_HOST" != "$cortex_host" ]; then
+    elif [ "$CORTEX_PROVENANCE_HOST" != "$cortex_host" ]; then
       GH_ORIGINAL_REASON="the original is not on $cortex_host, the Cortex repository's host"
     else
-      ORIGINAL_OWNER=$ST_A_OWNER
+      ORIGINAL_OWNER=$CORTEX_PROVENANCE_OWNER
     fi
   else
     GH_CORTEX_REASON="the Cortex repository $CORTEX_REPO is not a GitHub address"
@@ -225,50 +163,17 @@ EOF
 PS_ERR=
 PS_REPO='' PS_DIR='' PS_REVIEWED='' PS_REVIEWED_AT='' PS_INTEGRATED='' PS_INTEGRATED_AT='' PS_DETECTED='' PS_DETECTED_TREE=''
 
-# Reads the fields of cortex/provenance/pstack.json this report shows, each of
-# the type cortex/docs/provenance.md gives it. Sets PS_ERR, naming the first
-# field that is wrong, when it cannot be used.
+# Reads the fields of cortex/provenance/pstack.json this report shows. Sets
+# PS_ERR, naming the first field that is wrong, when it cannot be used.
 st_read_pstack_record() {
-  local file=$FM_ROOT/$PS_RECORD_REL values state
-  if [ ! -f "$file" ]; then
-    PS_ERR="$PS_RECORD_REL is missing"
+  if ! cortex_provenance_pstack "$FM_ROOT/$PS_RECORD_REL" "$PS_RECORD_REL"; then
+    PS_ERR=$CORTEX_PROVENANCE_REASON
     return 0
   fi
-  if ! jq empty "$file" >/dev/null 2>&1; then
-    PS_ERR="$PS_RECORD_REL is not valid JSON"
-    return 0
-  fi
-  values=$(jq -r '
-    def hash: type == "string" and test("^[0-9a-f]{40}$");
-    def text: type == "string" and length > 0 and (test("[\t\n\r]") | not);
-    def check(f; $what): if (try f catch false) == true then empty else $what end;
-    if type != "object" then "error\tis not a JSON object"
-    else
-      ([check(.format == 1; "format is not 1"),
-        check(.repository | text; "repository is not a text"),
-        check(.directory | text; "directory is not a text"),
-        check(.last_reviewed.commit | hash; "last_reviewed.commit is not a full commit hash"),
-        check(.last_reviewed.committed_at | text; "last_reviewed.committed_at is not a date"),
-        check(.last_integrated == null
-          or ((.last_integrated.commit | hash) and (.last_integrated.committed_at | text));
-          "last_integrated is neither null nor a commit with its date"),
-        check(.last_detected.commit | hash; "last_detected.commit is not a full commit hash"),
-        check(.last_detected.tree | hash; "last_detected.tree is not a full tree hash")] | first) as $bad
-      | if $bad then "error\t\($bad)"
-        else ["ok", .repository, .directory, .last_reviewed.commit, .last_reviewed.committed_at,
-              (.last_integrated.commit // "-"), (.last_integrated.committed_at // "-"),
-              .last_detected.commit, .last_detected.tree] | @tsv
-        end
-    end' "$file" 2>/dev/null) || values="error	cannot be read"
-  IFS=$'\t' read -r state PS_REPO PS_DIR PS_REVIEWED PS_REVIEWED_AT PS_INTEGRATED PS_INTEGRATED_AT \
-    PS_DETECTED PS_DETECTED_TREE <<EOF
-$values
-EOF
-  if [ "$state" != ok ]; then
-    PS_ERR="$PS_RECORD_REL is unusable: $PS_REPO"
-    return 0
-  fi
-  [ "$PS_INTEGRATED" != - ] || PS_INTEGRATED=
+  PS_REPO=$CORTEX_PROVENANCE_PS_REPOSITORY PS_DIR=$CORTEX_PROVENANCE_PS_DIRECTORY
+  PS_REVIEWED=$CORTEX_PROVENANCE_PS_REVIEWED PS_REVIEWED_AT=$CORTEX_PROVENANCE_PS_REVIEWED_AT
+  PS_INTEGRATED=$CORTEX_PROVENANCE_PS_INTEGRATED PS_INTEGRATED_AT=$CORTEX_PROVENANCE_PS_INTEGRATED_AT
+  PS_DETECTED=$CORTEX_PROVENANCE_PS_DETECTED PS_DETECTED_TREE=$CORTEX_PROVENANCE_PS_DETECTED_TREE
 }
 
 # --- local git -----------------------------------------------------------------
@@ -415,26 +320,20 @@ EOF
 # PR_REASON), PR_URL, PR_URLS, PR_HEAD, PR_KEY (the commit its report marker
 # names) and leaves its body in $ST_TMP/<name>.body.
 st_pr() {
-  local name=$1 label=$2 sub=$3 found=$ST_TMP/$1.open.json
+  local name=$1 label=$2 sub=$3
   PR_N='' PR_URL='' PR_URLS='' PR_HEAD='' PR_KEY='' PR_REASON=''
-  if ! st_gh "$name" "repos/$CORTEX_SLUG/pulls" -f state=open -f "base=$CORTEX_BRANCH" -f "head=$label" \
-    -f per_page=100; then
+  cortex_provenance_pulls_query "$CORTEX_SLUG" "$CORTEX_BRANCH" "$label"
+  if ! st_gh "$name" "${CORTEX_PROVENANCE_PULLS_QUERY[@]}"; then
     PR_REASON=$ST_GH_ERROR
     return 0
   fi
-  if ! jq --arg label "$label" --arg base "$CORTEX_BRANCH" \
-    '[.[] | select(.state == "open" and .head.label == $label and .base.ref == $base)]' \
-    "$ST_TMP/$name.json" >"$found" 2>/dev/null; then
+  if ! cortex_provenance_pulls "$ST_TMP/$name.json" "$label" "$CORTEX_BRANCH" "$sub" "$ST_TMP/$name.body"; then
     PR_REASON="GitHub's list of pull requests cannot be read"
     return 0
   fi
-  PR_N=$(jq length "$found")
-  PR_URLS=$(jq -r '[.[].html_url // "?"] | join(", ")' "$found")
+  PR_N=$CORTEX_PROVENANCE_PR_N PR_URLS=$CORTEX_PROVENANCE_PR_URLS
   [ "$PR_N" -eq 1 ] || return 0
-  PR_URL=$(jq -r '.[0].html_url // ""' "$found")
-  PR_HEAD=$(jq -r '.[0].head.sha // ""' "$found")
-  jq -r '.[0].body // ""' "$found" | tr -d '\r' >"$ST_TMP/$name.body"
-  PR_KEY=$(sed -n "s/^<!-- cortex-sync $sub \([0-9a-f]\{40\}\) -->\$/\1/p" "$ST_TMP/$name.body" | head -n 1)
+  PR_URL=$CORTEX_PROVENANCE_PR_URL PR_HEAD=$CORTEX_PROVENANCE_PR_HEAD PR_KEY=$CORTEX_PROVENANCE_PR_KEY
 }
 
 # st_workflow <sub> <file>: one sync workflow's state and its recent runs.
@@ -516,11 +415,14 @@ EOF
 }
 
 # The repository variable that switches both sync workflows on. Sets VAR_ON
-# (yes, no or unknown with VAR_REASON).
+# (yes, no or unknown with VAR_REASON). The workflows compare it with 'on' as
+# GitHub compares strings, without regard to letter case, and so does this.
 VAR_ON=unknown VAR_REASON=''
 st_variable() {
+  local value
   if st_gh variable "repos/$CORTEX_SLUG/actions/variables/CORTEX_SYNC"; then
-    if [ "$(jq -r '.value // "" | strings' "$ST_TMP/variable.json" 2>/dev/null || true)" = on ]; then
+    value=$(jq -r '.value // "" | strings' "$ST_TMP/variable.json" 2>/dev/null || true)
+    if [ "$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')" = on ]; then
       VAR_ON=yes
     else
       VAR_ON=no
@@ -746,7 +648,8 @@ st_firstmate() {
     st_say "firstmate sync request" "$FM_PR_N open, where the sync check keeps one: $FM_PR_URLS"
   fi
 
-  # conflicts, from the report in the pull request's body
+  # conflicts, from the report in the pull request's body: its Merge and
+  # Integration points lines, in the format cortex/docs/sync.md states
   if [ -z "$FM_PR_N" ]; then
     st_say "firstmate conflicts" "not checked: $FM_PR_REASON"
   elif [ "$FM_PR_N" -eq 0 ]; then

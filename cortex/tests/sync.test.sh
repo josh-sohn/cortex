@@ -7,7 +7,8 @@
 # Each case builds its own world in a temporary folder: a bare stand-in for
 # the original Firstmate repository, one for the Cortex repository on GitHub,
 # one for the pstack parent repository, and a full clone of the Cortex
-# stand-in that plays the workflow's checkout and holds the script under test.
+# stand-in that plays the workflow's checkout and holds the script under test
+# with the libraries it loads.
 # Git reaches the stand-ins through url.<base>.insteadOf rewrites of the
 # addresses the records name; with GIT_ALLOW_PROTOCOL=file, any address left
 # unmapped fails instead of reaching the network. gh is replaced by a recorder
@@ -145,6 +146,7 @@ world() {
   git init -q --bare -b main "$W/firstmate.git"
   git clone -q "$W/firstmate.git" "$W/up-firstmate" 2>/dev/null
   mkdir -p "$W/up-firstmate/bin" "$W/up-firstmate/docs"
+  cp "$ROOT/bin/fm-role-lib.sh" "$W/up-firstmate/bin/fm-role-lib.sh"
   printf '#!/bin/sh\necho start\nrun_tool\necho done\n' >"$W/up-firstmate/bin/tool.sh"
   printf '#!/bin/sh\necho other\n' >"$W/up-firstmate/bin/other.sh"
   printf '# Firstmate\n' >"$W/up-firstmate/README.md"
@@ -176,6 +178,7 @@ world() {
   local c=$W/up-cortex
   mkdir -p "$c/cortex/bin" "$c/cortex/provenance" "$c/cortex/integration-points"
   cp "$SCRIPT" "$c/cortex/bin/cortex-sync.sh"
+  cp "$ROOT/cortex/bin/cortex-provenance-lib.sh" "$c/cortex/bin/cortex-provenance-lib.sh"
   printf 'cortex_hook # cortex:IP9\n' >>"$c/bin/tool.sh"
   printf 'bin/tool.sh\tcortex:IP9\tRuns the Cortex hook after the tool\tcortex/tests/hook.test.sh\n' \
     >"$c/cortex/integration-points/IP9"
@@ -734,7 +737,9 @@ before=$(state)
 CORTEX_SYNC_FIRSTMATE_RECORD=$W/bad.json run_sync firstmate
 expect "refused: exit 1" status_is 1
 expect "refused: one line" one_error_line firstmate
-expect "refused: says why" contains "$W/firstmate.err" "refusing to address the original"
+# The reason's wording is cortex-provenance-lib.sh's; provenance-lib.test.sh pins it.
+expect "refused: names the record" contains "$W/firstmate.err" "$W/bad.json"
+expect "refused: names the repository it gives twice" contains "$W/firstmate.err" "github.com/example/firstmate"
 expect "nothing asked, nothing changed" equal "$(n_calls):$(state)" "0:$before"
 finish automated "a record naming the original as Cortex is refused before anything is fetched or asked"
 

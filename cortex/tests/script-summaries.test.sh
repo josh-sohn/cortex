@@ -82,7 +82,7 @@ case_help_prints_each_whole_summary() {
     summary=$(sed -n '2p' "$script")
     summary=${summary#"# cortex-$name.sh - "}
     summary=${summary%.}
-    printf '%s\n' "$help" | grep -E "^  $name +" | grep -q -F -e " $summary" ||
+    printf '%s\n' "$help" | grep -E "^ *$name +" | grep -q -F -e " $summary" ||
       missing="$missing $name"
   done
   if [ -n "$missing" ]; then

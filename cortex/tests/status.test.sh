@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cortex/tests/status.test.sh - cortex status: every item of specification
 # 14 D online and offline, homes on another commit, no remote, malformed
-# provenance records, and a run that changes nothing.
+# provenance records, a run that changes nothing, and the sync's real report.
 #
 # Run from the repository root: bash cortex/tests/status.test.sh
 #
@@ -283,7 +283,7 @@ open_pr() {  # <number> <head label> <head commit> <body file>
     "$W/gh/prs.json" >"$W/gh/prs.next" && mv "$W/gh/prs.next" "$W/gh/prs.json"
 }
 
-firstmate_report() {  # <upstream commit> <merge text> <points text>: a body in cortex-sync's report format
+firstmate_report() {  # <upstream commit> <merge text> <points text>: a body in the format cortex/docs/sync.md states
   printf '<!-- cortex-sync firstmate %s -->\n## Firstmate upstream changes\n\n' "$1"
   # shellcheck disable=SC2016 # The backticks are Markdown, as in the sync report.
   printf 'Upstream `github.com/example/firstmate` branch `main` is at `%s`.\n\n' "${1:0:12}"
@@ -518,8 +518,9 @@ run
 expect "exit 1" status_is 1
 expect "nothing on stderr" equal "$ERR" ""
 expect "every label, in order" labels_in_order
-expect "the one clear line" equal "$(line 'firstmate source')" \
-  "broken: cortex/provenance/firstmate.json is not valid JSON"
+# The reason itself is cortex-provenance-lib.sh's; provenance-lib.test.sh pins it.
+expect "the one clear line" starts "$(line 'firstmate source')" "broken: cortex/provenance/firstmate.json "
+expect "saying why" has "$(line 'firstmate source')" "JSON"
 expect "only that line names the record" equal "$(count_lines_with firstmate.json)" 1
 expect "dependent lines only say so" equal "$(line 'firstmate pending')" \
   "not checked: the Firstmate provenance record is unusable"
@@ -533,8 +534,8 @@ jq '.cortex = {repository: "github.com/example/cortex"}' "$W/root/cortex/provena
 mv "$W/record.json" "$W/root/cortex/provenance/firstmate.json"
 run --offline
 expect "exit 1" status_is 1
-expect "the one clear line" equal "$(line 'firstmate source')" \
-  "broken: cortex/provenance/firstmate.json must name original.repository, original.branch, cortex.repository and cortex.branch"
+expect "the one clear line" starts "$(line 'firstmate source')" "broken: cortex/provenance/firstmate.json "
+expect "naming the missing field" has "$(line 'firstmate source')" "cortex.branch"
 expect "only that line names the record" equal "$(count_lines_with firstmate.json)" 1
 finish automated "a Firstmate record without Cortex's branch: one clear line naming the missing fields, exit 1"
 
@@ -544,8 +545,8 @@ github_online
 run
 expect "exit 1" status_is 1
 expect "nothing on stderr" equal "$ERR" ""
-expect "the one clear line" equal "$(line 'pstack source')" \
-  "broken: cortex/provenance/pstack.json is unusable: last_detected.tree is not a full tree hash"
+expect "the one clear line" starts "$(line 'pstack source')" "broken: cortex/provenance/pstack.json "
+expect "naming the field" has "$(line 'pstack source')" "last_detected.tree"
 expect "only that line names the record" equal "$(count_lines_with pstack.json)" 1
 expect "dependent lines only say so" equal "$(line 'pstack reviewed')" "not checked: the pstack provenance record is unusable"
 expect "the proposal is still read from GitHub" starts "$(line 'pstack sync request')" "https://github.com/example/cortex/pull/2"
@@ -619,10 +620,18 @@ rm "$W/gh/variable-CORTEX_SYNC.json.fail"
 variable on
 runs cortex-sync-firstmate.yml "$(a_run 11 completed success schedule 60)"
 schedule_case "late: enabled and CORTEX_SYNC is on, but the newest scheduled run started " "late"
+for value in ON On; do
+  variable "$value"
+  schedule_case "late: enabled and CORTEX_SYNC is on, but the newest scheduled run started " \
+    "the variable $value counts as on, as the workflows' comparison does"
+done
+variable onn
+schedule_case "off: the workflow is enabled, but the repository variable CORTEX_SYNC is not on" "another value is off"
+variable on
 runs cortex-sync-firstmate.yml
 schedule_case "on: enabled and CORTEX_SYNC is on; no scheduled run yet" "never ran"
 expect "never ran: last check" equal "$(line 'firstmate last check')" "none: the workflow has not run yet"
-finish simulated "schedules: enabled, disabled for inactivity, in a fork, by hand, missing, switched off, late and never run"
+finish simulated "schedules: enabled, disabled for inactivity, in a fork, by hand, missing, switched off, late, on in any letter case, and never run"
 
 # 8. Runs: failed attempts counted from the last success, skipped runs ignored.
 new_world runs
@@ -719,5 +728,51 @@ expect "cortex status: exit 0" status_is 0
 expect "cortex status: the report" starts "$(line 'cortex revision')" "${PRIMARY:0:12}"
 expect "cortex --help lists it" grep -q -E '^ *status +read-only report of how Cortex stands against its two upstreams' <<<"$("$LAUNCHER" --help)"
 finish automated "help, usage errors, and the launcher's cortex status"
+
+# 12. The sync's real report: cortex/docs/sync.md states its Merge and
+# Integration points lines, and the status command must read them as the real
+# cortex/bin/cortex-sync.sh writes them. The script runs in a clone of this
+# world's code root, holding it and the libraries it loads, against the
+# original's stand-in, and leaves its report in CORTEX_SYNC_REPORT; its
+# stand-in for GitHub is down, so it stops right after. That report is then
+# the body of the sync pull request the status command reads.
+real_report() {  # <name> <integration points: none, kept or conflicted>: prints the report's file
+  local c=$W/sync-$1
+  git clone -q "$W/root" "$c" 2>/dev/null
+  mkdir -p "$c/cortex/bin" "$c/cortex/integration-points" "$c/bin" "$W/sync-gh"
+  cp "$ROOT/cortex/bin/cortex-sync.sh" "$ROOT/cortex/bin/cortex-provenance-lib.sh" "$c/cortex/bin/"
+  cp "$ROOT/bin/fm-role-lib.sh" "$c/bin/"
+  touch "$W/sync-gh/down"
+  case $2 in
+    kept | conflicted)
+      printf 'README.md\tupstream\tKeeps the first line\tcortex/tests/status.test.sh\n' \
+        >"$c/cortex/integration-points/IP1"
+      ;;
+  esac
+  [ "$2" != conflicted ] || printf 'cortex\n' >>"$c/README.md"
+  commit_all "$c" "cortex: $1"
+  CORTEX_SYNC_REPORT=$W/$1.report FAKE_GH_DIR=$W/sync-gh TMPDIR=$W/tmp GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="url.file://$W/original.git.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/example/firstmate.git \
+    "$BASH" "$c/cortex/bin/cortex-sync.sh" firstmate >/dev/null 2>&1
+  printf '%s\n' "$W/$1.report"
+}
+new_world real-report
+github_online
+for points in none kept conflicted; do
+  report=$(real_report "$points" "$points")
+  echo '[]' >"$W/gh/prs.json"
+  open_pr 1 "example:main" "$UPSTREAM_TIP" "$report"
+  run
+  case $points in
+    none) want="none: merge clean, no integration points recorded" ;;
+    kept) want="none: merge clean, integration points 1 of 1 kept in the merged result" ;;
+    conflicted) want="1 conflicting file, integration points 1 of 1 at risk" ;;
+  esac
+  expect "$points: the sync wrote its report" test -s "$report"
+  expect "$points: read from the real report" equal "$(line 'firstmate conflicts')" \
+    "$want (report at upstream ${UPSTREAM_TIP:0:12})"
+done
+finish "simulated GitHub, the real sync script" \
+  "the sync's real report, with no integration point, one kept and one at risk in a conflict, read as the status command reads it"
 
 [ "$FAILURES" -eq 0 ]

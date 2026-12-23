@@ -288,4 +288,29 @@ else
   not_ok "in this repository it finds every cortex/tests/*.test.sh, this file included" "listed: $listed"
 fi
 
+# not_executable <dir>: the *.test.sh files in <dir> without the executable
+# bit, one per line.
+not_executable() {
+  local file
+  for file in "$1"/*.test.sh; do
+    [ -f "$file" ] && [ ! -x "$file" ] && printf '%s\n' "${file##*/}"
+  done
+  return 0
+}
+mkdir -p "$TMP_ROOT/modes"
+printf '#!/usr/bin/env bash\necho "ok - a"\n' >"$TMP_ROOT/modes/a.test.sh"
+cp "$TMP_ROOT/modes/a.test.sh" "$TMP_ROOT/modes/b.test.sh"
+chmod 755 "$TMP_ROOT/modes/a.test.sh"
+chmod 644 "$TMP_ROOT/modes/b.test.sh"
+found=$(not_executable "$ROOT/cortex/tests")
+if [ "$(not_executable "$TMP_ROOT/modes")" != b.test.sh ]; then
+  not_ok "every cortex/tests/*.test.sh is executable, so each runs alone as a program" \
+    "the check does not find a fixture test without the bit"
+elif [ -n "$found" ]; then
+  not_ok "every cortex/tests/*.test.sh is executable, so each runs alone as a program" \
+    "not executable: $(printf '%s' "$found" | tr '\n' ' ')"
+else
+  ok "every cortex/tests/*.test.sh is executable, so each runs alone as a program"
+fi
+
 [ "$FAILURES" -eq 0 ]

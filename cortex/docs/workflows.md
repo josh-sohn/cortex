@@ -14,7 +14,7 @@ Every statement about GitHub's behavior is either quoted from GitHub's documenta
 | --- | --- | --- | --- | --- |
 | [`cortex-sync-firstmate.yml`](../../.github/workflows/cortex-sync-firstmate.yml) | Daily, and by hand | `contents: read`, `pull-requests: write` | `cortex/bin/cortex-sync.sh firstmate` | One pull request on this repository: it opens it, or rewrites its body. Nothing else. |
 | [`cortex-sync-pstack.yml`](../../.github/workflows/cortex-sync-pstack.yml) | Daily, and by hand | `contents: write`, `pull-requests: write` | `cortex/bin/cortex-sync.sh pstack` | The branch `sync/pstack` of this repository, and one pull request for it. Nothing else. |
-| [`cortex-ci.yml`](../../.github/workflows/cortex-ci.yml) | Every pull request into `main`, every push to `main` | `contents: read` | ShellCheck over `cortex/`, every `cortex/tests/*.test.sh`, the public rules of the publish check | Nothing. |
+| [`cortex-ci.yml`](../../.github/workflows/cortex-ci.yml) | Every pull request into `main`, every push to `main` | `contents: read` | ShellCheck over `cortex/`, every Cortex test through `cortex/tests/run.sh`, the public rules of the publish check | Nothing. |
 
 The two sync workflows are separate files with separate concurrency groups, and neither waits for, calls or reads anything from the other.
 A failure of one therefore cannot stop or delay the other.
@@ -54,7 +54,8 @@ The firstmate job has no permission to push at all, which is why it reports thro
 ### What Cortex CI checks
 
 - `lint` runs ShellCheck, at the version upstream pins, on every tracked file under `cortex/` that is named `*.sh` or starts with a `sh` or `bash` interpreter line.
-- `tests` runs every `cortex/tests/*.test.sh`, continues after a failure, and fails when any test failed or none was found.
+- `tests` runs `bash cortex/tests/run.sh`, the one owner of running every `cortex/tests/*.test.sh`: it continues after a failure, and the job fails when any test failed or none was found.
+  The runner's report goes to the log and the job summary, and each failed test file is an error annotation.
   It sets `CORTEX_TEST_REQUIRE_TOOLS=1`, so a test that would skip a case for a missing linter fails instead.
 - `publish-check` runs the publish check with its public rules over the commits the change adds.
   It fetches the original's branch first and leaves that history out, because upstream's own commits are already public.
@@ -177,14 +178,14 @@ Each has a fallback, and none can damage the repository when it fails, because n
 - If it fails: the firstmate run fails with `cortex-sync firstmate: cannot open a pull request on <repository>: <GitHub's reason>`, in the log, as the run's error, and in its summary.
   First rule out step 1 of the setup: there, GitHub's reason is "GitHub Actions is not permitted to create or approve pull requests".
 - What stays true: nothing was pushed, and nothing was changed.
-  The failed run each day is the signal that upstream has something new.
+  The failed run each day is the signal that upstream has something new, and its summary holds the whole report the script computed before the request.
 - Fallback: take upstream's commits in by the "not ready" route in [sync.md](sync.md): a branch from `main` with upstream's tip merged in, tested, and delivered as its own pull request the normal way.
   After that merge the daily run reports nothing new until upstream moves again.
 - A shorter fallback, if the check `Require no-mistakes` is not required for merging: run the script once on a machine under your own login.
   It opens the same pull request, and the daily run then finds it by its head and base and only rewrites its body, which the token may be allowed to do even where it may not open one.
   That too is untested.
 - Not built: a mode in which the script only reports and opens nothing.
-  If this behavior fails for good, the workflow needs one, so that the daily result is a report and not a failure; today the report is discarded when the request is refused.
+  If this behavior fails for good, the report still reaches each run's summary, but every daily run ends as a failure; such a mode would make it a plain report.
 
 ### 2. Checks on that pull request run read-only after one approval, and again when the original's branch moves
 
@@ -211,6 +212,7 @@ Each has a fallback, and none can damage the repository when it fails, because n
 
 A failed sync run shows one line three times: in the log, as the run's error annotation, and in the run's summary.
 The line is the script's own, and [sync.md](sync.md) owns its meanings; "Exit codes" there says what a failure leaves behind.
+The step names a file in `CORTEX_SYNC_REPORT`, so a run that failed after the script computed its report, for example because GitHub refused the pull request, also has that whole report in its summary, under the line; [sync.md](sync.md#the-report-file) says when the script writes it.
 This table adds the causes that lie in the repository's settings or in the workflow.
 
 | What you see | Cause | What to do |
@@ -243,7 +245,7 @@ It exits 0, and its line says "not ready".
 | Every script in them parses and is ShellCheck clean | Automated, with the same proviso for ShellCheck. |
 | Schedule and manual trigger only, daily, off the hour; different groups; exact permissions; no secret; pinned action and its inputs; one checkout of this repository; full history where a job reads it; token kept only where a push needs it; timeouts | Static inspection of the parsed files. |
 | A sync job is skipped unless `CORTEX_SYNC` is `on`; a run from another branch is refused; Cortex CI's groups | Simulated: the conditions are resolved by the test's own evaluator of GitHub's expression language, not by GitHub. |
-| A sync step reports the result, fails with the script's line and exit status, and refuses another repository | Simulated: the step's script is run under the runner's shell options with the sync script replaced by a stand-in, and once with the real script against stand-in repositories and a stand-in for GitHub. |
+| A sync step reports the result, fails with the script's line and exit status, adds the report the script computed before failing, and refuses another repository | Simulated: the step's script is run under the runner's shell options with the sync script replaced by a stand-in, and once with the real script against stand-in repositories and a stand-in for GitHub. |
 | The Cortex CI steps select the right files, tests and commit ranges | Simulated in the same way. |
 | The inherited workflows are read-only, secret-free and pin third-party actions | Static inspection of the parsed files, on every run. |
 | GitHub accepts the files, honors the variable, grants the listed permissions, opens the pull requests and runs the checks as described | Untested: nothing here has run on GitHub. The first runs by hand, in step 7 of the setup, are that test. |

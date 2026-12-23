@@ -94,10 +94,13 @@ jobs:
             exit 1
           fi
 
+          # RUNNER_TEMP is new for each job, so the report file starts absent
+          # and holds only what this run's script wrote there.
           out=$RUNNER_TEMP/cortex-sync-$SYNC_UPSTREAM.out
           err=$RUNNER_TEMP/cortex-sync-$SYNC_UPSTREAM.err
+          report=$RUNNER_TEMP/cortex-sync-$SYNC_UPSTREAM.report.md
           status=0
-          bash cortex/bin/cortex-sync.sh "$SYNC_UPSTREAM" >"$out" 2>"$err" || status=$?
+          CORTEX_SYNC_REPORT=$report bash cortex/bin/cortex-sync.sh "$SYNC_UPSTREAM" >"$out" 2>"$err" || status=$?
           # Indented, so no line of the script's output can read as a workflow command.
           sed 's/^/  /' "$out"
           sed 's/^/  /' "$err" >&2
@@ -117,6 +120,14 @@ jobs:
               echo '```'
               echo
               echo 'What each failure means and what to do about it: cortex/docs/workflows.md, "When a run fails".'
+              # A run that failed after computing its report, such as one whose
+              # pull request GitHub refused, still delivers the report here.
+              if [ -s "$report" ]; then
+                echo
+                echo 'The report the run computed before it failed:'
+                echo
+                cat "$report"
+              fi
             fi
           } >>"$GITHUB_STEP_SUMMARY"
 

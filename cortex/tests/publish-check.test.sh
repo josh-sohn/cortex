@@ -292,7 +292,8 @@ public_mode_skips_the_deny_list() {
   commit_file r docs/a.md 'examplecorp'
   run_check -C r base..HEAD
   expect_rc 2
-  expect_line 'names /no/such/folder, which is not a directory'
+  # The reason's wording is cortex-private-lib.sh's; private-pointer.test.sh pins it.
+  expect_line '/no/such/folder'
   run_check -C r --public base..HEAD
   expect_rc 0
   expect_line 'deny list: skipped (public mode)'

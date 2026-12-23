@@ -15,8 +15,8 @@
 #
 # The code under rehearsal is ROOT's committed HEAD. Three commits of ROOT's
 # history stand for the original repository's past:
-#   REHEARSAL_BASE       the newest ancestor of HEAD that has no cortex/ folder:
-#                        the original commit Cortex is built on.
+#   REHEARSAL_BASE       the original commit Cortex is built on, as
+#                        cortex/tests/parity-lib.sh finds it.
 #   REHEARSAL_INSTALLED  the commit the installed home is on. Set
 #                        CORTEX_REHEARSAL_INSTALLED to choose it; the default
 #                        is ten commits before the base.
@@ -82,6 +82,9 @@ done
 unset rehearsal_tool
 export PATH=$REHEARSAL_STUBS:$PATH
 
+# shellcheck source=cortex/tests/parity-lib.sh
+. "$ROOT/cortex/tests/parity-lib.sh"
+
 head_of() {  # <repository> [<revision>]
   git -C "$1" rev-parse "${2:-HEAD}"
 }
@@ -93,26 +96,15 @@ rehearsal_commit() {  # <revision>: its commit id in ROOT, or nothing
 # Choose the three commits described in the header. Prints the reason and
 # returns 1 when ROOT's history cannot supply them.
 rehearsal_choose_commits() {
-  local commit
   REHEARSAL_CORTEX_CODE=$(rehearsal_commit HEAD) || {
     echo "cutover rehearsal: $ROOT has no commit to rehearse" >&2
     return 1
   }
-  REHEARSAL_BASE=
-  while IFS= read -r commit; do
-    if ! git -C "$ROOT" cat-file -e "$commit:cortex" 2>/dev/null; then
-      REHEARSAL_BASE=$commit
-      break
-    fi
-  done < <(git -C "$ROOT" rev-list "$REHEARSAL_CORTEX_CODE")
-  if [ -z "$REHEARSAL_BASE" ]; then
-    echo "cutover rehearsal: no ancestor of HEAD is free of cortex/, so the original's history is missing; run from a checkout with full history" >&2
+  if ! parity_original_base "$ROOT"; then
+    echo "cutover rehearsal: $PARITY_REASON" >&2
     return 1
   fi
-  if [ "$REHEARSAL_BASE" = "$REHEARSAL_CORTEX_CODE" ]; then
-    echo "cutover rehearsal: HEAD has no cortex/ folder, so there is no Cortex commit to rehearse" >&2
-    return 1
-  fi
+  REHEARSAL_BASE=$PARITY_BASE
   REHEARSAL_INSTALLED=$(rehearsal_commit "${CORTEX_REHEARSAL_INSTALLED:-$REHEARSAL_BASE~10}") \
     || REHEARSAL_INSTALLED=
   if [ -z "$REHEARSAL_INSTALLED" ] && [ -z "${CORTEX_REHEARSAL_INSTALLED:-}" ]; then

@@ -24,7 +24,8 @@
 #                      step's script is run as the runner runs it
 #                      (bash --noprofile --norc -eo pipefail) in a temporary
 #                      folder where the sync script, the publish check, git,
-#                      gh and shellcheck are recording stand-ins
+#                      gh and shellcheck are recording stand-ins, and the test
+#                      runner is the real one
 #
 # Needs ruby (for YAML, as upstream's tests/fm-ci-workflow.test.sh does), jq
 # and git. Prints one "ok" or "not ok" line per case and exits non-zero on any
@@ -102,6 +103,19 @@ status_is() { equal "$STATUS" "$1"; }
 contains() { grep -qF -- "$2" "$1"; }  # <file> <text>
 lacks() { ! grep -qF -- "$2" "$1"; }  # <file> <text>
 has_text() { case $1 in *"$2"*) return 0 ;; esac; return 1; }  # <string> <text>
+line_of() { grep -n -F -e "$2" "$1" | head -n 1 | cut -d: -f1; }  # <file> <text>: the number of its first line holding the text
+line_holds() {  # <file> <text>...: one line of the file holds every text
+  local file=$1 line text found
+  shift
+  while IFS= read -r line; do
+    found=1
+    for text in "$@"; do
+      case $line in *"$text"*) ;; *) found=0 ;; esac
+    done
+    [ "$found" -eq 0 ] || return 0
+  done <"$file"
+  return 1
+}
 is_true() { jq -e "${@:2}" "$1" >/dev/null 2>&1; }  # <doc> <jq options and filter...>
 
 none_contains() {  # <text> <file>...
@@ -548,13 +562,16 @@ STUB
 }
 
 # recording_script <path>: a stand-in for a Cortex script that records its
-# arguments in the sandbox's script-calls, then prints and exits as STUB_OUT,
-# STUB_ERR and STUB_STATUS say.
+# arguments in the sandbox's script-calls and the CORTEX_SYNC_REPORT it was
+# given in script-report, writes STUB_REPORT to that file when both are set,
+# then prints and exits as STUB_OUT, STUB_ERR and STUB_STATUS say.
 recording_script() {
   mkdir -p "$(dirname "$1")"
   cat >"$1" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$SANDBOX/script-calls"
+printf '%s\n' "${CORTEX_SYNC_REPORT:-}" >>"$SANDBOX/script-report"
+[ -z "${STUB_REPORT:-}" ] || [ -z "${CORTEX_SYNC_REPORT:-}" ] || printf '%s\n' "$STUB_REPORT" >"$CORTEX_SYNC_REPORT"
 [ -z "${STUB_OUT:-}" ] || printf '%s\n' "$STUB_OUT"
 [ -z "${STUB_ERR:-}" ] || printf '%s\n' "$STUB_ERR" >&2
 exit "${STUB_STATUS:-0}"
@@ -662,6 +679,31 @@ for name in firstmate pstack; do
     'cortex/docs/workflows.md, "When a run fails"'
   expect "$name, refused request: the script ran once and was not retried" equal "$(calls "$S/script-calls")" "$name"
 
+  # The report file: named for the script, and in the summary only when the
+  # script failed after writing it.
+  report_text='## A computed report'
+  expect "$name, refused request: the script was given a report file in the runner's temporary folder" \
+    grep -q "^$S/runner-temp/." "$S/script-report"
+  expect "$name, refused request: no report written, none in the summary" lacks "$S/summary.md" "The report the run computed"
+
+  sync_sandbox
+  line="cortex-sync $name: cannot open a pull request on github.com/example/cortex: gh: refused (HTTP 403)"
+  run_step "$doc" sync sync "$S" "STUB_ERR=$line" STUB_STATUS=1 "STUB_REPORT=$report_text"
+  expect "$name, refused after the report: exit 1" status_is 1
+  expect "$name, refused after the report: the error is still the script's line" contains "$S/step.out" \
+    "::error title=Cortex sync $name failed::$line"
+  expect "$name, refused after the report: the report is in the job summary" contains "$S/summary.md" "$report_text"
+  expect "$name, refused after the report: after the failure line" \
+    [ "$(line_of "$S/summary.md" "$report_text")" -gt "$(line_of "$S/summary.md" "$line")" ]
+  expect "$name, refused after the report: the report is not in the log" lacks "$S/step.out" "$report_text"
+
+  sync_sandbox
+  line="cortex-sync $name: 1 new upstream commit; sync pull request https://github.com/example/cortex/pull/7 opened"
+  run_step "$doc" sync sync "$S" "STUB_OUT=$line" "STUB_REPORT=$report_text"
+  expect "$name, done with a report: exit 0" status_is 0
+  expect "$name, done with a report: the summary holds the result" contains "$S/summary.md" "$line"
+  expect "$name, done with a report: and not the report, which the pull request holds" lacks "$S/summary.md" "$report_text"
+
   sync_sandbox
   run_step "$doc" sync sync "$S" "STUB_ERR=cortex-sync: unknown subcommand" STUB_STATUS=2
   expect "$name, usage error: the script's exit status is the step's" status_is 2
@@ -712,13 +754,14 @@ for name in firstmate pstack; do
     expect "$name: the record may spell this repository $spelling" equal "$STATUS:$(calls "$S/script-calls")" "0:$name"
   done
 done
-finish simulated "a sync step puts the script's result in the job summary, fails with the script's one line and exit status, and acts only in the repository the record names"
+finish simulated "a sync step puts the script's result in the job summary, fails with the script's one line and exit status, adds the report the script computed before failing, and acts only in the repository the record names"
 
 # --- the firstmate step with the real sync script ----------------------------------------
 
 # The stand-in above shows what the step does with a script that behaves as
-# documented. Here the step runs the real cortex/bin/cortex-sync.sh, in a
-# checkout of a disposable repository that plays the Cortex repository, against
+# documented. Here the step runs the real cortex/bin/cortex-sync.sh, with the
+# libraries it loads, in a checkout of a disposable repository that plays the
+# Cortex repository, against
 # another that plays the original. Git reaches the original through a
 # url.<base>.insteadOf rewrite of the address the record names, and
 # GIT_ALLOW_PROTOCOL=file stops anything else. gh is a stand-in for GitHub that
@@ -740,13 +783,15 @@ real_world() {
   git init -q --bare -b main "$world/cortex.git"
   git clone -q "$world/original.git" "$world/upstream" 2>/dev/null
   printf 'Upstream.\n' >"$world/upstream/README.md"
+  mkdir -p "$world/upstream/bin"
+  cp "$ROOT/bin/fm-role-lib.sh" "$world/upstream/bin/fm-role-lib.sh"
   rgit "$world/upstream" add -A
   rgit "$world/upstream" commit -q -m "upstream: initial"
   rgit "$world/upstream" push -q origin HEAD:main
 
   git clone -q "$world/original.git" "$work" 2>/dev/null
   mkdir -p "$work/cortex/bin" "$work/cortex/provenance"
-  cp "$ROOT/cortex/bin/cortex-sync.sh" "$work/cortex/bin/cortex-sync.sh"
+  cp "$ROOT/cortex/bin/cortex-sync.sh" "$ROOT/cortex/bin/cortex-provenance-lib.sh" "$work/cortex/bin/"
   jq -n '{schema: 1, original: {repository: "github.com/example/firstmate", branch: "main"},
           cortex: {repository: "github.com/example/cortex", branch: "main"}}' >"$work/cortex/provenance/firstmate.json"
   rgit "$work" add -A
@@ -798,46 +843,58 @@ real_state() {  # everything a run could change: the checkout's refs, HEAD and t
 
 CONTEXT=(github.token=test-token)
 
+# The script's lines are its own; the step owns where they go. So these
+# assertions match the script's line by its prefix, "cortex-sync firstmate: ",
+# and by what the stand-ins put in it: the pull request's address and
+# GitHub's reason.
 real_world 2
 before=$(real_state)
 run_step "$FM" sync sync "$S" "${REAL_ENV[@]}"
 expect "new commits, request accepted: exit 0" status_is 0
-expect "new commits, request accepted: the summary counts the commits" contains "$S/summary.md" "cortex-sync firstmate: 2 new upstream commits"
-expect "new commits, request accepted: the summary gives the pull request's address" contains "$S/summary.md" \
-  "sync pull request https://github.com/example/cortex/pull/1 opened"
+expect "new commits, request accepted: the summary holds the script's result line, with the pull request's address" \
+  grep -q '^cortex-sync firstmate: .*https://github.com/example/cortex/pull/1' "$S/summary.md"
 expect "new commits, request accepted: GitHub was asked for the list, then to open one" \
   equal "$(wc -l <"$S/gh-calls" | tr -d ' ')" 2
 expect "new commits, request accepted: the pull request is asked of the Cortex repository only" \
   equal "$(grep -c -v 'repos/example/cortex/pulls' "$S/gh-calls" || true)" 0
 expect "new commits, request accepted: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
+expect "new commits, request accepted: the report is in the pull request, not the summary" \
+  lacks "$S/summary.md" "<!-- cortex-sync firstmate "
 
 # What the first untested GitHub behavior looks like if it fails.
 real_world 2
 before=$(real_state)
 run_step "$FM" sync sync "$S" "${REAL_ENV[@]}" FAKE_GH_REFUSES=1
 expect "request refused: exit 1" status_is 1
-expect "request refused: the script's own line is the error, with GitHub's reason and where to look" contains "$S/step.out" \
-  "::error title=Cortex sync firstmate failed::cortex-sync firstmate: cannot open a pull request on github.com/example/cortex: gh: Resource not accessible by integration (HTTP 403) See cortex/docs/workflows.md, \"When a run fails\"."
-expect "request refused: the same line is in the job summary" contains "$S/summary.md" \
-  "cannot open a pull request on github.com/example/cortex: gh: Resource not accessible by integration (HTTP 403)"
+expect "request refused: the script's own line is the error, with GitHub's reason and where to look" \
+  line_holds "$S/step.out" '::error title=Cortex sync firstmate failed::cortex-sync firstmate: ' \
+  'Resource not accessible by integration (HTTP 403)' ' See cortex/docs/workflows.md, "When a run fails".'
+expect "request refused: the same line is in the job summary" \
+  grep -q '^cortex-sync firstmate: .*Resource not accessible by integration (HTTP 403)' "$S/summary.md"
 expect "request refused: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
+# The report's stable lines, as cortex/docs/sync.md states them.
+expect "request refused: the whole report the script computed is in the job summary" \
+  grep -q '^<!-- cortex-sync firstmate [0-9a-f]\{40\} -->$' "$S/summary.md"
+expect "request refused: with its merge result" grep -q '^- Merge: clean\.$' "$S/summary.md"
 
 real_world 0
 run_step "$FM" sync sync "$S" "${REAL_ENV[@]}"
 expect "nothing new: exit 0" status_is 0
 expect "nothing new: the summary says so" contains "$S/summary.md" "cortex-sync firstmate: nothing new"
 expect "nothing new: GitHub is not asked anything" test ! -e "$S/gh-calls"
+expect "nothing new: no report" lacks "$S/summary.md" "<!-- cortex-sync"
 
 # The original cannot be reached: the address is left unmapped.
 real_world 2
 before=$(real_state)
 run_step "$FM" sync sync "$S" GIT_ALLOW_PROTOCOL=file
 expect "original unreachable: exit 1" status_is 1
-expect "original unreachable: the error says what could not be fetched" contains "$S/step.out" \
-  "::error title=Cortex sync firstmate failed::cortex-sync firstmate: cannot fetch branch main of github.com/example/firstmate"
+expect "original unreachable: the error names the original the script could not reach" \
+  grep -q '^::error title=Cortex sync firstmate failed::cortex-sync firstmate: .*github.com/example/firstmate' "$S/step.out"
 expect "original unreachable: GitHub is not asked anything" test ! -e "$S/gh-calls"
 expect "original unreachable: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
-finish "simulated: real script and git, stand-in GitHub" "the firstmate step with the real sync script: an accepted, a refused and an unneeded request, and an unreachable original, each end with a clear line and nothing changed"
+expect "original unreachable: no report, since none was computed" lacks "$S/summary.md" "<!-- cortex-sync"
+finish "simulated: real script and git, stand-in GitHub" "the firstmate step with the real sync script: an accepted, a refused and an unneeded request, and an unreachable original, each end with a clear line and nothing changed, and the refused one leaves its whole report in the summary"
 
 # --- Cortex CI -----------------------------------------------------------------------
 
@@ -855,41 +912,59 @@ expect "two pull requests never share a group" differ "$pr7" "$pr8"
 expect "a push to main shares no group with a pull request" differ "$main" "$pr7"
 finish "static inspection, simulated" "Cortex CI runs on pull requests into main and pushes to main, and a newer run replaces only the older run of the same pull request or branch"
 
+# The test step runs the real cortex/tests/run.sh, copied into the sandbox
+# beside stand-in tests. The runner owns its report's wording; the step owns
+# where the report goes, its error annotations and its exit status.
+runner_sandbox() {  # a sandbox holding the real test runner
+  sandbox
+  mkdir -p "$S/cortex/tests"
+  cp "$ROOT/cortex/tests/run.sh" "$S/cortex/tests/run.sh"
+}
+
+expect "the test step runs cortex/tests/run.sh" is_true "$CIJ" \
+  '.jobs.tests.steps[] | select(.id == "tests") | .run | test("(^|\n)[^#\n]*bash cortex/tests/run.sh")'
+expect "and requires the linters" is_true "$CIJ" \
+  '.jobs.tests.steps[] | select(.id == "tests") | .env.CORTEX_TEST_REQUIRE_TOOLS == "1"'
+
 CONTEXT=()
-sandbox
-mkdir -p "$S/cortex/tests"
-printf '#!/usr/bin/env bash\necho "ok - a"\n' >"$S/cortex/tests/a.test.sh"
-printf '#!/usr/bin/env bash\necho "not ok - b"\nexit 3\n' >"$S/cortex/tests/b.test.sh"
+runner_sandbox
+printf '#!/usr/bin/env bash\necho "ok - first"\n' >"$S/cortex/tests/passes.test.sh"
+printf '#!/usr/bin/env bash\necho "not ok - second"\nexit 3\n' >"$S/cortex/tests/second-fails.test.sh"
 # shellcheck disable=SC2016 # The sandboxed test expands these, not this shell.
-printf '#!/usr/bin/env bash\nprintf "%%s" "${CORTEX_TEST_REQUIRE_TOOLS:-}" >"$SANDBOX/c-ran"\n' >"$S/cortex/tests/c.test.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s" "${CORTEX_TEST_REQUIRE_TOOLS:-}" >"$SANDBOX/third-ran"\necho "ok - third"\n' \
+  >"$S/cortex/tests/third.test.sh"
 printf '#!/usr/bin/env bash\necho "helper ran"\nexit 9\n' >"$S/cortex/tests/helper.sh"
 run_step "$CIJ" tests tests "$S"
 expect "one failing test: the step fails" status_is 1
-expect "one failing test: it is named with its exit status" contains "$S/step.out" \
-  "::error title=Cortex test failed::cortex/tests/b.test.sh exited with status 3."
-expect "one failing test: the tests after it still ran" test -f "$S/c-ran"
-expect "tests cannot skip their linter cases here" equal "$(calls "$S/c-ran")" 1
+expect "one failing test: an error annotation names it" grep -q '^::error title=Cortex test failed::.*second-fails' "$S/step.out"
+expect "one failing test: no annotation for a test that passed" lacks "$S/step.out" "::error title=Cortex test failed::ok"
+expect "one failing test: one annotation only" equal "$(grep -c '^::error' "$S/step.out")" 1
+expect "one failing test: the tests after it still ran" test -f "$S/third-ran"
+expect "tests cannot skip their linter cases here" equal "$(calls "$S/third-ran")" 1
 expect "a file that is not a *.test.sh is not run" lacks "$S/step.out" "helper ran"
-expect "the count is reported" contains "$S/step.out" "2 of 3 Cortex tests passed."
-# shellcheck disable=SC2016 # Markdown code spans, not command substitution.
-expect "the summary lists a pass" contains "$S/summary.md" '| `cortex/tests/a.test.sh` | passed |'
-# shellcheck disable=SC2016 # Markdown code spans, not command substitution.
-expect "the summary lists the failure" contains "$S/summary.md" '| `cortex/tests/b.test.sh` | failed, exit status 3 |'
+expect "the runner's report is in the log" grep -q 'passes' "$S/step.out"
+expect "the summary has the step's heading" contains "$S/summary.md" "### Cortex tests"
+expect "the summary holds the runner's report on the passed test" grep -q 'passes' "$S/summary.md"
+expect "and on the failed one" grep -q 'second-fails' "$S/summary.md"
 
-sandbox
-mkdir -p "$S/cortex/tests"
+runner_sandbox
 printf '#!/usr/bin/env bash\necho "ok - a"\n' >"$S/cortex/tests/a.test.sh"
 printf '#!/usr/bin/env bash\necho "ok - b"\n' >"$S/cortex/tests/b.test.sh"
 run_step "$CIJ" tests tests "$S"
 expect "all passing: the step passes" status_is 0
-expect "all passing: the count is reported" contains "$S/step.out" "2 of 2 Cortex tests passed."
+expect "all passing: no error is raised" lacks "$S/step.out" "::error"
+expect "all passing: the summary has the runner's report" grep -q 'b' "$S/summary.md"
 
-sandbox
-mkdir -p "$S/cortex/tests"
+runner_sandbox
 run_step "$CIJ" tests tests "$S"
 expect "no test at all: the step fails" status_is 1
-expect "no test at all: it says so" contains "$S/step.out" "::error title=Cortex tests::No cortex/tests/*.test.sh was found."
-finish simulated "the test step runs every cortex/tests/*.test.sh, goes on after a failure, names each test that failed, and fails when one failed or none was found"
+expect "no test at all: an error says the runner failed" grep -q '^::error title=Cortex tests::.*run.sh' "$S/step.out"
+
+runner_sandbox
+printf '#!/usr/bin/env bash\necho "not ok - wrong"\nexit 1\n' >"$S/cortex/tests/rate-100%%.test.sh"
+run_step "$CIJ" tests tests "$S"
+expect "a percent sign cannot start an escape in the annotation" grep -q '^::error title=Cortex test failed::.*rate-100%25' "$S/step.out"
+finish "static inspection, simulated" "the test step runs every Cortex test through cortex/tests/run.sh with the linters required, puts its report in the job summary, annotates each failed test, and fails when one failed or none was found"
 
 lint_sandbox() {  # a sandbox that is a git repository, with a recording shellcheck
   sandbox

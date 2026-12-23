@@ -6,8 +6,12 @@
 #   - every relative link on it reaches a file or folder that exists, and a
 #     link's #anchor names a heading of the page it points to;
 #   - it links every script under cortex/bin/ and cortex/hooks/, every
-#     document under cortex/docs/, every file under cortex/quality/ and every
-#     integration point under cortex/integration-points/;
+#     document under cortex/docs/, every file under cortex/quality/, every
+#     integration point under cortex/integration-points/, and every file
+#     Cortex owns outside cortex/ that is present, from the one list of them,
+#     PARITY_OUTSIDE in cortex/tests/parity-lib.sh;
+#   - it names, as `bash cortex/tests/<file>`, every executable file under
+#     cortex/tests/ that is not a topic's *.test.sh, such as the runner;
 #   - it names every config/cortex-* setting a Cortex script or document names;
 #   - it makes no claim that something is planned, which would go stale.
 # Each check then runs on a copy of the page broken in one way, to show it
@@ -19,6 +23,8 @@ set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 CORTEX=$ROOT/cortex
+# shellcheck source=cortex/tests/parity-lib.sh
+. "$ROOT/cortex/tests/parity-lib.sh"
 README=$CORTEX/README.md
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-readme-test.XXXXXX")
@@ -67,7 +73,8 @@ $(links "$page")
 EOF
 }
 
-# check_complete <page>: print each Cortex part the page does not link.
+# check_complete <page>: print each Cortex part the page does not link, and
+# each file Cortex owns outside cortex/ that is present and not linked.
 check_complete() {
   local page=$1 index part
   index=$(links "$page")
@@ -76,6 +83,24 @@ check_complete() {
     [ -f "$part" ] || continue
     part=${part#"$CORTEX"/}
     printf '%s\n' "$index" | grep -q -x -F -e "$part" || printf '%s is not linked\n' "$part"
+  done
+  while IFS= read -r part; do
+    [ -n "$part" ] && [ -f "$ROOT/$part" ] || continue
+    printf '%s\n' "$index" | grep -q -x -F -e "../$part" || printf '%s is not linked\n' "$part"
+  done <<EOF
+$PARITY_OUTSIDE
+EOF
+}
+
+# check_commands <page>: print each command of the tests the page does not
+# name: every executable file under cortex/tests/ but the topics' tests.
+check_commands() {
+  local page=$1 file name
+  for file in "$CORTEX"/tests/*; do
+    [ -f "$file" ] && [ -x "$file" ] || continue
+    name=${file##*/}
+    case "$name" in *.test.sh) continue ;; esac
+    grep -q -F -e "\`bash cortex/tests/$name\`" "$page" || printf 'bash cortex/tests/%s is not named\n' "$name"
   done
 }
 
@@ -116,8 +141,10 @@ rejects() {
 }
 
 expect_clean "every relative link on the page reaches a path or heading that exists" check_links "$README"
-expect_clean "the page links every script, document, quality file and integration point" check_complete "$README"
+expect_clean "the page links every script, document, quality file, integration point and file Cortex owns outside its folder" \
+  check_complete "$README"
 expect_clean "the page names every config/cortex-* setting" check_settings "$README"
+expect_clean "the page names every command of the tests, the runner among them" check_commands "$README"
 expect_clean "the page makes no claim that something is planned" check_no_plans "$README"
 
 rejects "a link to a missing file is rejected" check_links "docs/gone.md reaches nothing" \
@@ -133,6 +160,10 @@ rejects "a quality text left out is rejected" check_complete "quality/benchmark.
   's| and \[`quality/benchmark.md`\](quality/benchmark.md)||'
 rejects "a setting left out is rejected" check_settings "config/cortex-error-pause is not named" \
   '/`config\/cortex-error-pause`/d'
+rejects "a file Cortex owns outside its folder left out is rejected" check_complete \
+  ".github/workflows/cortex-sync-pstack.yml is not linked" 's| and \[`.github/workflows/cortex-sync-pstack.yml`\]([^)]*)||'
+rejects "the test runner left out is rejected" check_commands "bash cortex/tests/run.sh is not named" \
+  '/`bash cortex\/tests\/run.sh`/d'
 rejects "a planned part is rejected" check_no_plans "a status claim" '$a\
 Planned: the status command.'
 

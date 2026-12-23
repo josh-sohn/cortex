@@ -51,8 +51,21 @@ The report gives:
 
 The verdict is "ready to merge once this pull request's checks pass" only when the merge is clean and keeps every integration point; otherwise it is "not ready".
 A not-ready report is a result, not a failure, and the run exits 0.
-The body's first line is the marker `<!-- cortex-sync firstmate <upstream commit> -->`.
 The report names the Cortex commit it was computed against, because a change to Cortex's branch alone does not rewrite it.
+
+### The report's stable lines
+
+Three lines of the report are a format other programs read: the sync itself reads the marker to decide whether to rewrite the body, and `cortex status` reads all three.
+Each is a whole line and appears once.
+
+| Line | Values |
+| --- | --- |
+| `<!-- cortex-sync firstmate <commit> -->` | The body's first line. `<commit>` is the full hash of the upstream commit the report was computed at. |
+| `- Merge: <merge>` | `clean.`, or `<n> conflicting file.` for one file and `<n> conflicting files.` for more. |
+| `- Integration points: <points>` | `none recorded.`, `<n> of <n> kept in the merged result.` when every point is kept, or `<k> of <n> at risk; see below.` |
+
+The rest of the report is written for people and may change.
+A change to these lines is a change to `cortex status` as well; `bash cortex/tests/status.test.sh` feeds this script's real report to the status command, so the two cannot drift apart unnoticed.
 
 ## `pstack`
 
@@ -106,7 +119,7 @@ A folder renamed and edited in the same change shows as one removal and one addi
 When the variable `CORTEX_SYNC_REPORT` names a file, a run that computes a report also writes it there, replacing what the file held.
 The report is the pull request body: the Firstmate report, or the pstack proposal's body.
 It is written before any GitHub request or push, so a refused or failed pull request request still leaves the whole report in that file.
-A caller that cannot open pull requests, such as a workflow whose token GitHub refuses, can therefore still deliver the report, for example by appending the file to its run summary.
+A caller that cannot open pull requests, such as a workflow whose token GitHub refuses, can therefore still deliver the report; the two sync workflows append it to the failed run's summary ([workflows.md](workflows.md#when-a-run-fails)).
 A run that computes no report, because nothing is new or because it failed earlier, leaves the file as it was, so a caller gives each run a fresh path.
 A file that cannot be written stops the run, with exit 1, before it asks GitHub anything or pushes anything.
 Without the variable, or with it empty, no file is written.

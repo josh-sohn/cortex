@@ -15,10 +15,12 @@
 # the primary and carry no update source of their own.
 #
 # Checks, in order:
-#   provenance    cortex/provenance/firstmate.json in the code root is JSON
-#                 naming the original's and Cortex's repository and branch,
-#                 each repository as host/owner/repo, a remote URL, or an
-#                 absolute path (a local stand-in).
+#   provenance    cortex/provenance/firstmate.json in the code root names
+#                 the original's and Cortex's repository and branch, each
+#                 repository as host/owner/repo, a remote URL, or an absolute
+#                 path (a local stand-in), under the rules of
+#                 cortex-provenance-lib.sh, which the status command and the
+#                 sync share.
 #   source        config/self-update-source in the home is the one line
 #                 "cortex <branch>", <branch> being Cortex's recorded branch,
 #                 under the same parsing rules as bin/fm-update.sh.
@@ -46,10 +48,11 @@
 #                 holds one tab-separated line "<upstream file> <marker> ..."
 #                 and that upstream file contains the marker text.
 #
-# Addresses are read as git uses them (url.<base>.insteadOf applied) and
-# compared in bin/fm-role-lib.sh's normalized form: lowercase host/owner/repo
-# without .git, or for a local path the identity of that repository's own
-# origin, so a local copy of the original still counts as the original.
+# A remote's address is read as git uses it (url.<base>.insteadOf applied)
+# and compared with a recorded repository in bin/fm-role-lib.sh's normalized
+# form: lowercase host/owner/repo without .git, or for a local path the
+# identity of that repository's own origin, so a local copy of the original
+# still counts as the original.
 #
 # A home with neither config/self-update-source nor a remote named cortex has
 # not adopted Cortex: the doctor prints one `not adopted:` line instead of
@@ -86,9 +89,11 @@ esac
 . "$CODE_ROOT/bin/fm-ff-lib.sh"
 # shellcheck source=bin/fm-role-lib.sh
 . "$CODE_ROOT/bin/fm-role-lib.sh"
+# shellcheck source=cortex/bin/cortex-provenance-lib.sh
+. "$SCRIPT_DIR/cortex-provenance-lib.sh"
 
 SOURCE_FILE=$FM_HOME/config/self-update-source
-PROVENANCE_FILE=$FM_ROOT/cortex/provenance/firstmate.json
+PROVENANCE_FILE=$FM_ROOT/$CORTEX_PROVENANCE_FIRSTMATE
 INTEGRATION_DIR=$FM_ROOT/cortex/integration-points
 REGISTRY=$FM_HOME/data/secondmates.md
 
@@ -102,15 +107,6 @@ report() {  # <pass|fail|skip> <check> <detail>
     pass) PASSED=$((PASSED + 1)) ;;
     fail) FAILED=$((FAILED + 1)) ;;
     skip) SKIPPED=$((SKIPPED + 1)) ;;
-  esac
-}
-
-# The normalized identity of a recorded repository: host/owner/repo, a URL,
-# or an absolute path.
-record_identity() {  # <value>
-  case "$1" in
-    /* | *://* | *:*) fm_role_remote_identity "$1" ;;
-    *) fm_role_remote_identity "https://$1" ;;
   esac
 }
 
@@ -148,40 +144,18 @@ CORTEX_ID=
 CORTEX_BRANCH=
 
 check_provenance() {
-  local values original_repo cortex_repo
   if ! command -v jq >/dev/null 2>&1; then
-    report fail provenance "jq is not installed, so cortex/provenance/firstmate.json cannot be read"
+    report fail provenance "jq is not installed, so $CORTEX_PROVENANCE_FIRSTMATE cannot be read"
     return 0
   fi
-  if [ ! -f "$PROVENANCE_FILE" ]; then
-    report fail provenance "cortex/provenance/firstmate.json is missing"
+  if ! cortex_provenance_firstmate "$PROVENANCE_FILE" "$CORTEX_PROVENANCE_FIRSTMATE"; then
+    report fail provenance "$CORTEX_PROVENANCE_REASON"
     return 0
   fi
-  if ! values=$(jq -er '
-      [.original.repository, .original.branch, .cortex.repository, .cortex.branch]
-      | map(select(type == "string" and length > 0 and (explode | all(. > 32))))
-      | if length == 4 then .[] else error("incomplete") end' "$PROVENANCE_FILE" 2>/dev/null); then
-    report fail provenance "cortex/provenance/firstmate.json must name original.repository, original.branch, cortex.repository and cortex.branch"
-    return 0
-  fi
-  {
-    read -r original_repo
-    read -r ORIGINAL_BRANCH
-    read -r cortex_repo
-    read -r CORTEX_BRANCH
-  } <<EOF
-$values
-EOF
-  ORIGINAL_ID=$(record_identity "$original_repo") || ORIGINAL_ID=
-  CORTEX_ID=$(record_identity "$cortex_repo") || CORTEX_ID=
-  if [ -z "$ORIGINAL_ID" ] || [ -z "$CORTEX_ID" ]; then
-    report fail provenance "a repository in cortex/provenance/firstmate.json cannot be read as an address"
-    return 0
-  fi
-  if [ "$ORIGINAL_ID" = "$CORTEX_ID" ]; then
-    report fail provenance "cortex/provenance/firstmate.json records $CORTEX_ID as both the original and Cortex"
-    return 0
-  fi
+  ORIGINAL_ID=$CORTEX_PROVENANCE_ORIGINAL_ID
+  ORIGINAL_BRANCH=$CORTEX_PROVENANCE_ORIGINAL_BRANCH
+  CORTEX_ID=$CORTEX_PROVENANCE_CORTEX_ID
+  CORTEX_BRANCH=$CORTEX_PROVENANCE_CORTEX_BRANCH
   PROVENANCE_OK=yes
   report pass provenance "original $ORIGINAL_ID $ORIGINAL_BRANCH, Cortex $CORTEX_ID $CORTEX_BRANCH"
 }
