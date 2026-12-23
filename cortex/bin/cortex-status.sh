@@ -415,11 +415,14 @@ EOF
 }
 
 # The repository variable that switches both sync workflows on. Sets VAR_ON
-# (yes, no or unknown with VAR_REASON).
+# (yes, no or unknown with VAR_REASON). The workflows compare it with 'on' as
+# GitHub compares strings, without regard to letter case, and so does this.
 VAR_ON=unknown VAR_REASON=''
 st_variable() {
+  local value
   if st_gh variable "repos/$CORTEX_SLUG/actions/variables/CORTEX_SYNC"; then
-    if [ "$(jq -r '.value // "" | strings' "$ST_TMP/variable.json" 2>/dev/null || true)" = on ]; then
+    value=$(jq -r '.value // "" | strings' "$ST_TMP/variable.json" 2>/dev/null || true)
+    if [ "$(printf '%s' "$value" | tr '[:upper:]' '[:lower:]')" = on ]; then
       VAR_ON=yes
     else
       VAR_ON=no

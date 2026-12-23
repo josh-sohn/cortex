@@ -619,10 +619,18 @@ rm "$W/gh/variable-CORTEX_SYNC.json.fail"
 variable on
 runs cortex-sync-firstmate.yml "$(a_run 11 completed success schedule 60)"
 schedule_case "late: enabled and CORTEX_SYNC is on, but the newest scheduled run started " "late"
+for value in ON On; do
+  variable "$value"
+  schedule_case "late: enabled and CORTEX_SYNC is on, but the newest scheduled run started " \
+    "the variable $value counts as on, as the workflows' comparison does"
+done
+variable onn
+schedule_case "off: the workflow is enabled, but the repository variable CORTEX_SYNC is not on" "another value is off"
+variable on
 runs cortex-sync-firstmate.yml
 schedule_case "on: enabled and CORTEX_SYNC is on; no scheduled run yet" "never ran"
 expect "never ran: last check" equal "$(line 'firstmate last check')" "none: the workflow has not run yet"
-finish simulated "schedules: enabled, disabled for inactivity, in a fork, by hand, missing, switched off, late and never run"
+finish simulated "schedules: enabled, disabled for inactivity, in a fork, by hand, missing, switched off, late, on in any letter case, and never run"
 
 # 8. Runs: failed attempts counted from the last success, skipped runs ignored.
 new_world runs

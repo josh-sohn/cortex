@@ -112,7 +112,7 @@ Without git or jq, or outside a git working tree, the report is one `broken:` li
 | `on: enabled, CORTEX_SYNC is on, and the newest scheduled run started <time>` | The daily check runs. | Nothing. |
 | `on: enabled and CORTEX_SYNC is on; no scheduled run yet` | Switched on, waiting for its first scheduled run. | Nothing, or start one by hand: `gh workflow run <file> --repo <owner>/<repo>`. |
 | `late: ...` | The newest scheduled run started more than two days ago. | Look at the workflow's runs; GitHub can delay scheduled runs, but not by days. |
-| `off: the workflow is enabled, but the repository variable CORTEX_SYNC is not on, so every run is skipped` | The workflows are inert until the variable is `on`. | The `gh variable set` command the line gives. |
+| `off: the workflow is enabled, but the repository variable CORTEX_SYNC is not on, so every run is skipped` | The workflows are inert until the variable is `on`, in any letter case, as the workflows compare it. | The `gh variable set` command the line gives. |
 | `off: disabled, as GitHub does for the scheduled workflows of a new fork ...` | GitHub disables scheduled workflows in a new fork until someone enables them. | The `gh workflow enable` command the line gives. |
 | `off: GitHub disabled it after 60 days without activity in the repository ...` | GitHub disables the scheduled workflows of a public repository with no activity in 60 days. | The same command. |
 | `off: disabled by hand ...` | Someone disabled it. | The same command. |
