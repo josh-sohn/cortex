@@ -44,8 +44,9 @@
 # upstream library does when called.
 #
 # The scan must read every file to its end. A file whose syntax it cannot
-# follow fails the test instead of passing unread. The fixture cases show each
-# rule failing on a script that breaks it, and passing on the mentions above.
+# follow fails the test instead of passing unread, and so does a fixture,
+# unless its case is about such a script. The fixture cases show each rule
+# failing on a script that breaks it, and passing on the mentions above.
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
@@ -736,21 +737,38 @@ fi
 
 # --- the scan on fixtures -----------------------------------------------------------
 
-# marks <case> <allowed upstream commands>, with a script on standard input:
-# the scan flags exactly the lines that end with "# flag".
+# marks <case> <allowed upstream commands> [cannot-follow], with a script on
+# standard input: the scan flags exactly the lines that end with "# flag", and
+# follows the script to its end. A fixture the scan loses its place in proves
+# nothing about the lines after that place, so it fails the case. A case that
+# is about such a script says so with cannot-follow, and then fails when the
+# scan does follow it.
 marks() {
-  local name=$1 allowed=$2 file=$TMP_ROOT/fixture.sh want got
+  local name=$1 allowed=$2 expect=${3-} file=$TMP_ROOT/fixture.sh want got found lost
   cat > "$file"
+  case $expect in
+    '' | cannot-follow) ;;
+    *)
+      not_ok "$name" "marks takes cannot-follow or nothing as its third argument, not '$expect'"
+      return
+      ;;
+  esac
   if ! "$BASH" -n "$file" 2> /dev/null; then
     not_ok "$name" "the fixture is not valid shell"
     return
   fi
+  found=$(findings "$file" fixture "$allowed")
   want=$(grep -n ' # flag$' "$file" | cut -d : -f 1 | tr '\n' ' ')
-  got=$(findings "$file" fixture "$allowed" | sed -n 's/^fixture:\([0-9][0-9]*\): .*/\1/p' | sort -n -u | tr '\n' ' ')
-  if [ "$got" = "$want" ]; then
-    ok "$name"
+  got=$(printf '%s\n' "$found" | sed -n 's/^fixture:\([0-9][0-9]*\): .*/\1/p' | sort -n -u | tr '\n' ' ')
+  lost=$(printf '%s\n' "$found" | grep -e '^fixture: the scan cannot follow it ' || true)
+  if [ "$got" != "$want" ]; then
+    not_ok "$name" "flagged lines [ $got], expected [ $want]: $(printf '%s\n' "$found" | join_findings)"
+  elif [ -z "$expect" ] && [ -n "$lost" ]; then
+    not_ok "$name" "the scan lost its place in the fixture, so the case proves nothing past it: $(printf '%s\n' "$lost" | join_findings)"
+  elif [ -n "$expect" ] && [ -z "$lost" ]; then
+    not_ok "$name" "the case expects a fixture the scan cannot follow, and the scan followed it to its end"
   else
-    not_ok "$name" "flagged lines [ $got], expected [ $want]: $(findings "$file" fixture "$allowed" | join_findings)"
+    ok "$name"
   fi
 }
 
@@ -898,6 +916,34 @@ marks "an upstream command passes only when it is listed" 'fm-install-shellcheck
 bin/fm-install-shellcheck.sh "$tools"
 bin/fm-install-actionlint.sh "$tools" # flag
 FIXTURE
+
+# Valid shell the scan cannot follow: it reads the shift in an array subscript
+# as the start of a here-document. The scan says so, which is what keeps a
+# real file of that shape from passing unread, and a fixture of that shape
+# passes only in a case that names it.
+marks "a fixture the scan cannot follow passes only when the case says it is one: a shift in an array subscript" '' cannot-follow <<'FIXTURE'
+#!/usr/bin/env bash
+claude -p "before the lost place" # flag
+slots[1<<2]=taken
+echo "the scan reads nothing from here on"
+FIXTURE
+
+# The helper's own verdicts on fixtures it must fail, read back. Each runs in
+# a subshell, so the failure it counts there is not counted here.
+printf '#!/usr/bin/env bash\nslots[1<<2]=taken\necho "claude is only quoted here"\n' > "$TMP_ROOT/lost.sh"
+VERDICT=$( (marks probe '' < "$TMP_ROOT/lost.sh") 2>&1)
+case $VERDICT in
+  "not ok - probe: the scan lost its place in the fixture"*"cannot follow it past the here-document"*)
+    ok "the fixture helper fails a fixture in which the scan loses its place" ;;
+  *) not_ok "the fixture helper fails a fixture in which the scan loses its place" "${VERDICT:-no verdict}" ;;
+esac
+printf '#!/usr/bin/env bash\necho "claude is only quoted here"\n' > "$TMP_ROOT/followed.sh"
+VERDICT=$( (marks probe '' cannot-follow < "$TMP_ROOT/followed.sh") 2>&1)
+case $VERDICT in
+  "not ok - probe: the case expects a fixture the scan cannot follow"*)
+    ok "the fixture helper fails a case that expects a lost place when the scan follows the fixture" ;;
+  *) not_ok "the fixture helper fails a case that expects a lost place when the scan follows the fixture" "${VERDICT:-no verdict}" ;;
+esac
 
 printf '#!/usr/bin/env bash\necho "a string that never ends\nclaude -p x\n' > "$TMP_ROOT/unread.sh"
 FOUND=$(findings "$TMP_ROOT/unread.sh" unread.sh)
