@@ -4,7 +4,9 @@
 #
 # What these pin: a ship worker's first launch gets exactly one quality
 # section, at the level the quality script gives its task, and that section
-# reaches the launch file the worker reads; a relaunch, a scout and a
+# reaches the launch file the worker reads; every file the section sends the
+# worker to, at every level and after a raise, is a copy inside the task's
+# data folder; a relaunch, a scout and a
 # secondmate launch are never touched and never read a quality setting; a
 # malformed setting and the strict refusal stop the launch before anything is
 # started; and a home with no private layer, a home whose mode is off, and a
@@ -145,11 +147,20 @@ quality_headings() {  # <file>
 }
 
 # expected_brief <code-root> <level> <out-file>: the scaffolded brief with the
-# level's section appended by the quality script itself.
+# level's section appended by the quality script itself, told to put the
+# reference copies where the hook puts them. That writes the same copies
+# again, so what the launch left is set aside first and compared afterwards.
 expected_brief() {
+  local launched="$CASE_DIR/references.launched"
+  fm_test_remove_tree "$launched"
+  [ -d "$TASK_DIR/quality" ] || fail "the launch left no reference copies in the task data folder"
+  cp -R "$TASK_DIR/quality" "$launched"
   cp "$CASE_DIR/brief.scaffolded" "$3"
-  "$BASH" "$1/cortex/bin/cortex-quality.sh" render "$3" "$2" --task-data "$TASK_DIR" >/dev/null \
+  "$BASH" "$1/cortex/bin/cortex-quality.sh" render "$3" "$2" --task-data "$TASK_DIR" \
+    --references "$TASK_DIR/quality" >/dev/null \
     || fail "the quality script could not render level $2 for the comparison"
+  diff -r "$launched" "$TASK_DIR/quality" >/dev/null \
+    || fail "the reference copies the launch left are not the quality script's for level $2"
 }
 
 # The level the quality script gives the scaffolded brief's task text.
@@ -165,6 +176,7 @@ assert_nothing_started() {  # <id> <label>
   assert_absent "$HOME_DIR/state/$id.meta" "$label: a task record was published"
   assert_absent "$LAUNCH_FILE" "$label: a launch file was rendered"
   assert_absent "$RECORD" "$label: a quality record was written"
+  assert_absent "$TASK_DIR/quality" "$label: reference copies were written"
   assert_absent "$FAKEBIN_DIR/.spawn-window" "$label: a terminal window was created"
   assert_absent "/tmp/fm-$id" "$label: a task temp folder was created"
   cmp -s "$CASE_DIR/brief.scaffolded" "$BRIEF_FILE" || fail "$label: the instruction file was changed"
@@ -243,6 +255,7 @@ test_no_private_layer_is_byte_identical() {
   cmp -s "$CASE_DIR/brief.scaffolded" "$TMP_ROOT/snap/nolayer/hooked/brief.md" \
     || fail "with no private layer the instruction file was changed"
   assert_absent "$TMP_ROOT/snap/nolayer/hooked/quality.record" "with no private layer a record was written"
+  assert_no_grep quality "$TMP_ROOT/snap/nolayer/hooked/task-data-listing" "with no private layer something was copied into the task data folder"
   assert_equals 0 "$(quality_headings "$TMP_ROOT/snap/nolayer/hooked/launch-brief.md")" \
     "with no private layer the launch file holds a quality section"
   pass "no private layer: the instruction file, the launch file and the output are byte-identical to a launch without the Cortex file"
@@ -267,6 +280,7 @@ test_mode_off_is_byte_identical() {
   cmp -s "$CASE_DIR/brief.scaffolded" "$TMP_ROOT/snap/off/hooked/brief.md" \
     || fail "under mode off the instruction file was changed"
   assert_absent "$TMP_ROOT/snap/off/hooked/quality.record" "under mode off a record was written"
+  assert_no_grep quality "$TMP_ROOT/snap/off/hooked/task-data-listing" "under mode off something was copied into the task data folder"
   pass "mode off: the instruction file, the launch file and the output are byte-identical to a launch without the Cortex file"
 }
 
@@ -305,6 +319,8 @@ test_auto_adds_one_section_at_the_script_level() {
     assert_equals 1 "$(quality_headings "$BRIEF_FILE")" "auto ($text): quality sections in the instruction file"
     assert_equals 1 "$(quality_headings "$LAUNCH_FILE")" "auto ($text): quality sections in the launch file"
     assert_grep "# Quality: $level" "$LAUNCH_FILE" "auto ($text): the launch file lacks the $level section"
+    assert_no_grep "$ROOT/cortex/quality" "$LAUNCH_FILE" \
+      "auto ($text): the launch file names the code root's quality folder, which a worker's file tools are not granted"
     assert_contains "$OUT" "quality level $level added to the instructions of $id (mode auto from default)" \
       "auto ($text): the launch did not say which level it chose"
     assert_equals "level=$level" "$(sed -n '1p' "$RECORD")" "auto ($text): the record's level"
@@ -435,6 +451,10 @@ test_relaunch_adds_nothing() {
   cp "$BRIEF_FILE" "$CASE_DIR/brief.launched"
   cp "$RECORD" "$CASE_DIR/record.launched"
   cp "$LAUNCH_FILE" "$CASE_DIR/launch.launched"
+  cp -R "$TASK_DIR/quality" "$CASE_DIR/references.first"
+  # A copy the worker has since marked up must come through a relaunch as it is.
+  printf 'a note the worker left\n' >> "$TASK_DIR/quality/high.md"
+  cp -R "$TASK_DIR/quality" "$CASE_DIR/references.before-relaunch"
 
   relaunch "$p" "$id"
   expect_code 0 "$STATUS" "the relaunch should succeed"$'\n'"$OUT"
@@ -443,6 +463,8 @@ test_relaunch_adds_nothing() {
   cmp -s "$CASE_DIR/launch.launched" "$LAUNCH_FILE" || fail "the relaunch rendered a different launch file"
   assert_equals 1 "$(quality_headings "$LAUNCH_FILE")" "quality sections in the relaunched launch file"
   cmp -s "$CASE_DIR/record.launched" "$RECORD" || fail "the relaunch rewrote the quality record"
+  diff -r "$CASE_DIR/references.before-relaunch" "$TASK_DIR/quality" >/dev/null \
+    || fail "the relaunch rewrote the reference copies"
   assert_not_contains "$OUT" 'cortex-spawn-hook:' "the relaunch should print nothing from the hook"
 
   # A relaunch reads no quality setting, so one that would stop a first launch
@@ -465,6 +487,7 @@ test_relaunch_of_an_unsectioned_task_adds_nothing() {
   expect_code 0 "$STATUS" "the relaunch should succeed"$'\n'"$OUT"
   cmp -s "$CASE_DIR/brief.scaffolded" "$BRIEF_FILE" || fail "the relaunch added a section to a task launched without one"
   assert_absent "$RECORD" "the relaunch wrote a record for a task launched without a section"
+  assert_absent "$TASK_DIR/quality" "the relaunch copied reference files for a task launched without a section"
   assert_equals 0 "$(quality_headings "$LAUNCH_FILE")" "quality sections in the relaunched launch file"
   pass "relaunch: a task launched without a section stays without one, and is not refused, when the layer is turned on later"
 }
@@ -554,6 +577,76 @@ test_every_other_kind_and_relaunch_is_a_silent_no_op() {
   cmp -s "$TMP_ROOT/unit/kinds/brief.before" "$UNIT_FILE" || fail "a kind that is not a first ship launch changed the instruction file"
   assert_equals 'brief.md' "$(ls "$UNIT_DATA")" "a kind that is not a first ship launch wrote into the task data folder"
   pass "every kind but ship, and every relaunch: the hook exits 0 in silence without reading a setting or writing a file"
+}
+
+# --- every file the section names is one the worker may read ----------------
+
+# The absolute paths a text names: each run that starts with a slash where a
+# word starts. Backticks, quotes and brackets around a path end it, and
+# punctuation after it is dropped.
+absolute_paths() {  # <file>
+  sed -e "s/[][\`\"()<>']/ /g" "$1" | tr -s '[:space:]' '\n' | grep '^/' | sed 's/[.,;:]*$//' | sort -u
+}
+
+# check_named_paths <level> <file>: every absolute path <file> names is the
+# quality script, which a worker runs and does not read, or lies inside the
+# task data folder. A reference copy it names must exist and hold no unfilled
+# placeholder, is added to the list in REACHED_FILE, and is checked the same
+# way, so the files a worker reaches by following what it reads are covered.
+check_named_paths() {  # <level> <file>
+  local level=$1 file=$2 path
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    [ "$path" != "$QUALITY" ] || continue
+    case $path in
+      "$UNIT_DATA"/*) ;;
+      *) fail "level $level: $file names $path, which is outside the task data folder and is not the quality script" ;;
+    esac
+    case $path in
+      "$UNIT_DATA"/quality/*) ;;
+      *) continue ;;
+    esac
+    ! grep -q -x -F -e "$path" "$REACHED_FILE" || continue
+    printf '%s\n' "$path" >> "$REACHED_FILE"
+    [ -f "$path" ] || fail "level $level: $file names the reference $path, which was not copied"
+    assert_no_regex '[{][A-Z][A-Z_]*[}]' "$path" "level $level: the copy $path holds a placeholder that was not filled in"
+    check_named_paths "$level" "$path"
+  done <<EOF
+$(absolute_paths "$file")
+EOF
+}
+
+test_every_named_path_is_inside_the_task_data() {
+  local p="$TMP_ROOT/private-names" text level levels='' n=0 section path high_text
+  make_private "$p" 'default auto'
+  for text in "$LOW_TASK" "$STANDARD_TASK" "$HIGH_TASK"; do
+    n=$((n + 1))
+    unit_case "names$n" "$text"
+    run_hook_as "$p" ship 0 local-only
+    expect_code 0 "$STATUS" "names ($text): the hook should succeed: $ERR"
+    level=$(sed -n 's/^level=//p' "$UNIT_DATA/quality.record")
+    levels="$levels$level "
+    section="$TMP_ROOT/unit/names$n/section"
+    fm_brief_heading_body "$UNIT_FILE" "# Quality: $level" > "$section"
+    [ -n "$(absolute_paths "$section")" ] || fail "level $level: the section names no path, so this case would prove nothing"
+    REACHED_FILE="$TMP_ROOT/unit/names$n/reached"
+    : > "$REACHED_FILE"
+    check_named_paths "$level" "$section"
+    # What was copied is exactly what the section leads to.
+    assert_equals "$(sort "$REACHED_FILE")" "$(find "$UNIT_DATA/quality" -type f | sort)" \
+      "level $level: the copies in the task data folder are not exactly the files the section leads to"
+    # A worker that raises its level follows the high text, so one of the
+    # copies the section leads to must be it.
+    high_text=''
+    while IFS= read -r path; do
+      if fm_brief_heading_present "$path" '# Quality: high'; then
+        high_text=$path
+      fi
+    done < "$REACHED_FILE"
+    [ -n "$high_text" ] || fail "level $level: the section leads to no copy of the high text, so a raise would leave the task data folder"
+  done
+  assert_equals 'low standard high ' "$levels" "the three task texts should have covered all three levels"
+  pass "every path a section names, at every level and in the high text a raise leads to, is inside the task data folder or is the quality script"
 }
 
 # --- stopping the launch ---------------------------------------------------
@@ -654,12 +747,16 @@ test_a_second_first_launch_keeps_the_section() {
   assert_equals 1 "$(quality_headings "$UNIT_FILE")" "quality sections after the first run"
   cp "$UNIT_FILE" "$TMP_ROOT/unit/again/brief.first"
   cp "$UNIT_DATA/quality.record" "$TMP_ROOT/unit/again/record.first"
+  printf 'a note left in a copy\n' >> "$UNIT_DATA/quality/high.md"
+  cp -R "$UNIT_DATA/quality" "$TMP_ROOT/unit/again/references.first"
   # The launch failed later and is tried again, now with a riskier task text.
   make_private "$p" 'default auto min=high'
   run_hook_as "$p" ship 0 local-only
   expect_code 0 "$STATUS" "the second run should succeed: $ERR"
   cmp -s "$TMP_ROOT/unit/again/brief.first" "$UNIT_FILE" || fail "a second first launch changed the instruction file"
   cmp -s "$TMP_ROOT/unit/again/record.first" "$UNIT_DATA/quality.record" || fail "a second first launch rewrote the record"
+  diff -r "$TMP_ROOT/unit/again/references.first" "$UNIT_DATA/quality" >/dev/null \
+    || fail "a second first launch rewrote the reference copies"
   assert_contains "$OUT" 'already hold the section # Quality: standard, which stands' "the second run should say the section stands"
   assert_contains "$OUT" "this launch would choose high because the minimum for default is high - remove that section from $UNIT_FILE" \
     "the second run should say how to have the section rendered again"
@@ -676,19 +773,34 @@ test_a_second_first_launch_keeps_the_section() {
     "the refusal should name the section already there"
   cmp -s "$TMP_ROOT/unit/again-strict/brief.before" "$UNIT_FILE" || fail "the refusal changed the instruction file"
   assert_absent "$UNIT_DATA/quality.record" "the refusal wrote a record"
+  assert_absent "$UNIT_DATA/quality" "the refusal copied reference files"
   pass "a first launch tried again: the section already there stands, nothing is rewritten, and strict still refuses a high one outside the pipeline"
 }
 
-test_unwritable_record_stops_the_launch() {
+test_unwritable_task_data_stops_the_launch() {
   local p="$TMP_ROOT/private-record"
   make_private "$p" 'default auto'
   unit_case record "$STANDARD_TASK"
   if [ "$(id -u)" -eq 0 ]; then
-    pass "a record that cannot be written: not checked as root, which can write anywhere"
+    pass "a task data folder that cannot be written: not checked as root, which can write anywhere"
     return 0
   fi
   # The instruction file can be appended to, but nothing can be created
-  # beside it.
+  # beside it. The reference copies come first, so the launch stops before
+  # the section is added.
+  chmod 555 "$UNIT_DATA"
+  run_hook_as "$p" ship 0 local-only
+  chmod 755 "$UNIT_DATA"
+  expect_code 1 "$STATUS" "reference copies that cannot be written should stop the launch"
+  assert_equals "1|" "$(printf '%s\n' "$ERR" | grep -c .)|$OUT" "the stop should be one line and nothing else"$'\n'"$ERR"
+  assert_contains "$ERR" "error: cortex-spawn-hook: launch of unit-task stopped: " "the message should say the launch stopped"
+  assert_contains "$ERR" "$UNIT_DATA/quality" "the message should name the folder that could not be made"
+  cmp -s "$TMP_ROOT/unit/record/brief.before" "$UNIT_FILE" \
+    || fail "a launch stopped for its reference copies changed the instruction file"
+  assert_equals 'brief.md' "$(ls -A "$UNIT_DATA")" "the stopped run left something beside the instruction file"
+
+  # Now the copies can be written, and only the record cannot be created.
+  mkdir "$UNIT_DATA/quality"
   chmod 555 "$UNIT_DATA"
   run_hook_as "$p" ship 0 local-only
   chmod 755 "$UNIT_DATA"
@@ -696,13 +808,14 @@ test_unwritable_record_stops_the_launch() {
   assert_equals "1|" "$(printf '%s\n' "$ERR" | grep -c .)|$OUT" "the stop should be one line and nothing else"$'\n'"$ERR"
   assert_contains "$ERR" "error: cortex-spawn-hook: launch of unit-task stopped: the section # Quality: standard was added to $UNIT_FILE, but $UNIT_DATA/quality.record could not be written" \
     "the message should say what was added and what could not be written"
-  assert_equals 'brief.md' "$(ls -A "$UNIT_DATA")" "the stopped run left a file beside the instruction file"
+  assert_equals "$UNIT_DATA/brief.md"$'\n'"$UNIT_DATA/quality" "$(find "$UNIT_DATA" -mindepth 1 -maxdepth 1 | sort)" \
+    "the stopped run left a file beside the instruction file and the copies"
   # The next attempt finds the section and goes through.
   run_hook_as "$p" ship 0 local-only
   expect_code 0 "$STATUS" "the next attempt should succeed: $ERR"
   assert_contains "$OUT" 'already hold the section # Quality: standard, which stands' "the next attempt should keep the section"
   assert_equals 1 "$(quality_headings "$UNIT_FILE")" "quality sections after the second attempt"
-  pass "a record that cannot be written: the launch stops with one line, and the next attempt keeps the section it finds"
+  pass "a task data folder that cannot be written: the launch stops with one line, before the section when the copies fail and after it when the record does, and the next attempt keeps the section it finds"
 }
 
 test_home_and_project_lines_select_the_mode() {
@@ -779,9 +892,10 @@ fm_test_run \
   test_scout_is_untouched \
   test_secondmate_launch_is_untouched \
   test_every_other_kind_and_relaunch_is_a_silent_no_op \
+  test_every_named_path_is_inside_the_task_data \
   test_malformed_setting_stops_the_launch \
   test_strict_refuses_high_risk_outside_the_pipeline \
   test_a_second_first_launch_keeps_the_section \
-  test_unwritable_record_stops_the_launch \
+  test_unwritable_task_data_stops_the_launch \
   test_home_and_project_lines_select_the_mode \
   test_usage

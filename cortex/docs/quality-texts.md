@@ -43,7 +43,7 @@ Upstream paths are relative to the `pstack/` directory recorded in `cortex/prove
 | Sentence group | Source |
 | --- | --- |
 | The raise rule | Local: the worker's own reading of the code is the second chance to catch risk the task words did not show. |
-| Where evidence goes and which script verifies it | Local: a worker that raises reads `high.md` unrendered, so its own section has to give both paths. |
+| Where evidence goes and which script verifies it | Local: a worker that raises may read `high.md` unrendered, so its own section has to give both paths. |
 
 ### standard.md
 
@@ -117,9 +117,11 @@ When a text starts or stops drawing on an upstream file, the same change updates
 
 ## Reading the high text by path
 
-A worker that raises its level reads `high.md` as stored, with `{QUALITY}`, `{QUALITY_SCRIPT}` and `{TASK_DATA}` not filled in.
-`{QUALITY}` is the folder that file is in, `{QUALITY_SCRIPT}` is the quality script its own section named, and `{TASK_DATA}/evidence.md` is the evidence file its own section named.
-The low and standard texts each give all three rendered paths for that reason.
+A worker that raises its level reads the high text at the path its own section names.
+When the launch hook delivered the section, that path is a copy in the task's data folder with every placeholder filled in, beside copies of the two reference files (`cortex/docs/quality-script.md`, "Reference copies").
+When a section was rendered without reference copies, the path is `high.md` as stored, with `{QUALITY}`, `{QUALITY_SCRIPT}` and `{TASK_DATA}` not filled in.
+`{QUALITY}` is then the folder that file is in, `{QUALITY_SCRIPT}` is the quality script its own section named, and `{TASK_DATA}/evidence.md` is the evidence file its own section named.
+The low and standard texts each give all three rendered paths for that second case.
 
 ## Changing a text
 

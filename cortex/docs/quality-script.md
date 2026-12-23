@@ -6,7 +6,8 @@ This document is the complete interface: arguments, output lines, exit codes, fi
 Anything that calls the script, such as the launch hook, is built from this document alone.
 
 The script starts no model, no agent, no watcher and no network request.
-It reads files and runs `git`, and the only file it ever writes is the instruction file passed to `render`.
+It reads files and runs `git`.
+It writes only the instruction file passed to `render` and, when `render` is given `--references`, the copies in that folder.
 It needs bash (stock macOS Bash 3.2 or newer), git and the standard POSIX tools.
 It sources `bin/fm-brief-heading-lib.sh`, upstream's single owner of how instruction sections are read, and `cortex/bin/cortex-private-lib.sh`, the single reader of the private layer pointer.
 
@@ -16,7 +17,7 @@ It sources `bin/fm-brief-heading-lib.sh`, upstream's single owner of how instruc
 cortex-quality.sh resolve [--home-id <id>] [--project <name>]
 cortex-quality.sh floor --text <file>
 cortex-quality.sh floor --diff <range> [--repo <dir>]
-cortex-quality.sh render <instruction-file> <level> [--task-data <dir>]
+cortex-quality.sh render <instruction-file> <level> [--task-data <dir>] [--references <dir>]
 cortex-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
 cortex-quality.sh -h | --help
 ```
@@ -30,7 +31,7 @@ Errors go to standard error as one line starting with `cortex-quality: `, naming
 | --- | --- |
 | 0 | Done. For `check`: every required item is fresh or `n/a`. |
 | 1 | `check` only: at least one item failed, is stale, is unproven, is missing, or a line is unreadable. |
-| 2 | Usage error; malformed settings, rules or level text; a broken private layer pointer; or a git failure. Nothing was written. |
+| 2 | Usage error; malformed settings, rules or level text; a broken private layer pointer; or a git failure. No instruction file was changed. |
 
 Levels are `low`, `standard` and `high`, in that order.
 Modes are `off`, `auto` and `strict`.
@@ -255,7 +256,7 @@ Its comments say which category each rule covers.
 ## render
 
 ```
-cortex-quality.sh render <instruction-file> <level> [--task-data <dir>]
+cortex-quality.sh render <instruction-file> <level> [--task-data <dir>] [--references <dir>]
 ```
 
 Appends one top-level section, `# Quality: <level>`, holding that level's text, to the end of the instruction file.
@@ -265,7 +266,24 @@ Appends one top-level section, `# Quality: <level>`, holding that level's text, 
   A caller that wanted a different level compares the two.
 - Otherwise it appends, in one write, a newline if the file does not end with one, a blank line, and the level text, ending with a newline, then prints `render=added <level>`.
 
-Any error (exit 2) leaves the file unchanged.
+Any error (exit 2) leaves the instruction file unchanged.
+
+### Reference copies
+
+A level text names other files in the quality folder, such as `{QUALITY}/benchmark.md`, and a worker opens them by path.
+Without `--references` the section names them where they are stored.
+With `--references <dir>`, an absolute path, `render` first copies them into `<dir>` and the section names the copies, so a caller can put them in a folder the worker is allowed to read.
+
+- Every file the level text names is copied, and every file a copied file names in turn, each once.
+  A low text that names the high text therefore brings the files the high text names.
+- A copy is the stored file with its placeholders filled in as in the section, `{QUALITY}` standing for `<dir>`, so a worker sent to a copy finds real paths in it.
+  A leading attribution block stays in a copy.
+- `<dir>` is created when it is missing, and a copy left there by an earlier run is replaced.
+- After `render=added <level>` it prints one `reference=<path>` line per copy.
+- Nothing is copied under `off`, or when the file already holds a quality section.
+- Every copy is prepared before the first is written.
+  A `{QUALITY}` that is not followed by the name of a file in the quality folder, an unknown placeholder in a named file, `{TASK_DATA}` in one without `--task-data`, or a `<dir>` that is a file or the quality folder itself is an error that writes nothing.
+- When a copy cannot be written, the copies written before it stay and the instruction file is unchanged.
 
 ### Level texts
 
@@ -278,7 +296,9 @@ The level texts are owned by their own task; this script defines only the contra
   A block that no line closes is an error.
 - After any such block, the first line is exactly `# Quality: <level>`.
 - No other unfenced line is a top-level heading, so the text is one section.
-- `{QUALITY}` stands for the absolute path of the quality folder, for example `{QUALITY}/benchmark.md`.
+- `{QUALITY}` stands for the absolute path of the folder the worker reads the named files from: the quality folder, or the `--references` folder (see "Reference copies").
+  It is followed by the name of a file in the quality folder, for example `{QUALITY}/benchmark.md`.
+  A file named this way may use the same three placeholders and name further files the same way.
 - `{QUALITY_SCRIPT}` stands for the absolute path of this script, for example `{QUALITY_SCRIPT} check`, so no rendered path depends on where the quality folder sits.
 - `{TASK_DATA}` stands for the task's data folder, for example `{TASK_DATA}/evidence.md`.
   A text that uses it needs `--task-data <dir>`, an absolute path; a trailing slash is dropped.
@@ -358,7 +378,7 @@ The launch hook, the worker and a ready-claim gate use the subcommands together 
    Under `mode=off` stop: write nothing, add nothing.
 2. `floor --text` on the instruction file.
    The task's level is the higher of `resolve`'s `min` and `floor`'s `level`; a reasoned declaration can go below the word floor but never below the minimum.
-3. `render` the instruction file at that level, with `--task-data` set to the task's data folder.
+3. `render` the instruction file at that level, with `--task-data` set to the task's data folder and `--references` set to a folder inside it, so every file the section names is one the worker may read.
    On a relaunch it prints `render=present <level>` and changes nothing.
 4. Before calling the work ready, the worker runs `floor --diff <base>...HEAD`; a level above the recorded one means the work deserves the higher level's checks.
 5. `check <task-data>/evidence.md --level <level> --base <base>` gives the evidence verdict.

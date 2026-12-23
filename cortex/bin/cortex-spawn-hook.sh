@@ -39,7 +39,10 @@
 #      higher of the minimum from step 2 and that level.
 #   4. Strict mode, level high, and a delivery mode other than no-mistakes:
 #      the launch is refused and nothing is written.
-#   5. `cortex-quality.sh render` appends the section `# Quality: <level>`.
+#   5. `cortex-quality.sh render` copies the files the level's text names
+#      into <task-data>/quality/, filled in, and appends the section
+#      `# Quality: <level>`, which names those copies: a worker's file tools
+#      are granted the task's data folder, not the code root's quality folder.
 #      When the file already holds a quality section, nothing is written and
 #      that section's level stands; a high one is refused as in step 4.
 #   6. When a section was added, writes <task-data>/quality.record.
@@ -282,7 +285,7 @@ fi
 strict_gate "$LEVEL" "$WHY"
 
 [ -d "$TASK_DATA" ] || stop "task data folder '$TASK_DATA' is not a folder"
-quality render "$INSTRUCTIONS" "$LEVEL" --task-data "$TASK_DATA"
+quality render "$INSTRUCTIONS" "$LEVEL" --task-data "$TASK_DATA" --references "${TASK_DATA%/}/quality"
 RENDER=$(q_value render)
 case $RENDER in
   "added $LEVEL")

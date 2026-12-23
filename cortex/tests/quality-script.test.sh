@@ -864,6 +864,117 @@ else
   fail "render: a malformed level text or call is an error and leaves the file unchanged" "$detail"
 fi
 
+# --- render --references -----------------------------------------------------
+
+# The fixture low text names the high text, which names the benchmark file.
+REFS=$T/data/refs/quality
+printf '# Task\nWork.\n' > "$T/refs.md"
+run render "$T/refs.md" low --task-data "$T/data/refs" --references "$REFS"
+WANT_OUT="render=added low
+reference=$REFS/high.md
+reference=$REFS/benchmark.md"
+WANT_HIGH=$(sed -e "s|{QUALITY}|$REFS|g" -e "s|{TASK_DATA}|$T/data/refs|g" "$Q/high.md")
+if [ "$RC" -eq 0 ] && [ "$OUT" = "$WANT_OUT" ] \
+    && [ "$(tail -n 1 "$T/refs.md")" = "If the code touches more, follow \`$REFS/high.md\`." ] \
+    && [ "$(cat "$REFS/high.md")" = "$WANT_HIGH" ] && cmp -s "$REFS/benchmark.md" "$Q/benchmark.md" \
+    && [ "$(find "$REFS" -type f | sort | tr '\n' ' ')" = "$REFS/benchmark.md $REFS/high.md " ] \
+    && ! grep -q -F -e "$QABS" "$T/refs.md" "$REFS/high.md"; then
+  pass "D26: render --references copies the files a text names, and those they name in turn, filled in, and the section names the copies"
+else
+  fail "D26: render --references copies the files a text names, and those they name in turn, filled in, and the section names the copies" "rc=$RC
+$OUT$ERR
+$(cat "$T/refs.md")
+$(find "$T/data/refs" -type f 2>/dev/null)"
+fi
+
+# A copy left by an earlier run is replaced, and a leading attribution block
+# travels with a copy.
+mkdir -p "$T/q-ref-header"
+cp "$Q/low.md" "$Q/benchmark.md" "$T/q-ref-header/"
+{
+  printf '%s\n' '<!-- Adapted from upstream/skills/example/SKILL.md' 'License: MIT -->'
+  cat "$Q/high.md"
+} > "$T/q-ref-header/high.md"
+printf '# Task\nWork.\n' > "$T/refs-again.md"
+printf 'left by an earlier run\n' > "$REFS/high.md"
+OUT=$(CORTEX_QUALITY_DIR=$T/q-ref-header "$BASH" "$CQ" render "$T/refs-again.md" low --task-data "$T/data/refs" --references "$REFS" 2>&1)
+RC=$?
+if [ "$RC" -eq 0 ] && [ "$(sed -n '1p' "$REFS/high.md")" = '<!-- Adapted from upstream/skills/example/SKILL.md' ] \
+    && grep -q -F -x -e "- Write \`$T/data/refs/evidence.md\`." "$REFS/high.md" \
+    && ! grep -q -e 'left by an earlier run' -e '[{][A-Z_]*[}]' "$REFS/high.md"; then
+  pass "D26: a copy replaces one left by an earlier run and keeps the text's leading comment block"
+else
+  fail "D26: a copy replaces one left by an earlier run and keeps the text's leading comment block" "rc=$RC $OUT
+$(cat "$REFS/high.md")"
+fi
+
+run render "$T/refs.md" high --task-data "$T/data/refs" --references "$T/data/refs-present/quality"
+OUT_PRESENT=$OUT
+printf '# Task\nWork.\n' > "$T/refs-off.md"
+run render "$T/refs-off.md" off --references "$T/data/refs-off/quality"
+printf '# Task\nWork.\n' > "$T/refs-none.md"
+OUT_NONE=$(CORTEX_QUALITY_DIR=$T/elsewhere/texts "$BASH" "$CQ" render "$T/refs-none.md" low 2>&1)
+if has_line "$OUT_PRESENT" "render=present low" && [ ! -e "$T/data/refs-present" ] \
+    && has_line "$OUT" "render=off" && [ ! -e "$T/data/refs-off" ] \
+    && [ "$OUT_NONE" = "render=added low" ]; then
+  pass "D26: nothing is copied when a section is already there, under off, or without --references"
+else
+  fail "D26: nothing is copied when a section is already there, under off, or without --references" "$OUT_PRESENT
+$OUT
+$OUT_NONE"
+fi
+
+ok=1 detail=
+expect_references_error() {  # <label> <quality-dir> <references> [render args...]
+  local label=$1 qdir=$2 refs=$3 out rc
+  shift 3
+  printf '# Task\nWork.\n' > "$T/refs-err.md"
+  cp "$T/refs-err.md" "$T/refs-err.orig"
+  out=$(CORTEX_QUALITY_DIR=$qdir "$BASH" "$CQ" render "$T/refs-err.md" low --references "$refs" "$@" 2>&1)
+  rc=$?
+  if [ "$rc" -ne 2 ] || ! cmp -s "$T/refs-err.md" "$T/refs-err.orig" || [ -e "$T/data/refs-err" ] \
+      || ! printf '%s\n' "$out" | grep -q '^cortex-quality: '; then
+    ok=0
+    detail="$detail
+$label: rc=$rc $out $(find "$T/data/refs-err" 2>/dev/null)"
+  fi
+}
+ERR_REFS=$T/data/refs-err/quality
+expect_references_error "a relative folder" "$Q" data/refs-err/quality --task-data "$T/data/refs-err"
+expect_references_error "{TASK_DATA} in a named file without --task-data" "$Q" "$ERR_REFS"
+# shellcheck disable=SC2016 # The backticks and braces are level text.
+{
+  mkdir -p "$T/q-ref1" "$T/q-ref2" "$T/q-ref3" "$T/q-ref4" "$T/q-ref5"
+  cp "$Q/low.md" "$Q/high.md" "$T/q-ref1/"
+  printf '# Quality: low\nSee `{QUALITY}/sub/notes.md`.\n' > "$T/q-ref2/low.md"
+  printf '# Quality: low\nSee the files in `{QUALITY}`.\n' > "$T/q-ref3/low.md"
+  printf '# Quality: low\nSee `{QUALITY}/notes.md`.\n' > "$T/q-ref4/low.md"
+  printf 'Read {ROOT}/elsewhere.\n' > "$T/q-ref4/notes.md"
+  printf '# Quality: low\nSee `{QUALITY}/.hidden`.\n' > "$T/q-ref5/low.md"
+  printf 'hidden\n' > "$T/q-ref5/.hidden"
+}
+expect_references_error "a file named by a named file is missing" "$T/q-ref1" "$ERR_REFS" --task-data "$T/data/refs-err"
+expect_references_error "a name with a folder in it" "$T/q-ref2" "$ERR_REFS"
+expect_references_error "{QUALITY} with no file under it" "$T/q-ref3" "$ERR_REFS"
+expect_references_error "an unknown placeholder in a named file" "$T/q-ref4" "$ERR_REFS"
+expect_references_error "a hidden file" "$T/q-ref5" "$ERR_REFS"
+# A folder that is a file, and one that is the quality folder itself, are
+# refused too; neither can be checked for "nothing was created".
+printf 'a file\n' > "$T/refs-is-a-file"
+printf '# Task\nWork.\n' > "$T/refs-err.md"
+OUT_FILE=$("$BASH" "$CQ" render "$T/refs-err.md" low --task-data "$T/data/refs" --references "$T/refs-is-a-file" 2>&1)
+RC_FILE=$?
+OUT_SELF=$("$BASH" "$CQ" render "$T/refs-err.md" low --task-data "$T/data/refs" --references "$Q" 2>&1)
+RC_SELF=$?
+if [ "$ok" -eq 1 ] && [ "$RC_FILE" -eq 2 ] && [ "$RC_SELF" -eq 2 ] && cmp -s "$T/refs-err.md" "$T/refs-err.orig" \
+    && cmp -s "$Q/high.md" "$QR/high.md"; then
+  pass "D26: a name render --references cannot copy is an error that writes nothing"
+else
+  fail "D26: a name render --references cannot copy is an error that writes nothing" "$detail
+rc=$RC_FILE $OUT_FILE
+rc=$RC_SELF $OUT_SELF"
+fi
+
 # --- check -----------------------------------------------------------------
 
 R=$T/evidence-repo
