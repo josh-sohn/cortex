@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # cortex-error-pause-lib.sh - Cortex's pause after error-ended continuations
-# (integration point IP6). bin/fm-claude-stop-autoarm.sh sources it when this
-# file exists. Without it, that hook is exactly upstream's.
+# (integration point IP6). bin/fm-claude-stop-autoarm.sh sources it in a home
+# that opted in. Anywhere else that hook is exactly upstream's.
+#
+# Opt-in, one home at a time: the presence flag config/cortex-error-pause.
+# The file's presence turns this on; its content is not read. It is off when
+# absent and is not inherited by another home. The hook looks for the flag at
+# every turn end and does not even read this file without it, so a home that
+# never set the flag cannot be affected by anything here, and deleting the
+# flag turns it off at the next turn end with no restart.
 #
 # Claude Code primary only. The hook is Claude Code's Stop and StopFailure
 # hook, so nothing here runs for any other harness.
@@ -58,17 +65,20 @@
 #       count=<n> marker=<mtime> signin=<none|announced|told> pause=<seconds>
 #     It reads upstream's marker and never writes it. A record that is missing,
 #     unreadable or cannot be written leaves upstream's fixed pause in force.
+#     A record older than the flag was written under an earlier opt-in and is
+#     not counted, so turning this off and on again starts clean.
 #
 # Hook in bin/fm-claude-stop-autoarm.sh, marked cortex:IP6:
-#   cortex_error_pause_turn_end   once for every firing, after the scope and
-#                                 identity gates and before the claim, so an
-#                                 ordinary Stop that defers to a parked firing
-#                                 still resets the count
+#   cortex_error_pause_turn_end   once for every firing in a home with the
+#                                 flag, after the scope and identity gates and
+#                                 before the claim, so an ordinary Stop that
+#                                 defers to a parked firing still resets the
+#                                 count
 #
-# It reads the hook's STATE, HOOK_EVENT_NAME, PAYLOAD and STOPFAIL_REWAKE_MARKER,
-# and sets STOPFAIL_REWAKE_COOLDOWN for the firing that called it. If any of
-# them is missing it changes nothing, and with upstream's cooldown set to 0,
-# which is "no pacing", it paces nothing either.
+# It reads the hook's STATE, CONFIG, HOOK_EVENT_NAME, PAYLOAD and
+# STOPFAIL_REWAKE_MARKER, and sets STOPFAIL_REWAKE_COOLDOWN for the firing
+# that called it. If any of them is missing it changes nothing, and with
+# upstream's cooldown set to 0, which is "no pacing", it paces nothing either.
 #
 # Settings (environment of the Claude Code session):
 #   CORTEX_ERROR_PAUSE_MAX   ceiling of the growing pause in seconds; default
@@ -86,7 +96,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
       cat <<'EOF'
 cortex-error-pause-lib.sh - Cortex pause for bin/fm-claude-stop-autoarm.sh (IP6).
 
-Sourced by bin/fm-claude-stop-autoarm.sh when present; never run on its own.
+Sourced by bin/fm-claude-stop-autoarm.sh in a home that has the presence
+flag config/cortex-error-pause; never run on its own. Off without the flag.
 Claude Code primary only. After consecutive error-ended continuations the
 pause doubles up to CORTEX_ERROR_PAUSE_MAX (default 900 seconds), and one
 ordinary Stop resets it. A sign-in failure is retried at that ceiling, with
@@ -215,6 +226,13 @@ cortex_error_pause_turn_end() {
   error_kind=$(printf '%s' "${PAYLOAD:-}" | jq -r '.error // empty | strings' 2>/dev/null || true)
 
   cortex_error_pause_read "$record"
+  # Written before the flag was last put in place: an earlier opt-in's record.
+  if [ "$CORTEX_ERROR_PAUSE_SEEN" -eq 1 ] && [ "$record" -ot "${CONFIG:-}/cortex-error-pause" ]; then
+    CORTEX_ERROR_PAUSE_SEEN=0
+    CORTEX_ERROR_PAUSE_COUNT=0
+    CORTEX_ERROR_PAUSE_MARKER=
+    CORTEX_ERROR_PAUSE_SIGNIN=none
+  fi
   count=$CORTEX_ERROR_PAUSE_COUNT
   told=$CORTEX_ERROR_PAUSE_SIGNIN
   # Upstream's marker moved since the last look: a continuation was committed,

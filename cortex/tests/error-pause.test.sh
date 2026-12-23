@@ -10,8 +10,9 @@
 # spaced further and further apart up to a ceiling, one ordinary Stop puts the
 # spacing back, and a sign-in failure is retried only at that ceiling, with one
 # line saying so. They also pin what must not change: an ordinary Stop behaves as it
-# always did, a paused continuation is still delivered, and without the Cortex
-# file the hook is exactly upstream's.
+# always did, a paused continuation is still delivered, and the hook is exactly
+# upstream's in a home that did not opt in with config/cortex-error-pause,
+# whether or not the Cortex file is there.
 #
 # The seams are the hook's own, as tests/fm-claude-stop-autoarm.test.sh uses
 # them: the hook runs as a child of a fake harness (a bash symlink named
@@ -98,10 +99,14 @@ SH
   chmod +x "$1/bin/fm-supervision-host.sh"
 }
 
-# make_home <name> <cortex|upstream|broken>: a primary home with one task in
-# flight and the supervision host opted out, holding a copy of the hook and of
-# every library it can source. "cortex" also holds the Cortex file, "upstream"
-# does not, and "broken" holds one that cannot be loaded.
+# make_home <name> <kind>: a primary home with one task in flight and the
+# supervision host opted out, holding a copy of the hook and of every library
+# it can source. The kinds:
+#   cortex      the Cortex file and the opt-in flag: the pause is on
+#   cortex-off  the Cortex file without the flag: a home that did not opt in
+#   upstream    neither: a plain upstream home
+#   broken      the flag and a Cortex file that cannot be loaded
+#   broken-off  a Cortex file that cannot be loaded, without the flag
 make_home() {
   local dir="$TMP_ROOT/$1" kind=$2
   mkdir -p "$dir/state" "$dir/config" "$dir/bin"
@@ -113,16 +118,19 @@ make_home() {
   cp "$HOOK" "$ROOT"/bin/fm-*-lib.sh "$ROOT/bin/fm-lock.sh" "$ROOT/bin/fm-afk-contract.sh" "$dir/bin/"
   chmod +x "$dir/bin/fm-claude-stop-autoarm.sh" "$dir/bin/fm-lock.sh" "$dir/bin/fm-afk-contract.sh"
   case "$kind" in
-    cortex)
+    cortex|cortex-off)
       mkdir -p "$dir/cortex/bin"
       cp "$CORTEX_LIB" "$dir/cortex/bin/"
       ;;
-    broken)
+    broken|broken-off)
       mkdir -p "$dir/cortex/bin"
       printf 'cortex_error_pause_turn_end() {\n  if then\n' > "$dir/cortex/bin/cortex-error-pause-lib.sh"
       ;;
     upstream) : ;;
     *) echo "unknown home kind: $kind" >&2; return 2 ;;
+  esac
+  case "$kind" in
+    cortex|broken) : > "$dir/config/cortex-error-pause" ;;
   esac
   write_arm_fixture "$dir"
   printf '%s\n' "$dir"
@@ -539,15 +547,105 @@ test_the_supervision_host_path_is_paced_the_same() {
   pass "error pause: with the supervision host running the cycle, the pause and the sign-in retry are the same"
 }
 
+# --- opt-in -------------------------------------------------------------------
+
+# The same error-ended turns as upstream sees them: the pause stays fixed and a
+# sign-in failure is retried every time without a word. One second past the
+# fixed cooldown is always enough, however many errors came before. The Cortex
+# record is looked for after every firing, so a home that wrongly ran the
+# Cortex file fails here at once instead of first sitting out a grown pause.
+# Leaves every firing's output in SEQUENCE_OUT, for comparison between homes.
+run_upstream_error_sequence() {  # <dir> <label>
+  local dir=$1 label=$2 payload step all=''
+  payload=$(failure_payload authentication_failed)
+  expect_delivered_at_once "$dir" "$payload" "$label: first error"
+  assert_absent "$(record_of "$dir")" "$label: no Cortex record may appear"
+  all=$LAST_OUT
+  for step in 2 3 4 5 6; do
+    age_marker "$dir" 301
+    expect_delivered_at_once "$dir" "$payload" "$label: error $step, 301 seconds after the last continuation"
+    assert_absent "$(record_of "$dir")" "$label: no Cortex record may appear"
+    all="$all"$'\n'"$LAST_OUT"
+  done
+  [ "$(arm_runs "$dir")" -eq 6 ] || fail "$label: every one of the 6 error-ended turns must have armed, saw $(arm_runs "$dir")"
+  SEQUENCE_OUT=$all
+}
+SEQUENCE_OUT=
+
+# A home that did not opt in is upstream's, whatever is in cortex/bin: with no
+# Cortex file, with the Cortex file, and with a Cortex file that cannot even
+# be loaded, the same six error-ended turns print exactly the same.
+test_without_the_flag_the_hook_is_upstream() {
+  local kind dir upstream_out=''
+  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=300
+  for kind in upstream cortex-off broken-off; do
+    dir=$(make_home "unconfigured-$kind" "$kind") || fail "could not build the $kind fixture home"
+    run_upstream_error_sequence "$dir" "$kind"
+    [ "$(sign_in_lines "$SEQUENCE_OUT")" -eq 0 ] || fail "$kind: a home that did not opt in must not print the Cortex sign-in line"
+    if [ "$kind" = upstream ]; then
+      upstream_out=$SEQUENCE_OUT
+    else
+      [ "$SEQUENCE_OUT" = "$upstream_out" ] \
+        || fail "$kind: a home that did not opt in must print exactly what upstream prints"$'\n'"--- $kind ---"$'\n'"$SEQUENCE_OUT"$'\n'"--- upstream ---"$'\n'"$upstream_out"
+    fi
+  done
+  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN
+  pass "error pause: without the opt-in flag the hook is upstream's, with or without the Cortex file"
+}
+
+# The flag is read at every turn end. Deleting it turns the pause off at the
+# next one, and putting it back starts from a clean count: a record written
+# before the flag was last put in place is not counted.
+test_the_flag_turns_the_pause_off_and_on() {
+  local dir payload record_before
+  dir=$(make_home toggle cortex) || fail "could not build the fixture home"
+  payload=$(failure_payload server_error)
+  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=300
+
+  expect_delivered_at_once "$dir" "$payload" "first error"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "second error"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "third error"
+  expect_record "$dir" 2 600 none "third error"
+
+  # Off: the Cortex file is not run for the next error, which shows in its
+  # record: every error-ended turn it handles rewrites that record, and this
+  # one leaves it exactly as it was. The spacing of a home without the flag
+  # is the subject of the case above.
+  rm -f "$dir/config/cortex-error-pause"
+  record_before=$(cat "$(record_of "$dir")")
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "fourth error, with the flag deleted"
+  [ "$(cat "$(record_of "$dir")")" = "$record_before" ] || fail "with the flag deleted the Cortex record must be left alone"
+
+  # On again, some time later: the old record is older than the flag and is
+  # not counted, so the first error starts from upstream's spacing.
+  fm_touch_epoch $(( $(date +%s) - 600 )) "$(record_of "$dir")"
+  : > "$dir/config/cortex-error-pause"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "first error after the flag is back"
+  expect_record "$dir" 0 300 none "first error after the flag is back"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "second error after the flag is back"
+  expect_record "$dir" 1 300 none "second error after the flag is back"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "third error after the flag is back"
+  expect_record "$dir" 2 600 none "third error after the flag is back"
+  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN
+
+  pass "error pause: deleting the flag turns the pause off, and putting it back starts clean"
+}
+
 # --- what must not change -----------------------------------------------------
 
 # An ordinary Stop gets the same exit status, the same banner, the same ledger
-# outcome and the same files with the Cortex file as without it, including a
-# Stop that lands inside the StopFailure cooldown.
+# outcome and the same files in a home that opted in as in one that did not
+# and in a plain upstream home, including a Stop that lands inside the
+# StopFailure cooldown.
 test_an_ordinary_stop_is_unchanged() {
-  local kind dir out status t0 elapsed
-  local -a outs=() files=()
-  for kind in cortex upstream; do
+  local kind dir out status t0 elapsed files upstream_out='' upstream_files=''
+  for kind in upstream cortex-off cortex; do
     dir=$(make_home "stop-$kind" "$kind") || fail "could not build the $kind fixture home"
     out=$(run_hook "$dir" "$BARE_STOP_PAYLOAD"); status=$?
     expect_code 2 "$status" "$kind: an ordinary Stop with an actionable close must rewake"
@@ -561,41 +659,22 @@ test_an_ordinary_stop_is_unchanged() {
     [ "$elapsed" -lt 60 ] || fail "$kind: an ordinary Stop must never wait out the cooldown, took ${elapsed}s"
     assert_absent "$(record_of "$dir")" "$kind: an ordinary Stop must leave no Cortex record"
 
-    outs+=("$out")
-    files+=("$(cd "$dir/state" && find . -maxdepth 1 | LC_ALL=C sort)")
+    files=$(cd "$dir/state" && find . -maxdepth 1 | LC_ALL=C sort)
+    if [ "$kind" = upstream ]; then
+      upstream_out=$out
+      upstream_files=$files
+      continue
+    fi
+    [ "$out" = "$upstream_out" ] \
+      || fail "$kind: an ordinary Stop must print exactly what upstream prints"$'\n'"--- $kind ---"$'\n'"$out"$'\n'"--- upstream ---"$'\n'"$upstream_out"
+    [ "$files" = "$upstream_files" ] \
+      || fail "$kind: an ordinary Stop must leave the same state files as upstream"$'\n'"--- $kind ---"$'\n'"$files"$'\n'"--- upstream ---"$'\n'"$upstream_files"
   done
-  [ "${outs[0]}" = "${outs[1]}" ] \
-    || fail "an ordinary Stop must print the same with the Cortex file as without it"$'\n'"--- cortex ---"$'\n'"${outs[0]}"$'\n'"--- upstream ---"$'\n'"${outs[1]}"
-  [ "${files[0]}" = "${files[1]}" ] \
-    || fail "an ordinary Stop must leave the same state files with the Cortex file as without it"$'\n'"--- cortex ---"$'\n'"${files[0]}"$'\n'"--- upstream ---"$'\n'"${files[1]}"
-  pass "error pause: an ordinary Stop behaves exactly as it does without the Cortex file"
+  pass "error pause: an ordinary Stop behaves exactly as upstream's, with the flag and without it"
 }
 
-# Without the Cortex file the pause never grows and a sign-in failure is
-# retried for as long as it lasts, which is upstream's behavior.
-test_without_the_cortex_file_the_hook_is_upstream() {
-  local dir payload step
-  dir=$(make_home upstream-errors upstream) || fail "could not build the fixture home"
-  payload=$(failure_payload authentication_failed)
-  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=300
-
-  # One second past the fixed cooldown is always enough, however many errors
-  # came before, and the sixth sign-in failure in a row is retried like the first.
-  expect_delivered_at_once "$dir" "$payload" "first error"
-  for step in 2 3 4 5 6; do
-    age_marker "$dir" 301
-    expect_delivered_at_once "$dir" "$payload" "error $step, 301 seconds after the last continuation"
-    assert_not_contains "$LAST_OUT" "sign-in failure" "upstream must not print the Cortex sign-in line"
-  done
-  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN
-  [ "$(arm_runs "$dir")" -eq 6 ] || fail "upstream must arm for every one of the 6 error-ended turns, saw $(arm_runs "$dir")"
-  assert_absent "$(record_of "$dir")" "without the Cortex file no Cortex record may appear"
-
-  pass "error pause: without the Cortex file the pause stays fixed and a sign-in failure keeps retrying"
-}
-
-# A Cortex file that cannot be loaded must never stop the hook: continuations
-# are still delivered, at upstream's fixed spacing.
+# In a home that opted in, a Cortex file that cannot be loaded must never stop
+# the hook: continuations are still delivered, at upstream's fixed spacing.
 test_a_cortex_file_that_cannot_load_never_stops_the_hook() {
   local dir payload out status step
   dir=$(make_home broken broken) || fail "could not build the fixture home"
@@ -619,6 +698,7 @@ test_the_cortex_file_documents_itself() {
   out=$("$CORTEX_LIB" --help 2>&1); status=$?
   expect_code 0 "$status" "--help must succeed"
   assert_contains "$out" "Claude Code primary only" "--help must say which harness this covers"
+  assert_contains "$out" "config/cortex-error-pause" "--help must name the opt-in flag"
   out=$("$CORTEX_LIB" 2>&1); status=$?
   expect_code 2 "$status" "running the file must be refused"
   assert_contains "$out" "sourced by bin/fm-claude-stop-autoarm.sh" "the refusal must say how the file is used"
@@ -636,7 +716,8 @@ fm_test_run \
   test_signin_ceiling_is_waited_then_delivered \
   test_another_error_goes_back_to_the_growing_pause \
   test_the_supervision_host_path_is_paced_the_same \
+  test_without_the_flag_the_hook_is_upstream \
+  test_the_flag_turns_the_pause_off_and_on \
   test_an_ordinary_stop_is_unchanged \
-  test_without_the_cortex_file_the_hook_is_upstream \
   test_a_cortex_file_that_cannot_load_never_stops_the_hook \
   test_the_cortex_file_documents_itself

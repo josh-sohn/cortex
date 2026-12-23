@@ -1,7 +1,23 @@
 # Pause after error-ended turns
 
-This applies to a Claude Code primary only.
+This is off unless a home turns it on, and it applies to a Claude Code primary only.
 It lives in Claude Code's Stop and StopFailure hook, so no other harness runs it, and a home whose primary is another harness behaves exactly as Firstmate does.
+
+## Turn it on
+
+Create the empty file `config/cortex-error-pause` in the home.
+
+```sh
+touch config/cortex-error-pause
+```
+
+- The file's presence turns it on; its content is not read.
+- Without the file the hook is Firstmate's, unchanged, and does not read any Cortex code.
+- Each home decides for itself: a second mate's home needs its own file.
+- The hook looks for the file at every turn end, so no restart is needed.
+- Deleting the file turns it off at the next turn end, and turning it on again later starts from a clean count.
+
+## Why
 
 Firstmate's hook answers a turn that ended in an API error with one more turn, so that supervision keeps going, and spaces those turns at least five minutes apart.
 While the error lasts, that is one turn every five minutes with no end: 288 a day, each of which can only fail again.
@@ -28,8 +44,8 @@ Cortex keeps the first two of those turns exactly as they are and changes what f
 - Nothing is ever withheld.
   Cortex only changes how long the hook waits and adds the one sign-in line; every held notification is delivered when its pause ends.
 - An ordinary turn end is never paused, and it prints and records exactly what it did before.
-- Without the Cortex file the hook is Firstmate's, unchanged.
-  A Cortex file that cannot be loaded has the same effect.
+- A home without `config/cortex-error-pause` is Firstmate's, unchanged, whether or not the Cortex file is there.
+- In a home that turned it on, a Cortex file that cannot be loaded leaves Firstmate's behavior.
 
 ## Limits to know
 
