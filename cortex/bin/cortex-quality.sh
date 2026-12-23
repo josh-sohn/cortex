@@ -72,6 +72,11 @@ CQ_HEADING_LIB=$CQ_CODE_ROOT/bin/fm-brief-heading-lib.sh
 # shellcheck source=bin/fm-brief-heading-lib.sh
 . "$CQ_HEADING_LIB"
 
+CQ_PRIVATE_LIB=$CQ_SCRIPT_DIR/cortex-private-lib.sh
+[ -f "$CQ_PRIVATE_LIB" ] || die "missing $CQ_PRIVATE_LIB, which reads the private layer pointer"
+# shellcheck source=cortex/bin/cortex-private-lib.sh
+. "$CQ_PRIVATE_LIB"
+
 CQ_TMP=
 cq_cleanup() {
   [ -z "$CQ_TMP" ] || rm -rf "$CQ_TMP"
@@ -113,9 +118,10 @@ cq_trim() {  # <text> - strips leading and trailing blanks; sets CQ_TRIMMED
 # --- private layer ---------------------------------------------------------
 
 # Sets CQ_PRIVATE_DIR to the private layer folder, or to empty when the home
-# has none. A pointer that exists but does not name a folder is an error.
+# has none. cortex-private-lib.sh reads the pointer: one that exists but does
+# not resolve is an error.
 cq_private_resolve() {
-  local home config pointer path extra
+  local home config pointer status=0
   CQ_PRIVATE_DIR=
   if [ -n "${CORTEX_PRIVATE_DIR:-}" ]; then
     [ -d "$CORTEX_PRIVATE_DIR" ] || die "CORTEX_PRIVATE_DIR '$CORTEX_PRIVATE_DIR' is not a folder"
@@ -125,19 +131,12 @@ cq_private_resolve() {
   home=${FM_HOME:-$CQ_CODE_ROOT}
   config=${FM_CONFIG_OVERRIDE:-$home/config}
   pointer=${CORTEX_PRIVATE_POINTER:-$config/cortex-private}
-  if [ ! -e "$pointer" ] && [ ! -L "$pointer" ]; then
-    return 0
-  fi
-  [ -f "$pointer" ] && [ -r "$pointer" ] || die "private layer pointer '$pointer' is not a readable file"
-  path=$(sed -n '1p' "$pointer" | tr -d '\r')
-  extra=$(sed -n '2,$p' "$pointer" | tr -d '[:space:]')
-  [ -z "$extra" ] || die "private layer pointer '$pointer' must hold one line, the folder's absolute path"
-  case $path in
-    /*) ;;
-    *) die "private layer pointer '$pointer' must hold an absolute path, found '$path'" ;;
+  cortex_private_resolve "$pointer" || status=$?
+  case $status in
+    0) CQ_PRIVATE_DIR=$CORTEX_PRIVATE_LIB_PATH ;;
+    3) ;;
+    *) die "$CORTEX_PRIVATE_LIB_REASON" ;;
   esac
-  [ -d "$path" ] || die "private layer pointer '$pointer' names '$path', which is not a folder"
-  CQ_PRIVATE_DIR=$path
 }
 
 # --- resolve ---------------------------------------------------------------

@@ -6,8 +6,8 @@ A home uses it only when it opts in through one ignored pointer file, so a home 
 
 ## The folder
 
-The folder can live anywhere on the machine except inside a working copy of the repository.
-A plain local folder is enough; giving it local git history, or a private remote for backup, is the owner's choice.
+The folder can live anywhere on the machine outside every git working copy, because a file inside one can be committed to that repository.
+A plain local folder is enough; giving it local git history, or a private remote for backup, is the owner's choice, since a folder may be the top of its own working copy.
 
 ```
 <private folder>/
@@ -33,6 +33,7 @@ Without `publish-denylist` the publish check skips the deny list and says so.
 ## The pointer
 
 A home opts in with `config/cortex-private`: one line holding the absolute path of the private folder.
+Every Cortex script reads it through [`cortex/bin/cortex-private-lib.sh`](../bin/cortex-private-lib.sh), whose header owns the exact rules, so a pointer one script refuses, every script refuses for the same reason.
 Upstream's ignore file already covers `config/`, so the pointer is never tracked.
 Every home on the machine points at the same folder, so homes share the private layer by reference.
 The home id is `main` for the main home and the second mate's id for a second mate's home.

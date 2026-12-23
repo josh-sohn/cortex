@@ -281,9 +281,6 @@ verify_reports_an_unresolved_pointer() {
   [ "$rc" = 1 ] || fail "exit $rc, want 1"
   grep -q "pointer: does not resolve: .*names $P, which is not a directory" out || fail "pointer line: $(cat out)"
   grep -q 'skill alpha: stale' out || fail "dangling links not reported: $(cat out)"
-  echo relative/path > mate1/config/cortex-private
-  "$PRIV" verify mate1 > out
-  grep -q 'pointer: does not resolve: .*does not hold an absolute path' out || fail "relative pointer: $(cat out)"
 }
 
 verify_changes_nothing() {

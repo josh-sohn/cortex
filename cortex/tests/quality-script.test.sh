@@ -16,7 +16,13 @@ set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 CQ=$ROOT/cortex/bin/cortex-quality.sh
 REAL_RULES=$ROOT/cortex/quality/rules.default
-T=$(mktemp -d "${TMPDIR:-/tmp}/cortex-quality-test.XXXXXX") || exit 1
+# A private folder inside a git working copy is refused, so the temporary
+# folder that holds the fake one must be outside every working copy.
+base=${TMPDIR:-/tmp}
+if [ "$(git -C "$base" rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
+  base=/tmp
+fi
+T=$(mktemp -d "$base/cortex-quality-test.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 
 FAILS=0
@@ -196,24 +202,8 @@ else
 $OUT2"
 fi
 
-ok=1 detail=
-printf '%s\n' "$T/does-not-exist" > "$T/pointer-missing"
-printf 'relative/path\n' > "$T/pointer-relative"
-printf '%s\n%s\n' "$P" "$P" > "$T/pointer-two"
-for ptr in pointer-missing pointer-relative pointer-two; do
-  out=$(CORTEX_PRIVATE_POINTER=$T/$ptr "$BASH" "$CQ" resolve 2>&1)
-  rc=$?
-  if [ "$rc" -ne 2 ] || ! printf '%s' "$out" | grep -q "private layer pointer"; then
-    ok=0
-    detail="$detail
-$ptr: rc=$rc $out"
-  fi
-done
-if [ "$ok" -eq 1 ]; then
-  pass "resolve: a pointer that names no folder is an error, never a silent off"
-else
-  fail "resolve: a pointer that names no folder is an error, never a silent off" "$detail"
-fi
+# What a pointer must hold, and every unusable one, are tested once for all
+# of its readers in cortex/tests/private-pointer.test.sh.
 
 ok=1 detail=
 n=0

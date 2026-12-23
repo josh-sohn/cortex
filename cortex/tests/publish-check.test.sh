@@ -352,7 +352,7 @@ sample_hook_guards_a_push() {
   # The remote already holds upstream's history, as the fork does.
   git -C dev push -q origin main || fail "seeding the remote"
   mkdir -p dev/cortex/bin dev/cortex/hooks
-  cp "$CHECK" dev/cortex/bin/
+  cp "$CHECK" "$ROOT/cortex/bin/cortex-private-lib.sh" dev/cortex/bin/
   cp "$ROOT/cortex/hooks/pre-push" dev/cortex/hooks/
   git -C dev add cortex
   git -C dev commit -qm 'add the publish check'

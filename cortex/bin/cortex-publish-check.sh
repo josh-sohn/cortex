@@ -44,7 +44,8 @@
 # file config/cortex-private found in: the repository's top level, its main
 # copy (the folder holding the shared .git), or the home whose projects/ folder
 # holds that main copy. No pointer means no private layer: the deny list is
-# skipped and the report says so. A pointer that does not resolve is an error.
+# skipped and the report says so. A pointer that does not resolve, by the rules
+# of cortex-private-lib.sh, is an error.
 #
 # Output: one line per finding, never the matched secret text, then a summary.
 # Exit status: 0 nothing refused, 1 refused, 2 usage or configuration error.
@@ -52,6 +53,14 @@ set -u
 
 PROG=cortex-publish-check.sh
 POINTER_REL=config/cortex-private
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [ ! -f "$SCRIPT_DIR/cortex-private-lib.sh" ]; then
+  echo "$PROG: missing $SCRIPT_DIR/cortex-private-lib.sh, which reads the pointer" >&2
+  exit 2
+fi
+# shellcheck source=cortex/bin/cortex-private-lib.sh
+. "$SCRIPT_DIR/cortex-private-lib.sh"
 
 # name<TAB>extended regular expression. Patterns avoid \b so every grep agrees.
 SECRET_RULES='private-key	-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----
@@ -174,14 +183,8 @@ else
   if [ -n "$PRIVATE_ARG" ]; then
     private=$(physical_dir "$PRIVATE_ARG") || die "$PRIVATE_ARG is not a directory"
   elif pointer=$(find_pointer); then
-    [ -f "$pointer" ] && [ ! -L "$pointer" ] || die "$pointer is not a regular file"
-    private=
-    IFS= read -r private < "$pointer" || [ -n "$private" ] || private=
-    case "$private" in
-      /*) ;;
-      *) die "$pointer does not hold an absolute path" ;;
-    esac
-    [ -d "$private" ] || die "$pointer names $private, which is not a directory"
+    cortex_private_resolve "$pointer" || die "$CORTEX_PRIVATE_LIB_REASON"
+    private=$CORTEX_PRIVATE_LIB_PATH
   fi
   if [ -z "$private" ]; then
     DENY_NOTE="deny list: skipped (no private layer found)"
