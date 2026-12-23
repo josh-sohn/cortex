@@ -106,6 +106,7 @@ The check's `--help` owns its exact rules, including how it finds the deny list 
 The sample hook is `cortex/hooks/pre-push`; nothing installs it for you.
 Install it with this one command, run from the top level of the development copy:
 
+<!-- rehearsed: hook-install -->
 ```sh
 hook=$(git rev-parse --git-path hooks/pre-push) && if [ -e "$hook" ]; then echo "a pre-push hook already exists: $hook"; else mkdir -p "$(dirname "$hook")" && install -m 0755 cortex/hooks/pre-push "$hook"; fi
 ```

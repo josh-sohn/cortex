@@ -15,7 +15,9 @@
 # the maintenance and upstream review pages run in a development copy of the
 # Cortex stand-in instead, where a block that runs cortex/tests/run.sh runs
 # the named tests of that copy. The last case fails when a page holds a
-# command block the rehearsal did not run.
+# command block the rehearsal did not run. One more block is read and run
+# the same way from a reference page, cortex/docs/private-layer.md: the
+# command that installs the pre-push hook, which no runbook page repeats.
 #
 # A command block is the fenced block directly under one of two markers:
 #   <!-- rehearsed: <name> -->      run here, as written
@@ -1117,6 +1119,26 @@ test_a_pstack_proposal_is_read_and_checked_on_its_branch() {
   finish "upstream review: a pstack proposal is read on its own branch, where its inventory names what changed, and the record's and the texts' tests run there"
 }
 
+# The one command of cortex/docs/private-layer.md that no runbook page
+# repeats, run in the same development copy.
+test_the_pre_push_hook_is_installed_once_and_never_overwritten() {
+  local copy=$WORLD/review hook
+  on_page private-layer
+  hook=$copy/.git/hooks/pre-push
+  expect "a fresh development copy has no pre-push hook" absent "$hook"
+  step_in "$copy" hook-install
+  expect "installing: exit $RC" [ "$RC" -eq 0 ]
+  expect "the hook is the sample, byte for byte" cmp -s "$copy/cortex/hooks/pre-push" "$hook"
+  expect "it is executable" [ -x "$hook" ]
+  printf '#!/bin/sh\n# a hook of the copy itself\n' > "$hook"
+  step_in "$copy" hook-install
+  expect "run again over another hook: exit $RC" [ "$RC" -eq 0 ]
+  expect "it says a hook is there" has "$OUT" "a pre-push hook already exists"
+  expect "and leaves that hook as it is" grep -q -x '# a hook of the copy itself' "$hook"
+  rm -f "$hook"
+  finish "private layer: the install command puts the sample pre-push hook into a development copy, and never overwrites a hook that is already there"
+}
+
 # --- the catch-up of step 4 -------------------------------------------------
 
 test_original_past_the_base_goes_straight_to_cortex() {
@@ -1355,6 +1377,7 @@ test_a_new_part_is_held_to_its_lines_by_the_registry_tests
 test_a_clean_update_from_the_original_is_merged_locally_and_tested
 test_a_conflicting_update_is_resolved_on_a_branch_of_its_own
 test_a_pstack_proposal_is_read_and_checked_on_its_branch
+test_the_pre_push_hook_is_installed_once_and_never_overwritten
 test_worker_copy_from_the_pool
 test_original_past_the_base_goes_straight_to_cortex
 test_catch_up_past_the_base_blocks_the_cutover
