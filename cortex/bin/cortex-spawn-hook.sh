@@ -38,7 +38,8 @@
 #      the task text's words and the paths it names. The task's level is the
 #      higher of the minimum from step 2 and that level.
 #   4. Strict mode, level high, and a delivery mode other than no-mistakes:
-#      the launch is refused and nothing is written.
+#      the launch is refused and nothing is written. So is a launch whose
+#      <task-data>/quality.record is a folder: a record could not replace it.
 #   5. `cortex-quality.sh render` copies the level's text and the files it
 #      names into <task-data>/quality/, filled in, and appends the section
 #      `# Quality: <level>`, which names those copies: a worker's file tools
@@ -286,6 +287,11 @@ fi
 strict_gate "$LEVEL" "$WHY"
 
 [ -d "$TASK_DATA" ] || stop "task data folder '$TASK_DATA' is not a folder"
+RECORD=$TASK_DATA/quality.record
+# A record is written by moving a finished file into its place, and a move
+# onto a folder puts the file inside it and reports success. Nothing has been
+# written yet, so stop here.
+[ ! -d "$RECORD" ] || stop "'$RECORD', where the quality record belongs, is a folder; remove it and launch again"
 quality render "$INSTRUCTIONS" "$LEVEL" --task-data "$TASK_DATA" --references "${TASK_DATA%/}/quality"
 RENDER=$(q_value render)
 case $RENDER in
@@ -306,7 +312,6 @@ esac
 # --- 6. the record ----------------------------------------------------------
 
 if [ "$RENDER" = "added $LEVEL" ]; then
-  RECORD=$TASK_DATA/quality.record
   RECORD_TMP=$TASK_DATA/.quality.record.$$
   if ! {
     printf 'level=%s\nmode=%s\nmin=%s\nsource=%s\nfloor=%s\n' \

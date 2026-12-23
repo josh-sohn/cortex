@@ -59,6 +59,7 @@ For the same reason, a task that was launched before the layer was turned on sta
 - The strict refusal above.
 - In a home whose private layer has a `quality.conf`: a `.fm-secondmate-home` marker that does not hold a usable id, because a `home` line could then be applied to the wrong home.
 - Reference copies that cannot be written into the task's data folder.
+- A folder where `quality.record` belongs, because a record could not replace it.
 - A `quality.record` that cannot be written.
   This is the one stop that comes after the section was added, so the next attempt finds the section and keeps it, as described below.
 
