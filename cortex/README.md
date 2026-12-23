@@ -63,6 +63,8 @@ Each is a page of steps a person follows, with the check before, the exact comma
 - Installation and activation: [`docs/activation.md`](docs/activation.md), which starts from the [cutover](docs/cutover.md).
 - Second-mate migration: [`docs/second-mates.md`](docs/second-mates.md).
 - Rollback: [each step's own way back](docs/activation.md#rollback), [one Cortex change](docs/cutover.md#roll-back-a-cortex-change) and [Cortex as a whole](docs/cutover.md#leave-cortex).
+- Maintenance: [`docs/maintenance.md`](docs/maintenance.md).
+- Reviewing an upstream update: [`docs/upstream-review.md`](docs/upstream-review.md).
 - Configuration: [`docs/configuration.md`](docs/configuration.md).
 
 ## Settings
@@ -99,6 +101,7 @@ Without any of them a Cortex home behaves as a Firstmate home does.
 - [`docs/cutover.md`](docs/cutover.md): moving an installation onto Cortex, and back.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor and the update command.
+- [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.
 - [`docs/quality-script.md`](docs/quality-script.md): the quality script's complete interface.
@@ -109,4 +112,5 @@ Without any of them a Cortex home behaves as a Firstmate home does.
 - [`docs/status.md`](docs/status.md): `cortex status` and what each of its lines means.
 - [`docs/sync.md`](docs/sync.md): the upstream sync and how a person reviews an update.
 - [`docs/update-notice.md`](docs/update-notice.md): the update notice repeat fix.
+- [`docs/upstream-review.md`](docs/upstream-review.md): reviewing a sync pull request from the original or from pstack, step by step, through to the merge and the homes.
 - [`docs/workflows.md`](docs/workflows.md): the GitHub workflows Cortex adds and the audit of the ones it inherits.

@@ -266,7 +266,7 @@ Remove the name from the home's line in `flags` as well, or the next `--apply` c
 ## Step 7. Turn the two sync workflows on
 
 These are settings on the hosted repository, done by its owner: [workflows](workflows.md#set-up-once-after-publication), steps 5 to 7, with each command.
-Before: its steps 1 to 4 are done, and [reviewing an update](sync.md#reviewing-an-update) has been read, because the first run may open a pull request.
+Before: its steps 1 to 4 are done, and [reviewing an upstream update](upstream-review.md) has been read, because the first run may open a pull request.
 
 After, read the two schedule lines:
 

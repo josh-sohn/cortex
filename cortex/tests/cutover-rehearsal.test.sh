@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cortex/tests/cutover-rehearsal.test.sh - rehearses the cutover to Cortex, every update route after it, the activation steps, and the way back.
+# cortex/tests/cutover-rehearsal.test.sh - rehearses the cutover to Cortex, every update route after it, the activation steps, the review of an upstream update, and the way back.
 #
 # Run from the repository root: bash cortex/tests/cutover-rehearsal.test.sh
 # Offline, about two minutes. It needs this checkout's full history, because
@@ -11,8 +11,11 @@
 # cortex/docs/cutover.md and the pages in PAGES below. Each step is read out
 # of its page and run as written, in the primary home's folder unless the
 # page says otherwise, by that home's own scripts: the updater a step runs is
-# the installed home's bin/fm-update.sh, not this checkout's. The last case
-# fails when a page holds a command block the rehearsal did not run.
+# the installed home's bin/fm-update.sh, not this checkout's. The steps of
+# the maintenance and upstream review pages run in a development copy of the
+# Cortex stand-in instead, where a block that runs cortex/tests/run.sh runs
+# the named tests of that copy. The last case fails when a page holds a
+# command block the rehearsal did not run.
 #
 # A command block is the fenced block directly under one of two markers:
 #   <!-- rehearsed: <name> -->      run here, as written
@@ -46,7 +49,7 @@ set -u
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 # The runbook pages, by file name under cortex/docs/. A step is read from the
 # page on_page chose last.
-PAGES='cutover activation second-mates'
+PAGES='cutover activation second-mates maintenance upstream-review'
 PAGE=cutover
 RUNBOOK=$ROOT/cortex/docs/cutover.md
 
@@ -961,6 +964,159 @@ test_second_mate_home_with_an_uncommitted_edit_is_left_alone() {
   finish "a second-mate home with an uncommitted edit to a tracked file is skipped and named, its edit is untouched, and it follows again once a person has dealt with the edit"
 }
 
+# --- maintenance and an upstream update, in a development copy ----------------
+# (cortex/docs/maintenance.md and cortex/docs/upstream-review.md)
+
+# A new document, and a new script that reads a new setting, as a change
+# would add them before any of their lines is written.
+add_sample_part() {  # <development copy>
+  printf '# A sample page\n\nIt says one thing.\n' > "$1/cortex/docs/sample-part.md"
+  # shellcheck disable=SC2016  # the sample script expands this, not this shell
+  printf '%s\n' '#!/usr/bin/env bash' \
+    '# cortex-sample.sh - reads one sample setting and does nothing else.' \
+    '#' \
+    '# Usage: cortex-sample.sh' \
+    '[ -e "${FM_HOME:-.}/config/cortex-sample" ]' > "$1/cortex/bin/cortex-sample.sh"
+  chmod +x "$1/cortex/bin/cortex-sample.sh"
+}
+
+# The lines the page's table asks for, each written in the form of a
+# neighbour's line and placed next to it.
+register_sample_part() {  # <development copy>
+  local file
+  file=$1/cortex/README.md
+  # shellcheck disable=SC2016  # backticks are Markdown here
+  awk '
+    index($0, "- [`docs/second-mates.md`]") == 1 { print "- [`docs/sample-part.md`](docs/sample-part.md): a sample page." }
+    index($0, "| [`bin/cortex-status.sh`]") == 1 { print "| [`bin/cortex-sample.sh`](bin/cortex-sample.sh) | `cortex sample` |" }
+    { print }
+  ' "$file" > "$file.new" && mv "$file.new" "$file"
+  file=$1/docs/documentation-audiences.json
+  awk '
+    index($0, "\"cortex/docs/second-mates.md\"") { line = $0; sub(/second-mates/, "sample-part", line); print line }
+    { print }
+  ' "$file" > "$file.new" && mv "$file.new" "$file"
+  # shellcheck disable=SC2016  # backticks are Markdown here
+  printf '\nA sample setting: `config/cortex-sample`.\n' >> "$1/cortex/docs/configuration.md"
+}
+
+test_a_new_part_is_held_to_its_lines_by_the_registry_tests() {
+  local copy=$WORLD/review
+  on_page maintenance
+  git -C "$copy" switch -q -c a-new-part "$REHEARSAL_CORTEX_CODE"
+  add_sample_part "$copy"
+  git -C "$copy" add -A
+  step_in "$copy" registries
+  expect "without its lines the registry tests fail (exit $RC)" [ "$RC" -ne 0 ]
+  expect "the index names the document" has "$OUT" "docs/sample-part.md is not linked"
+  expect "the index names the script" has "$OUT" "bin/cortex-sample.sh is not linked"
+  expect "the documentation inventory names the document" \
+    line_has "$OUT" "not classified in Cortex's block" "cortex/docs/sample-part.md"
+  expect "the configuration reference names the setting" has "$OUT" "config/cortex-sample is not named"
+
+  register_sample_part "$copy"
+  git -C "$copy" add -A
+  step_in "$copy" registries
+  expect "with its lines they pass (exit $RC)" [ "$RC" -eq 0 ]
+  expect "all five of them" has "$OUT" "total: 5 of 5 test files passed"
+  git -C "$copy" commit -qm "a sample part with its lines"
+  git -C "$copy" switch -q main
+  finish "maintenance: a new document, script and setting without their lines fail the registry tests by name, and pass once the lines the page lists are written"
+}
+
+test_a_clean_update_from_the_original_is_merged_locally_and_tested() {
+  local copy=$WORLD/review cortex_before merged
+  on_page upstream-review
+  cortex_before=$(head_of "$WORLD/review-cortex.git" main)
+  step_in "$copy" merge-locally "ORIGINAL_URL=$WORLD/review-original.git" "TESTS=identity integration-points"
+  expect "the merge and the tests: exit $RC" [ "$RC" -eq 0 ]
+  merged=$(head_of "$copy")
+  expect "the result merges Cortex's branch with the original's" \
+    [ "$(head_of "$copy" 'HEAD^1'):$(head_of "$copy" 'HEAD^2')" = "$cortex_before:$ORIGINAL_LATER" ]
+  expect "the merge commit is on no branch" fails git -C "$copy" symbolic-ref -q HEAD
+  expect "the named tests ran on the merged files and passed" has "$OUT" "total: 2 of 2 test files passed"
+  step_in "$copy" leave-local-merge
+  expect "going back: exit $RC" [ "$RC" -eq 0 ]
+  expect "the copy is on main, where main was" \
+    [ "$(git -C "$copy" symbolic-ref --short HEAD):$(head_of "$copy")" = "main:$cortex_before" ]
+  expect "no branch holds the merge" [ -z "$(git -C "$copy" branch --all --contains "$merged")" ]
+  expect "Cortex's branch did not move" [ "$(head_of "$WORLD/review-cortex.git" main)" = "$cortex_before" ]
+  finish "upstream review: the original's new commits merge into a detached copy of Cortex's branch, the named tests run on the result, and leaving it moves no branch"
+}
+
+review_original_adds_a_section_at_the_end() {
+  printf '\n## A section the original added\n\nIts text.\n' >> AGENTS.md
+}
+
+test_a_conflicting_update_is_resolved_on_a_branch_of_its_own() {
+  local copy=$WORLD/review cortex_before upstream
+  on_page upstream-review
+  review_commit "$WORLD/review-original.git" main "an upstream change at the end of AGENTS.md" \
+    review_original_adds_a_section_at_the_end
+  upstream=$(head_of "$WORLD/review-original.git" main)
+  cortex_before=$(head_of "$WORLD/review-cortex.git" main)
+  step_in "$copy" resolution-branch "ORIGINAL_URL=$WORLD/review-original.git" RESOLUTION_BRANCH=take-the-original
+  expect "the block ends without an error though the merge stopped (exit $RC)" [ "$RC" -eq 0 ]
+  expect "it lists the conflicting file" has "$OUT" "UU AGENTS.md"
+  expect "the copy is on the new branch" [ "$(git -C "$copy" symbolic-ref --short HEAD)" = take-the-original ]
+  # The resolution the page gives for this integration point: upstream's text
+  # byte for byte, then the Cortex section.
+  {
+    git -C "$copy" show FETCH_HEAD:AGENTS.md
+    printf '\n'
+    git -C "$copy" show origin/main:AGENTS.md | awk 'found || /^<!-- cortex:IP2 / { found = 1; print }'
+  } > "$copy/AGENTS.md"
+  step_in "$copy" resolution-add RESOLVED_FILE=AGENTS.md
+  expect "marking the file: exit $RC" [ "$RC" -eq 0 ]
+  expect "no conflict is left" [ -z "$(git -C "$copy" diff --name-only --diff-filter=U)" ]
+  step_in "$copy" resolution-commit "TESTS=identity integration-points"
+  expect "concluding the merge and the tests: exit $RC" [ "$RC" -eq 0 ]
+  expect "the branch holds a merge of Cortex's branch with the original's" \
+    [ "$(head_of "$copy" 'take-the-original^1'):$(head_of "$copy" 'take-the-original^2')" = "$cortex_before:$upstream" ]
+  expect "the file holds the original's new section" grep -q -x '## A section the original added' "$copy/AGENTS.md"
+  expect "the identity and integration point tests pass on it" has "$OUT" "total: 2 of 2 test files passed"
+  expect "the checkout is clean" [ -z "$(git -C "$copy" status --porcelain)" ]
+  expect "Cortex's branch did not move" [ "$(head_of "$WORLD/review-cortex.git" main)" = "$cortex_before" ]
+  git -C "$copy" switch -q main
+  finish "upstream review: an update that conflicts at an integration point is merged on a branch of its own, resolved as upstream's text plus the Cortex lines, and passes that point's tests"
+}
+
+# What the sync's detection commits onto the proposal branch: the inventory
+# and the record's last_detected, and nothing else. The inventory is written
+# by hand here, in the format cortex/docs/sync.md states;
+# cortex/tests/sync.test.sh owns the sync's own writing of it.
+review_proposal_records_a_detection() {
+  local record=cortex/provenance/pstack.json
+  jq '{
+    format: 1, repository, directory,
+    from: {commit: .last_reviewed.commit, tree: .last_detected.tree},
+    to: {commit: ("1a" * 20), tree: ("2b" * 20)},
+    license: "unchanged",
+    skills: [{name: "sample-new", kind: "skill", change: "added", previous_name: null, status: "new", class: null}],
+    adopted_files: [], dependencies: [], other_files: []
+  }' "$record" > cortex/provenance/pstack-inventory.json
+  jq '.last_detected = {commit: ("1a" * 20), tree: ("2b" * 20)}' "$record" > "$record.new" && mv "$record.new" "$record"
+}
+
+test_a_pstack_proposal_is_read_and_checked_on_its_branch() {
+  local copy=$WORLD/review cortex_before
+  on_page upstream-review
+  cortex_before=$(head_of "$WORLD/review-cortex.git" main)
+  review_commit "$WORLD/review-cortex.git" sync/pstack "a pstack detection" review_proposal_records_a_detection
+  step_in "$copy" pstack-read
+  expect "reading the proposal: exit $RC" [ "$RC" -eq 0 ]
+  expect "the copy is on the proposal's commit" \
+    [ "$(head_of "$copy")" = "$(head_of "$WORLD/review-cortex.git" sync/pstack)" ]
+  expect "it prints the inventory's new skill" has "$OUT" '"name": "sample-new"'
+  expect "as new to Cortex" has "$OUT" '"status": "new"'
+  step_in "$copy" pstack-check
+  expect "the record's and the texts' tests on the proposal: exit $RC" [ "$RC" -eq 0 ]
+  expect "both ran" has "$OUT" "total: 2 of 2 test files passed"
+  expect "Cortex's branch did not move" [ "$(head_of "$WORLD/review-cortex.git" main)" = "$cortex_before" ]
+  git -C "$copy" switch -q main
+  finish "upstream review: a pstack proposal is read on its own branch, where its inventory names what changed, and the record's and the texts' tests run there"
+}
+
 # --- the catch-up of step 4 -------------------------------------------------
 
 test_original_past_the_base_goes_straight_to_cortex() {
@@ -1194,6 +1350,11 @@ test_activation_touches_nothing_else_and_can_be_undone
 test_second_mate_homes_are_checked_and_a_lagging_one_catches_up
 test_second_mate_home_that_diverged_keeps_its_commits
 test_second_mate_home_with_an_uncommitted_edit_is_left_alone
+rehearsal_build_review
+test_a_new_part_is_held_to_its_lines_by_the_registry_tests
+test_a_clean_update_from_the_original_is_merged_locally_and_tested
+test_a_conflicting_update_is_resolved_on_a_branch_of_its_own
+test_a_pstack_proposal_is_read_and_checked_on_its_branch
 test_worker_copy_from_the_pool
 test_original_past_the_base_goes_straight_to_cortex
 test_catch_up_past_the_base_blocks_the_cutover
