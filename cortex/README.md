@@ -99,6 +99,7 @@ Each is a file in the home's ignored `config/` folder, like Firstmate's own sett
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.
 - [`docs/quality-script.md`](docs/quality-script.md): the quality script's complete interface.
 - [`docs/quality-texts.md`](docs/quality-texts.md): the quality texts a worker reads.
+- [`docs/responsibilities.md`](docs/responsibilities.md): what Firstmate, Cortex, the quality practices and the validation pipeline each own, and which guarantees are enforced by code.
 - [`docs/spawn-hook.md`](docs/spawn-hook.md): the launch hook that adds the quality section to a ship worker's instructions.
 - [`docs/status.md`](docs/status.md): `cortex status` and what each of its lines means.
 - [`docs/sync.md`](docs/sync.md): the upstream sync and how a person reviews an update.
