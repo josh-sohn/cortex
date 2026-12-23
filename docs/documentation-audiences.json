@@ -132,6 +132,7 @@
     {"path": "cortex/docs/compatibility.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/cutover.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/error-pause.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
+    {"path": "cortex/docs/harnesses.md", "audience": "maintainer-verification", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/launcher.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/private-layer.md", "audience": "operator-current", "integrationPoint": "cortex:IP7"},
     {"path": "cortex/docs/provenance.md", "audience": "maintainer-architecture", "integrationPoint": "cortex:IP7"},

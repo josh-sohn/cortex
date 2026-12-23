@@ -94,6 +94,7 @@ Each is a file in the home's ignored `config/` folder, like Firstmate's own sett
 - [`docs/compatibility.md`](docs/compatibility.md): every identifier that keeps the Firstmate name, and why.
 - [`docs/cutover.md`](docs/cutover.md): moving an installation onto Cortex, and back.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
+- [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and how it is known.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor and the update command.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.
