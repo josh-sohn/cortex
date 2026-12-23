@@ -940,5 +940,24 @@ else
   fail "help: --help prints the usage" "$OUT$ERR"
 fi
 
+# The provenance record maps pstack files to this script; its header, which
+# --help prints, names each of them with a full commit id, the copyright line
+# and the notice file, as the record's own texts do.
+record=$ROOT/cortex/provenance/pstack.json
+detail=
+upstreams=$(jq -r '.files[] | select(.local | index("cortex/bin/cortex-quality.sh")) | .path' "$record")
+[ -n "$upstreams" ] || detail="the provenance record maps no pstack file to the script"
+for want in $upstreams "$(jq -r .license.copyright "$record")" "$(jq -r .license.notice "$record")"; do
+  printf '%s\n' "$OUT" | grep -q -F -e "$want" || detail="$detail
+the header does not name: $want"
+done
+printf '%s\n' "$OUT" | grep -q -E '(^|[^0-9a-f])[0-9a-f]{40}([^0-9a-f]|$)' || detail="$detail
+the header names no full commit id"
+if [ "$RC" -eq 0 ] && [ -z "$detail" ]; then
+  pass "help: the header names the pstack material the provenance record maps to the script"
+else
+  fail "help: the header names the pstack material the provenance record maps to the script" "$detail"
+fi
+
 echo "$((CASES - FAILS)) of $CASES cases passed"
 [ "$FAILS" -eq 0 ]

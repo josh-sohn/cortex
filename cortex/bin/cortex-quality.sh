@@ -43,6 +43,12 @@
 # cortex/docs/quality-script.md owns the complete interface: every argument,
 # output line, file format and exit code. This script starts no model, no
 # agent and no network request, and writes nothing except render's append.
+#
+# Third-party material: check's freshness rule, under which evidence covers a
+# patch rather than a commit, is adapted from pstack
+# skills/poteto-mode/playbooks/shipping.md
+# at commit aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb
+# (MIT License, Copyright (c) 2026 Lauren Tan; see THIRD_PARTY_NOTICES.md).
 set -eu
 export LC_ALL=C
 
