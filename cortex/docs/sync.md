@@ -119,7 +119,7 @@ A folder renamed and edited in the same change shows as one removal and one addi
 When the variable `CORTEX_SYNC_REPORT` names a file, a run that computes a report also writes it there, replacing what the file held.
 The report is the pull request body: the Firstmate report, or the pstack proposal's body.
 It is written before any GitHub request or push, so a refused or failed pull request request still leaves the whole report in that file.
-A caller that cannot open pull requests, such as a workflow whose token GitHub refuses, can therefore still deliver the report, for example by appending the file to its run summary.
+A caller that cannot open pull requests, such as a workflow whose token GitHub refuses, can therefore still deliver the report; the two sync workflows append it to the failed run's summary ([workflows.md](workflows.md#when-a-run-fails)).
 A run that computes no report, because nothing is new or because it failed earlier, leaves the file as it was, so a caller gives each run a fresh path.
 A file that cannot be written stops the run, with exit 1, before it asks GitHub anything or pushes anything.
 Without the variable, or with it empty, no file is written.

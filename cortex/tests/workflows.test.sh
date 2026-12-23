@@ -103,6 +103,7 @@ status_is() { equal "$STATUS" "$1"; }
 contains() { grep -qF -- "$2" "$1"; }  # <file> <text>
 lacks() { ! grep -qF -- "$2" "$1"; }  # <file> <text>
 has_text() { case $1 in *"$2"*) return 0 ;; esac; return 1; }  # <string> <text>
+line_of() { grep -n -F -e "$2" "$1" | head -n 1 | cut -d: -f1; }  # <file> <text>: the number of its first line holding the text
 is_true() { jq -e "${@:2}" "$1" >/dev/null 2>&1; }  # <doc> <jq options and filter...>
 
 none_contains() {  # <text> <file>...
@@ -549,13 +550,16 @@ STUB
 }
 
 # recording_script <path>: a stand-in for a Cortex script that records its
-# arguments in the sandbox's script-calls, then prints and exits as STUB_OUT,
-# STUB_ERR and STUB_STATUS say.
+# arguments in the sandbox's script-calls and the CORTEX_SYNC_REPORT it was
+# given in script-report, writes STUB_REPORT to that file when both are set,
+# then prints and exits as STUB_OUT, STUB_ERR and STUB_STATUS say.
 recording_script() {
   mkdir -p "$(dirname "$1")"
   cat >"$1" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$SANDBOX/script-calls"
+printf '%s\n' "${CORTEX_SYNC_REPORT:-}" >>"$SANDBOX/script-report"
+[ -z "${STUB_REPORT:-}" ] || [ -z "${CORTEX_SYNC_REPORT:-}" ] || printf '%s\n' "$STUB_REPORT" >"$CORTEX_SYNC_REPORT"
 [ -z "${STUB_OUT:-}" ] || printf '%s\n' "$STUB_OUT"
 [ -z "${STUB_ERR:-}" ] || printf '%s\n' "$STUB_ERR" >&2
 exit "${STUB_STATUS:-0}"
@@ -663,6 +667,31 @@ for name in firstmate pstack; do
     'cortex/docs/workflows.md, "When a run fails"'
   expect "$name, refused request: the script ran once and was not retried" equal "$(calls "$S/script-calls")" "$name"
 
+  # The report file: named for the script, and in the summary only when the
+  # script failed after writing it.
+  report_text='## A computed report'
+  expect "$name, refused request: the script was given a report file in the runner's temporary folder" \
+    grep -q "^$S/runner-temp/." "$S/script-report"
+  expect "$name, refused request: no report written, none in the summary" lacks "$S/summary.md" "The report the run computed"
+
+  sync_sandbox
+  line="cortex-sync $name: cannot open a pull request on github.com/example/cortex: gh: refused (HTTP 403)"
+  run_step "$doc" sync sync "$S" "STUB_ERR=$line" STUB_STATUS=1 "STUB_REPORT=$report_text"
+  expect "$name, refused after the report: exit 1" status_is 1
+  expect "$name, refused after the report: the error is still the script's line" contains "$S/step.out" \
+    "::error title=Cortex sync $name failed::$line"
+  expect "$name, refused after the report: the report is in the job summary" contains "$S/summary.md" "$report_text"
+  expect "$name, refused after the report: after the failure line" \
+    [ "$(line_of "$S/summary.md" "$report_text")" -gt "$(line_of "$S/summary.md" "$line")" ]
+  expect "$name, refused after the report: the report is not in the log" lacks "$S/step.out" "$report_text"
+
+  sync_sandbox
+  line="cortex-sync $name: 1 new upstream commit; sync pull request https://github.com/example/cortex/pull/7 opened"
+  run_step "$doc" sync sync "$S" "STUB_OUT=$line" "STUB_REPORT=$report_text"
+  expect "$name, done with a report: exit 0" status_is 0
+  expect "$name, done with a report: the summary holds the result" contains "$S/summary.md" "$line"
+  expect "$name, done with a report: and not the report, which the pull request holds" lacks "$S/summary.md" "$report_text"
+
   sync_sandbox
   run_step "$doc" sync sync "$S" "STUB_ERR=cortex-sync: unknown subcommand" STUB_STATUS=2
   expect "$name, usage error: the script's exit status is the step's" status_is 2
@@ -713,7 +742,7 @@ for name in firstmate pstack; do
     expect "$name: the record may spell this repository $spelling" equal "$STATUS:$(calls "$S/script-calls")" "0:$name"
   done
 done
-finish simulated "a sync step puts the script's result in the job summary, fails with the script's one line and exit status, and acts only in the repository the record names"
+finish simulated "a sync step puts the script's result in the job summary, fails with the script's one line and exit status, adds the report the script computed before failing, and acts only in the repository the record names"
 
 # --- the firstmate step with the real sync script ----------------------------------------
 
@@ -814,6 +843,8 @@ expect "new commits, request accepted: GitHub was asked for the list, then to op
 expect "new commits, request accepted: the pull request is asked of the Cortex repository only" \
   equal "$(grep -c -v 'repos/example/cortex/pulls' "$S/gh-calls" || true)" 0
 expect "new commits, request accepted: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
+expect "new commits, request accepted: the report is in the pull request, not the summary" \
+  lacks "$S/summary.md" "<!-- cortex-sync firstmate "
 
 # What the first untested GitHub behavior looks like if it fails.
 real_world 2
@@ -825,12 +856,17 @@ expect "request refused: the script's own line is the error, with GitHub's reaso
 expect "request refused: the same line is in the job summary" contains "$S/summary.md" \
   "cannot open a pull request on github.com/example/cortex: gh: Resource not accessible by integration (HTTP 403)"
 expect "request refused: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
+# The report's stable lines, as cortex/docs/sync.md states them.
+expect "request refused: the whole report the script computed is in the job summary" \
+  grep -q '^<!-- cortex-sync firstmate [0-9a-f]\{40\} -->$' "$S/summary.md"
+expect "request refused: with its merge result" grep -q '^- Merge: clean\.$' "$S/summary.md"
 
 real_world 0
 run_step "$FM" sync sync "$S" "${REAL_ENV[@]}"
 expect "nothing new: exit 0" status_is 0
 expect "nothing new: the summary says so" contains "$S/summary.md" "cortex-sync firstmate: nothing new"
 expect "nothing new: GitHub is not asked anything" test ! -e "$S/gh-calls"
+expect "nothing new: no report" lacks "$S/summary.md" "<!-- cortex-sync"
 
 # The original cannot be reached: the address is left unmapped.
 real_world 2
@@ -841,7 +877,8 @@ expect "original unreachable: the error says what could not be fetched" contains
   "::error title=Cortex sync firstmate failed::cortex-sync firstmate: cannot fetch branch main of github.com/example/firstmate"
 expect "original unreachable: GitHub is not asked anything" test ! -e "$S/gh-calls"
 expect "original unreachable: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
-finish "simulated: real script and git, stand-in GitHub" "the firstmate step with the real sync script: an accepted, a refused and an unneeded request, and an unreachable original, each end with a clear line and nothing changed"
+expect "original unreachable: no report, since none was computed" lacks "$S/summary.md" "<!-- cortex-sync"
+finish "simulated: real script and git, stand-in GitHub" "the firstmate step with the real sync script: an accepted, a refused and an unneeded request, and an unreachable original, each end with a clear line and nothing changed, and the refused one leaves its whole report in the summary"
 
 # --- Cortex CI -----------------------------------------------------------------------
 
