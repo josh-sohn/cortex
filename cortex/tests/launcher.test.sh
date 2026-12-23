@@ -298,8 +298,9 @@ SH
   ln -s "$BASH" "$ctl/cortex"
   # shellcheck disable=SC2016 # $1 belongs to the control shell, not this one.
   launch_and_record "$ctl:$SAFE_PATH" cortex -c '"$1"; :' cortex "$STUBS/stubprimary"
+  # The detector prints "<strength> <harness>"; only the harness it names is read.
   verdict=$(sed -n 's/^verdict=//p' "$RECORD" 2>/dev/null)
-  expect "control: the detector names a parent called cortex, found '$verdict'" [ "$verdict" = "comm cortex" ]
+  expect "control: the detector names a parent called cortex, found '$verdict'" [ "${verdict#* }" = cortex ]
 
   baseline=$("$BASH" "$DETECTOR" ancestry 2>/dev/null)
   linkbin=$TMP_ROOT/linkbin-h12
@@ -310,10 +311,10 @@ SH
     expect "$words: the started program ran" [ -f "$RECORD" ]
     expect "$words: it runs in the process the launcher had" has "$(recorded)" "pid=$PID"
     verdict=$(sed -n 's/^verdict=//p' "$RECORD" 2>/dev/null)
-    if [ "$baseline" = "comm cortex" ]; then
+    if [ "${baseline#* }" = cortex ]; then
       printf '# skip %s: this suite already runs under a process named cortex\n' "$words"
     else
-      expect "$words: the detector does not see cortex, found '$verdict'" [ "$verdict" != "comm cortex" ]
+      expect "$words: the detector does not see cortex, found '$verdict'" [ "${verdict#* }" != cortex ]
     fi
   done
   finish "the launcher replaces itself, so upstream's detector finds no process named cortex above the harness"

@@ -518,8 +518,9 @@ run
 expect "exit 1" status_is 1
 expect "nothing on stderr" equal "$ERR" ""
 expect "every label, in order" labels_in_order
-expect "the one clear line" equal "$(line 'firstmate source')" \
-  "broken: cortex/provenance/firstmate.json is not valid JSON"
+# The reason itself is cortex-provenance-lib.sh's; provenance-lib.test.sh pins it.
+expect "the one clear line" starts "$(line 'firstmate source')" "broken: cortex/provenance/firstmate.json "
+expect "saying why" has "$(line 'firstmate source')" "JSON"
 expect "only that line names the record" equal "$(count_lines_with firstmate.json)" 1
 expect "dependent lines only say so" equal "$(line 'firstmate pending')" \
   "not checked: the Firstmate provenance record is unusable"
@@ -533,8 +534,8 @@ jq '.cortex = {repository: "github.com/example/cortex"}' "$W/root/cortex/provena
 mv "$W/record.json" "$W/root/cortex/provenance/firstmate.json"
 run --offline
 expect "exit 1" status_is 1
-expect "the one clear line" equal "$(line 'firstmate source')" \
-  "broken: cortex/provenance/firstmate.json must name original.repository, original.branch, cortex.repository and cortex.branch"
+expect "the one clear line" starts "$(line 'firstmate source')" "broken: cortex/provenance/firstmate.json "
+expect "naming the missing field" has "$(line 'firstmate source')" "cortex.branch"
 expect "only that line names the record" equal "$(count_lines_with firstmate.json)" 1
 finish automated "a Firstmate record without Cortex's branch: one clear line naming the missing fields, exit 1"
 
@@ -544,8 +545,8 @@ github_online
 run
 expect "exit 1" status_is 1
 expect "nothing on stderr" equal "$ERR" ""
-expect "the one clear line" equal "$(line 'pstack source')" \
-  "broken: cortex/provenance/pstack.json is unusable: last_detected.tree is not a full tree hash"
+expect "the one clear line" starts "$(line 'pstack source')" "broken: cortex/provenance/pstack.json "
+expect "naming the field" has "$(line 'pstack source')" "last_detected.tree"
 expect "only that line names the record" equal "$(count_lines_with pstack.json)" 1
 expect "dependent lines only say so" equal "$(line 'pstack reviewed')" "not checked: the pstack provenance record is unusable"
 expect "the proposal is still read from GitHub" starts "$(line 'pstack sync request')" "https://github.com/example/cortex/pull/2"

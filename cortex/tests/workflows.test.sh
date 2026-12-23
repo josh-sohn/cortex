@@ -104,6 +104,18 @@ contains() { grep -qF -- "$2" "$1"; }  # <file> <text>
 lacks() { ! grep -qF -- "$2" "$1"; }  # <file> <text>
 has_text() { case $1 in *"$2"*) return 0 ;; esac; return 1; }  # <string> <text>
 line_of() { grep -n -F -e "$2" "$1" | head -n 1 | cut -d: -f1; }  # <file> <text>: the number of its first line holding the text
+line_holds() {  # <file> <text>...: one line of the file holds every text
+  local file=$1 line text found
+  shift
+  while IFS= read -r line; do
+    found=1
+    for text in "$@"; do
+      case $line in *"$text"*) ;; *) found=0 ;; esac
+    done
+    [ "$found" -eq 0 ] || return 0
+  done <"$file"
+  return 1
+}
 is_true() { jq -e "${@:2}" "$1" >/dev/null 2>&1; }  # <doc> <jq options and filter...>
 
 none_contains() {  # <text> <file>...
@@ -831,13 +843,16 @@ real_state() {  # everything a run could change: the checkout's refs, HEAD and t
 
 CONTEXT=(github.token=test-token)
 
+# The script's lines are its own; the step owns where they go. So these
+# assertions match the script's line by its prefix, "cortex-sync firstmate: ",
+# and by what the stand-ins put in it: the pull request's address and
+# GitHub's reason.
 real_world 2
 before=$(real_state)
 run_step "$FM" sync sync "$S" "${REAL_ENV[@]}"
 expect "new commits, request accepted: exit 0" status_is 0
-expect "new commits, request accepted: the summary counts the commits" contains "$S/summary.md" "cortex-sync firstmate: 2 new upstream commits"
-expect "new commits, request accepted: the summary gives the pull request's address" contains "$S/summary.md" \
-  "sync pull request https://github.com/example/cortex/pull/1 opened"
+expect "new commits, request accepted: the summary holds the script's result line, with the pull request's address" \
+  grep -q '^cortex-sync firstmate: .*https://github.com/example/cortex/pull/1' "$S/summary.md"
 expect "new commits, request accepted: GitHub was asked for the list, then to open one" \
   equal "$(wc -l <"$S/gh-calls" | tr -d ' ')" 2
 expect "new commits, request accepted: the pull request is asked of the Cortex repository only" \
@@ -851,10 +866,11 @@ real_world 2
 before=$(real_state)
 run_step "$FM" sync sync "$S" "${REAL_ENV[@]}" FAKE_GH_REFUSES=1
 expect "request refused: exit 1" status_is 1
-expect "request refused: the script's own line is the error, with GitHub's reason and where to look" contains "$S/step.out" \
-  "::error title=Cortex sync firstmate failed::cortex-sync firstmate: cannot open a pull request on github.com/example/cortex: gh: Resource not accessible by integration (HTTP 403) See cortex/docs/workflows.md, \"When a run fails\"."
-expect "request refused: the same line is in the job summary" contains "$S/summary.md" \
-  "cannot open a pull request on github.com/example/cortex: gh: Resource not accessible by integration (HTTP 403)"
+expect "request refused: the script's own line is the error, with GitHub's reason and where to look" \
+  line_holds "$S/step.out" '::error title=Cortex sync firstmate failed::cortex-sync firstmate: ' \
+  'Resource not accessible by integration (HTTP 403)' ' See cortex/docs/workflows.md, "When a run fails".'
+expect "request refused: the same line is in the job summary" \
+  grep -q '^cortex-sync firstmate: .*Resource not accessible by integration (HTTP 403)' "$S/summary.md"
 expect "request refused: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
 # The report's stable lines, as cortex/docs/sync.md states them.
 expect "request refused: the whole report the script computed is in the job summary" \
@@ -873,8 +889,8 @@ real_world 2
 before=$(real_state)
 run_step "$FM" sync sync "$S" GIT_ALLOW_PROTOCOL=file
 expect "original unreachable: exit 1" status_is 1
-expect "original unreachable: the error says what could not be fetched" contains "$S/step.out" \
-  "::error title=Cortex sync firstmate failed::cortex-sync firstmate: cannot fetch branch main of github.com/example/firstmate"
+expect "original unreachable: the error names the original the script could not reach" \
+  grep -q '^::error title=Cortex sync firstmate failed::cortex-sync firstmate: .*github.com/example/firstmate' "$S/step.out"
 expect "original unreachable: GitHub is not asked anything" test ! -e "$S/gh-calls"
 expect "original unreachable: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
 expect "original unreachable: no report, since none was computed" lacks "$S/summary.md" "<!-- cortex-sync"

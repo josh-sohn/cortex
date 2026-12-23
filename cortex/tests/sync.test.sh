@@ -737,7 +737,9 @@ before=$(state)
 CORTEX_SYNC_FIRSTMATE_RECORD=$W/bad.json run_sync firstmate
 expect "refused: exit 1" status_is 1
 expect "refused: one line" one_error_line firstmate
-expect "refused: says why" contains "$W/firstmate.err" "as both the original and Cortex"
+# The reason's wording is cortex-provenance-lib.sh's; provenance-lib.test.sh pins it.
+expect "refused: names the record" contains "$W/firstmate.err" "$W/bad.json"
+expect "refused: names the repository it gives twice" contains "$W/firstmate.err" "github.com/example/firstmate"
 expect "nothing asked, nothing changed" equal "$(n_calls):$(state)" "0:$before"
 finish automated "a record naming the original as Cortex is refused before anything is fetched or asked"
 

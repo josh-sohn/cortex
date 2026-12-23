@@ -53,6 +53,11 @@ pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'not ok - %s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 lacks() { ! has "$1" "$2"; }
+# line_has <text> <first> <second>: one line of the text holds both. The
+# rehearsal owns the runbook, so the lines cortex/docs/cutover.md quotes are
+# matched as quoted; any other line of the updater, the doctor or the update
+# notice is matched by its check or home and what it names, never by wording.
+line_has() { printf '%s\n' "$1" | grep -F -e "$2" | grep -q -F -e "$3"; }
 fails() { ! "$@" >/dev/null 2>&1; }
 absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 expect() {  # <what> <command>...
@@ -307,16 +312,16 @@ test_doctor_passes_after_cutover() {
   step main doctor
   expect "exit $RC" [ "$RC" -eq 0 ]
   expect "no failure" lacks "$OUT" "fail "
-  expect "the source" has "$OUT" "pass source: config/self-update-source follows cortex main"
-  expect "not the original" has "$OUT" "pass not-original: the update source, remote cortex"
-  expect "on Cortex's line of history" has "$OUT" "pass lineage: the primary is at refs/remotes/cortex/main"
+  expect "the source" has "$OUT" "pass source: "
+  expect "not the original" has "$OUT" "pass not-original: "
+  expect "on Cortex's line of history" has "$OUT" "pass lineage: "
   for id in $REHEARSAL_MATES; do
-    expect "the $id home" has "$OUT" "pass secondmate $id: at the primary's commit"
+    expect "the $id home" has "$OUT" "pass secondmate $id: "
   done
   step control doctor
   expect "control: exit $RC" [ "$RC" -eq 1 ]
-  expect "control: names the pull remote" has "$OUT" "fail git branch.main.remote: is 'origin', expected 'cortex'"
-  expect "control: names pull.ff" has "$OUT" "fail git pull.ff: is 'unset', expected 'only'"
+  expect "control: names the pull remote" line_has "$OUT" "fail git branch.main.remote: " "'origin'"
+  expect "control: names pull.ff" has "$OUT" "fail git pull.ff: "
   finish "cortex doctor passes after the cutover, and names each git setting an installation left out"
 }
 
@@ -336,7 +341,7 @@ test_update_notice_follows_cortex_and_only_reads() {
   CONTROL_NOTICE=$(normalized control)
   notice main
   MAIN_NOTICE=$(normalized main)
-  expect "reports the Cortex commit" has "$OUT" "firstmate update available: cortex/main is at $(cortex_tip | cut -c1-12)"
+  expect "reports the Cortex commit" line_has "$OUT" cortex/main "$(cortex_tip | cut -c1-12)"
   expect "does not mention origin" lacks "$OUT" "origin"
   expect "moved no reference and no checkout" [ "$before" = "$(refs_of "$primary")$(head_of "$primary")" ]
   finish "the watcher's update notice follows the remote named at cutover, reports a new Cortex commit and changes nothing"
@@ -373,13 +378,14 @@ test_session_start_sync_follows_the_primary() {
     expect "$inst: the linked copy follows the primary" [ "$(head_of "$(mate_home "$inst" linked)")" = "$(cortex_tip)" ]
     expect "$inst: the slot home follows the primary" [ "$(head_of "$(mate_home "$inst" slot)")" = "$(cortex_tip)" ]
     expect "$inst: the clone lacks the commit and stays" [ "$(head_of "$clone")" = "$previous" ]
-    expect "$inst: the clone is named as skipped" has "$OUT" "secondmate clone: skipped: $(cortex_tip) does not exist"
+    expect "$inst: the clone is named as skipped" line_has "$OUT" "secondmate clone: skipped" "$(cortex_tip)"
     if [ "$inst" = main ]; then MAIN_SYNC=$(normalized main); else CONTROL_SYNC=$(normalized control); fi
   done
   expect "no home took the original's later commit" no_home_holds main "$ORIGINAL_LATER"
   step main doctor
   expect "the doctor fails (exit $RC)" [ "$RC" -eq 1 ]
-  expect "the doctor names the clone" has "$OUT" "fail secondmate clone: at $(printf '%s' "$previous" | cut -c1-12), the primary is at $(cortex_tip | cut -c1-12)"
+  expect "the doctor names the clone" line_has "$OUT" "fail secondmate clone: " "$(printf '%s' "$previous" | cut -c1-12)"
+  expect "and the primary's commit" line_has "$OUT" "fail secondmate clone: " "$(cortex_tip | cut -c1-12)"
   expect "the doctor passes the linked copy" has "$OUT" "pass secondmate linked"
   finish "the session-start sync takes linked and pool-slot homes to the primary's commit with no fetch; a clone waits for the update, and the doctor names it"
 }
@@ -427,18 +433,18 @@ test_removed_settings_file_moves_nothing() {
   mv "$primary/config/self-update-source" "$WORLD/held-source"
   printf 'origin main\n' > "$primary/config/self-update-source"
   step main update
-  expect "a file naming origin: reported as diverged" has "$OUT" "firstmate: skipped: diverged from refs/remotes/origin/main"
+  expect "a file naming origin: reported as diverged" line_has "$OUT" "firstmate: skipped" diverged
   expect "a file naming origin: no home moved" [ "$before" = "$(installation_heads main)" ]
   step main doctor
-  expect "a file naming origin: the doctor names it" has "$OUT" "fail source: config/self-update-source follows remote 'origin', not cortex"
+  expect "a file naming origin: the doctor names it" line_has "$OUT" "fail source: " "'origin'"
 
   rm "$primary/config/self-update-source"
   step main update
   expect "exit $RC" [ "$RC" -eq 0 ]
   expect "no source announced" lacks "$OUT" "self-update source:"
-  expect "the primary is reported as diverged" has "$OUT" "firstmate: skipped: diverged from origin/main"
-  expect "the linked copy is reported as diverged" has "$OUT" "secondmate linked: skipped: diverged from origin/main; reconciliation required"
-  expect "the slot home is reported as diverged" has "$OUT" "secondmate slot: skipped: diverged from origin/main; reconciliation required"
+  expect "the primary is reported as diverged" line_has "$OUT" "firstmate: skipped" diverged
+  expect "the linked copy is reported as diverged" line_has "$OUT" "secondmate linked: skipped" diverged
+  expect "the slot home is reported as diverged" line_has "$OUT" "secondmate slot: skipped" diverged
   expect "the clone follows the primary's path, not the original" has "$OUT" "secondmate clone: already current"
   expect "no home moved" [ "$before" = "$(installation_heads main)" ]
   expect "the original's later commit reached no home" no_home_holds main "$ORIGINAL_LATER"
@@ -446,8 +452,8 @@ test_removed_settings_file_moves_nothing() {
   expect "the slot home's divergence is recorded" [ -f "$primary/state/.secondmate-update-reconcile/slot.pending" ]
   step main doctor
   expect "the doctor fails (exit $RC)" [ "$RC" -eq 1 ]
-  expect "the doctor names the missing file" has "$OUT" "fail source: config/self-update-source is absent, so the updater follows origin"
-  expect "the doctor names the original as the source" has "$OUT" "fail not-original: the update source, remote origin, is the original"
+  expect "the doctor names the missing file" line_has "$OUT" "fail source: " config/self-update-source
+  expect "the doctor names the original as the source" line_has "$OUT" "fail not-original: " origin
   finish "with the settings file naming origin, or removed, the update reports every home that shares the primary's repository as diverged and moves nothing"
 }
 
@@ -456,7 +462,7 @@ test_update_started_in_a_second_mate_home_moves_nothing() {
   before=$(installation_heads main)
   for id in linked slot; do
     typed "$(mate_home main "$id")" bin/fm-update.sh
-    expect "in the $id home: skipped, it is not on a branch" has "$OUT" "firstmate: skipped: detached HEAD, expected main"
+    expect "in the $id home: skipped, it is not on a branch" line_has "$OUT" "firstmate: skipped" detached
   done
   typed "$(mate_home main clone)" bin/fm-update.sh
   expect "in the clone: its origin is the primary, and it is current" has "$OUT" "firstmate: already current"
@@ -507,9 +513,9 @@ test_plain_pull_lands_on_cortex_or_refuses() {
   expect "Cortex moved: the primary lands on Cortex" [ "$(head_of "$primary")" = "$(cortex_tip)" ]
   expect "the pull moved no second-mate home" [ "$(head_of "$linked"):$(head_of "$clone"):$(head_of "$slot")" = "$before:$before:$before" ]
   step main doctor
-  expect "the doctor names the linked copy as behind" has "$OUT" "fail secondmate linked: at "
-  expect "the doctor names the clone as behind" has "$OUT" "fail secondmate clone: at "
-  expect "the doctor names the slot home as behind" has "$OUT" "fail secondmate slot: at "
+  expect "the doctor names the linked copy as behind" has "$OUT" "fail secondmate linked: "
+  expect "the doctor names the clone as behind" has "$OUT" "fail secondmate clone: "
+  expect "the doctor names the slot home as behind" has "$OUT" "fail secondmate slot: "
 
   typed "$linked" git pull
   expect "typed in the linked copy: refuses (exit $RC)" [ "$RC" -ne 0 ]
@@ -547,14 +553,15 @@ test_overwritten_cortex_branch_is_refused() {
   git -C "$WORLD/cortex.git" update-ref refs/heads/main "$ORIGINAL_LATER"
   step main update
   expect "the update: exit $RC" [ "$RC" -eq 0 ]
-  expect "the primary is reported as diverged" has "$OUT" "firstmate: skipped: diverged from refs/remotes/cortex/main"
+  expect "the primary is reported as diverged" line_has "$OUT" "firstmate: skipped" diverged
   typed "$primary" git pull
   expect "a plain pull refuses (exit $RC)" [ "$RC" -ne 0 ]
   expect "no home moved" [ "$before" = "$(installation_heads main)" ]
   expect "the original's commit is in no home" no_home_holds main "$ORIGINAL_LATER"
   step main doctor
   expect "the doctor fails (exit $RC)" [ "$RC" -eq 1 ]
-  expect "the doctor names the replaced branch" has "$OUT" "fail lineage: the primary ($(head_of "$primary" | cut -c1-12)) and refs/remotes/cortex/main ($(printf '%s' "$ORIGINAL_LATER" | cut -c1-12)) share no line of history"
+  expect "the doctor names the replaced branch" line_has "$OUT" "fail lineage: " "$(printf '%s' "$ORIGINAL_LATER" | cut -c1-12)"
+  expect "as another line of history" line_has "$OUT" "fail lineage: " "line of history"
   git -C "$WORLD/cortex.git" update-ref refs/heads/main "$saved"
   step main update
   expect "with the branch put back, the update is current again" has "$OUT" "firstmate: already current"
@@ -649,7 +656,7 @@ test_catch_up_past_the_base_blocks_the_cutover() {
   step overshoot settings-file
   step overshoot update
   expect "the update: exit $RC" [ "$RC" -eq 0 ]
-  expect "the primary is reported as diverged" has "$OUT" "firstmate: skipped: diverged from refs/remotes/cortex/main"
+  expect "the primary is reported as diverged" line_has "$OUT" "firstmate: skipped" diverged
   expect "no home adopted Cortex" all_homes_at overshoot "$ORIGINAL_LATER"
   finish "a catch-up run although the original is past Cortex's base leaves every home ahead of Cortex, and the cutover update is refused until Cortex contains that commit"
 }
