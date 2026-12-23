@@ -5,8 +5,9 @@
 # Offline. Each case copies the launcher into a temporary home and runs it with
 # the PATH narrowed to a folder of stub harnesses plus /usr/bin and /bin, so no
 # real harness can start. A stub records the directory it started in and the
-# arguments it received. Prints one line per case and exits non-zero when any
-# case fails.
+# arguments it received. One case also runs upstream's bin/fm-harness.sh, which
+# only reads the process table, to show what it sees above a started harness.
+# Prints one line per case and exits non-zero when any case fails.
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
@@ -263,6 +264,61 @@ SH
   finish "a cortex-<name>-lib.sh library is neither listed nor run as a command"
 }
 
+# Upstream ships a worker runtime also named cortex, and its runtime detector,
+# bin/fm-harness.sh, recognizes that runtime by a process named exactly cortex.
+# The launcher must therefore replace itself with what it starts, so no process
+# of that name stays above the primary harness. A stub records its own process
+# id and what the real detector reports from a child of it. The control case
+# first shows that the detector, on this machine, does name a parent process
+# called cortex, so the check below it cannot pass by seeing nothing.
+DETECTOR=$ROOT/bin/fm-harness.sh
+
+launch_and_record() {  # <PATH> <word>...: run the words in the background through PATH; sets PID
+  rm -f "$RECORD"
+  (cd "$ELSEWHERE" && exec env PATH="$1" CORTEX_TEST_RECORD="$RECORD" CORTEX_TEST_BASH="$BASH" \
+    CORTEX_TEST_DETECTOR="$DETECTOR" "${@:2}") > /dev/null 2>&1 &
+  PID=$!
+  wait "$PID"
+}
+
+test_no_process_named_cortex_stays_above_the_harness() {
+  local home linkbin ctl baseline verdict
+  home=$(make_home h12)
+  cat > "$STUBS/stubprimary" <<'SH'
+#!/bin/sh
+printf 'pid=%s\n' "$$" > "$CORTEX_TEST_RECORD"
+printf 'verdict=%s\n' "$("$CORTEX_TEST_BASH" "$CORTEX_TEST_DETECTOR" ancestry 2>/dev/null)" >> "$CORTEX_TEST_RECORD"
+SH
+  chmod +x "$STUBS/stubprimary"
+  cp "$STUBS/stubprimary" "$home/cortex/bin/cortex-probe.sh"
+  printf 'stubprimary\n' > "$home/config/cortex-primary"
+
+  ctl=$TMP_ROOT/control-bin
+  mkdir -p "$ctl"
+  ln -s "$BASH" "$ctl/cortex"
+  # shellcheck disable=SC2016 # $1 belongs to the control shell, not this one.
+  launch_and_record "$ctl:$SAFE_PATH" cortex -c '"$1"; :' cortex "$STUBS/stubprimary"
+  verdict=$(sed -n 's/^verdict=//p' "$RECORD" 2>/dev/null)
+  expect "control: the detector names a parent called cortex, found '$verdict'" [ "$verdict" = "comm cortex" ]
+
+  baseline=$("$BASH" "$DETECTOR" ancestry 2>/dev/null)
+  linkbin=$TMP_ROOT/linkbin-h12
+  mkdir -p "$linkbin"
+  ln -s "$home/cortex/bin/cortex" "$linkbin/cortex"
+  for words in start probe; do
+    launch_and_record "$linkbin:$SAFE_PATH" cortex "$words"
+    expect "$words: the started program ran" [ -f "$RECORD" ]
+    expect "$words: it runs in the process the launcher had" has "$(recorded)" "pid=$PID"
+    verdict=$(sed -n 's/^verdict=//p' "$RECORD" 2>/dev/null)
+    if [ "$baseline" = "comm cortex" ]; then
+      printf '# skip %s: this suite already runs under a process named cortex\n' "$words"
+    else
+      expect "$words: the detector does not see cortex, found '$verdict'" [ "$verdict" != "comm cortex" ]
+    fi
+  done
+  finish "the launcher replaces itself, so upstream's detector finds no process named cortex above the harness"
+}
+
 test_start_runs_configured_harness_in_home
 test_no_argument_defaults_to_claude
 test_link_on_path_finds_home
@@ -274,6 +330,7 @@ test_subcommands_dispatch_by_file_name
 test_help_lists_what_exists
 test_libraries_are_not_commands
 test_help_column_fits_the_longest_name
+test_no_process_named_cortex_stays_above_the_harness
 
 if [ "$FAILURES" -ne 0 ]; then
   printf '%s case(s) failed\n' "$FAILURES"
