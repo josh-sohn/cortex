@@ -5,8 +5,9 @@
 # Offline. Each case copies the launcher into a temporary home and runs it with
 # the PATH narrowed to a folder of stub harnesses plus /usr/bin and /bin, so no
 # real harness can start. A stub records the directory it started in and the
-# arguments it received. Prints one line per case and exits non-zero when any
-# case fails.
+# arguments it received. One case also runs upstream's bin/fm-harness.sh, which
+# only reads the process table, to show what it sees above a started harness.
+# Prints one line per case and exits non-zero when any case fails.
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
@@ -204,11 +205,143 @@ test_help_lists_what_exists() {
   run "$home/cortex/bin/cortex" --help
   expect "exit $RC" [ "$RC" -eq 0 ]
   expect "lists start" has "$OUT" "start"
-  expect "lists hello with its summary" has "$OUT" "hello      says hello for the test"
+  expect "lists hello with its summary" has "$OUT" "hello says hello for the test"
   expect "nothing started" [ ! -f "$RECORD" ]
   out=$("$LAUNCHER" --help 2>&1)
   expect "the repository's launcher lists doctor" has "$out" "doctor"
   finish "--help lists start and every cortex-<name>.sh present, with its summary"
+}
+
+# The column each command line's summary starts in, one per line.
+summary_columns() {  # <help text>
+  printf '%s\n' "$1" | sed -n '/^commands:$/,/^$/p' | sed -n 's/^\(  [a-z0-9-]* *\)[^ ].*/\1/p' |
+    while IFS= read -r lead; do printf '%s\n' "${#lead}"; done | sort -u
+}
+
+test_help_column_fits_the_longest_name() {
+  local home columns
+  home=$(make_home h11)
+  printf '#!/bin/sh\n# cortex-a.sh - the shortest name.\n' > "$home/cortex/bin/cortex-a.sh"
+  printf '#!/bin/sh\n# cortex-a-much-longer-name.sh - the longest name.\n' \
+    > "$home/cortex/bin/cortex-a-much-longer-name.sh"
+  chmod +x "$home/cortex/bin/cortex-a.sh" "$home/cortex/bin/cortex-a-much-longer-name.sh"
+  run "$home/cortex/bin/cortex" --help
+  columns=$(summary_columns "$OUT")
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "every summary starts in one column, found: $columns" [ "$columns" = 21 ]
+  expect "the longest name is listed" has "$OUT" "  a-much-longer-name the longest name"
+  expect "the short name is padded" has "$OUT" "  a                  the shortest name"
+  expect "start is padded" has "$OUT" "  start              start the primary harness"
+  columns=$(summary_columns "$("$LAUNCHER" --help 2>&1)")
+  expect "the repository's launcher keeps one column, found: $columns" [ "$(printf '%s\n' "$columns" | wc -l | tr -d ' ')" -eq 1 ]
+  finish "--help sizes its column to the longest command name"
+}
+
+test_libraries_are_not_commands() {
+  local home lib
+  home=$(make_home h10)
+  for lib in cortex-hello-lib.sh cortex-lib.sh; do
+    cat > "$home/cortex/bin/$lib" <<'SH'
+#!/bin/sh
+# cortex-hello-lib.sh - a library other scripts source, for the test.
+printf 'ran\n' > "$CORTEX_TEST_RECORD"
+SH
+    chmod +x "$home/cortex/bin/$lib"
+  done
+  run "$home/cortex/bin/cortex" --help
+  expect "help: exit $RC" [ "$RC" -eq 0 ]
+  expect "help does not list hello-lib" lacks "$OUT" "hello-lib"
+  expect "help does not list the library's summary" lacks "$OUT" "a library other scripts source"
+  expect "help does not list lib" lacks "$OUT" "  lib "
+  run "$home/cortex/bin/cortex" hello-lib
+  expect "hello-lib: exit $RC" [ "$RC" -eq 2 ]
+  expect "hello-lib: unknown command" has "$OUT" "unknown command 'hello-lib'"
+  expect "hello-lib: not run" [ ! -f "$RECORD" ]
+  run "$home/cortex/bin/cortex" lib
+  expect "lib: exit $RC" [ "$RC" -eq 2 ]
+  expect "lib: not run" [ ! -f "$RECORD" ]
+  expect "the repository's launcher lists no library" lacks "$("$LAUNCHER" --help 2>&1)" "-lib"
+  finish "a cortex-<name>-lib.sh library is neither listed nor run as a command"
+}
+
+# Upstream ships a worker runtime also named cortex, and its runtime detector,
+# bin/fm-harness.sh, recognizes that runtime by a process named exactly cortex.
+# The launcher must therefore replace itself with what it starts, so no process
+# of that name stays above the primary harness. A stub records its own process
+# id and what the real detector reports from a child of it. The control case
+# first shows that the detector, on this machine, does name a parent process
+# called cortex, so the check below it cannot pass by seeing nothing.
+DETECTOR=$ROOT/bin/fm-harness.sh
+
+launch_and_record() {  # <PATH> <word>...: run the words in the background through PATH; sets PID
+  rm -f "$RECORD"
+  (cd "$ELSEWHERE" && exec env PATH="$1" CORTEX_TEST_RECORD="$RECORD" CORTEX_TEST_BASH="$BASH" \
+    CORTEX_TEST_DETECTOR="$DETECTOR" "${@:2}") > /dev/null 2>&1 &
+  PID=$!
+  wait "$PID"
+}
+
+test_no_process_named_cortex_stays_above_the_harness() {
+  local home linkbin ctl baseline verdict
+  home=$(make_home h12)
+  cat > "$STUBS/stubprimary" <<'SH'
+#!/bin/sh
+printf 'pid=%s\n' "$$" > "$CORTEX_TEST_RECORD"
+printf 'verdict=%s\n' "$("$CORTEX_TEST_BASH" "$CORTEX_TEST_DETECTOR" ancestry 2>/dev/null)" >> "$CORTEX_TEST_RECORD"
+SH
+  chmod +x "$STUBS/stubprimary"
+  cp "$STUBS/stubprimary" "$home/cortex/bin/cortex-probe.sh"
+  printf 'stubprimary\n' > "$home/config/cortex-primary"
+
+  ctl=$TMP_ROOT/control-bin
+  mkdir -p "$ctl"
+  ln -s "$BASH" "$ctl/cortex"
+  # shellcheck disable=SC2016 # $1 belongs to the control shell, not this one.
+  launch_and_record "$ctl:$SAFE_PATH" cortex -c '"$1"; :' cortex "$STUBS/stubprimary"
+  verdict=$(sed -n 's/^verdict=//p' "$RECORD" 2>/dev/null)
+  expect "control: the detector names a parent called cortex, found '$verdict'" [ "$verdict" = "comm cortex" ]
+
+  baseline=$("$BASH" "$DETECTOR" ancestry 2>/dev/null)
+  linkbin=$TMP_ROOT/linkbin-h12
+  mkdir -p "$linkbin"
+  ln -s "$home/cortex/bin/cortex" "$linkbin/cortex"
+  for words in start probe; do
+    launch_and_record "$linkbin:$SAFE_PATH" cortex "$words"
+    expect "$words: the started program ran" [ -f "$RECORD" ]
+    expect "$words: it runs in the process the launcher had" has "$(recorded)" "pid=$PID"
+    verdict=$(sed -n 's/^verdict=//p' "$RECORD" 2>/dev/null)
+    if [ "$baseline" = "comm cortex" ]; then
+      printf '# skip %s: this suite already runs under a process named cortex\n' "$words"
+    else
+      expect "$words: the detector does not see cortex, found '$verdict'" [ "$verdict" != "comm cortex" ]
+    fi
+  done
+  finish "the launcher replaces itself, so upstream's detector finds no process named cortex above the harness"
+}
+
+# bin/fm-spawn.sh starts its cortex worker runtime as
+#   cortex --dangerously-allow-all-tool-calls --plugin-dir <dir> [--model <m>] [--effort <e>] -- <brief>
+# (--bypass is that flag's alias). Through a link named cortex, that must stop
+# with one line and start nothing; an explicit start still passes it on.
+test_worker_runtime_arguments_are_refused() {
+  local home linkbin flag
+  home=$(make_home h13)
+  linkbin=$TMP_ROOT/linkbin-h13
+  mkdir -p "$linkbin"
+  ln -s "$home/cortex/bin/cortex" "$linkbin/cortex"
+  for flag in --dangerously-allow-all-tool-calls --bypass; do
+    run PATH="$linkbin:$SAFE_PATH" cortex "$flag" --plugin-dir "$TMP_ROOT/plugin" \
+      --model some-model --effort high -- 'the launch brief'
+    expect "$flag: exit $RC" [ "$RC" -eq 2 ]
+    expect "$flag: one line" [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" -eq 1 ]
+    expect "$flag: says why" has "$OUT" "not the Cortex Code worker runtime"
+    expect "$flag: names the argument" has "$OUT" "'$flag'"
+    expect "$flag: nothing started" [ ! -f "$RECORD" ]
+  done
+  run PATH="$linkbin:$SAFE_PATH" cortex start --bypass
+  expect "explicit start: exit $RC" [ "$RC" -eq 0 ]
+  expect "explicit start: passed to the harness" has "$(recorded)" "arg=--bypass"
+  finish "a worker runtime's launch arguments are refused in one line; an explicit start passes them on"
 }
 
 test_start_runs_configured_harness_in_home
@@ -220,6 +353,10 @@ test_missing_harness_exits_127
 test_fm_home_must_match
 test_subcommands_dispatch_by_file_name
 test_help_lists_what_exists
+test_libraries_are_not_commands
+test_help_column_fits_the_longest_name
+test_no_process_named_cortex_stays_above_the_harness
+test_worker_runtime_arguments_are_refused
 
 if [ "$FAILURES" -ne 0 ]; then
   printf '%s case(s) failed\n' "$FAILURES"

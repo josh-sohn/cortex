@@ -30,7 +30,7 @@ trap 'rm -rf "${TMP:?}"' EXIT
 
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0
 export HOME=$TMP/home
-unset GH_TOKEN GITHUB_TOKEN GH_HOST GH_REPO GH_ENTERPRISE_TOKEN CORTEX_SYNC_FIRSTMATE_RECORD
+unset GH_TOKEN GITHUB_TOKEN GH_HOST GH_REPO GH_ENTERPRISE_TOKEN CORTEX_SYNC_FIRSTMATE_RECORD CORTEX_SYNC_REPORT
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 mkdir -p "$HOME" "$TMP/bin"
 PATH=$TMP/bin:$PATH
@@ -737,6 +737,57 @@ expect "refused: one line" one_error_line firstmate
 expect "refused: says why" contains "$W/firstmate.err" "refusing to address the original"
 expect "nothing asked, nothing changed" equal "$(n_calls):$(state)" "0:$before"
 finish automated "a record naming the original as Cortex is refused before anything is fetched or asked"
+
+# Beyond the fourteen: the report file. With CORTEX_SYNC_REPORT set, each
+# subcommand writes the report it computed there before any GitHub request or
+# push. A refused pull request still leaves the whole report, which is the
+# pull request's body once a request is accepted; a run with nothing new
+# writes no report; and a report that cannot be written stops the run before
+# it asks or pushes anything.
+world report
+firstmate_commits 1
+pstack_change "add skill" 'mkdir -p pstack/skills/new-one && echo "# new" >pstack/skills/new-one/SKILL.md'
+tip=$(upstream_tip)
+detected=$(plugins_tip)
+before=$(state)
+: >"$W/gh/fail-POST"
+CORTEX_SYNC_REPORT=$W/firstmate-report.md run_sync firstmate
+expect "refused pull request: exit 1" status_is 1
+expect "refused pull request: one line" one_error_line firstmate
+expect "refused pull request: the report is delivered" contains "$W/firstmate-report.md" "<!-- cortex-sync firstmate $tip -->"
+expect "refused pull request: the whole report" contains "$W/firstmate-report.md" "explains how to review it."
+CORTEX_SYNC_REPORT=$W/pstack-report.md run_sync pstack
+expect "pstack, refused pull request: exit 1" status_is 1
+expect "pstack, refused pull request: the report is delivered" contains "$W/pstack-report.md" "<!-- cortex-sync pstack $detected -->"
+expect "nothing left behind" equal "$(state)" "$before"
+rm "${W:?}/gh/fail-POST"
+CORTEX_SYNC_REPORT=$W/firstmate-report.md run_sync firstmate
+expect "accepted: exit 0" status_is 0
+expect "accepted: the report is the pull request's body" equal "$(cat "$W/firstmate-report.md")" "$(body_of example:main)"
+CORTEX_SYNC_REPORT=$W/pstack-report.md run_sync pstack
+expect "pstack, accepted: exit 0" status_is 0
+expect "pstack, accepted: the report is the proposal's body" \
+  equal "$(cat "$W/pstack-report.md")" "$(body_of example:sync/pstack)"
+finish simulated "a refused pull request still delivers the report to the file CORTEX_SYNC_REPORT names"
+
+world report-none
+CORTEX_SYNC_REPORT=$W/report.md run_sync firstmate
+expect "firstmate, nothing new: exit 0" status_is 0
+CORTEX_SYNC_REPORT=$W/report.md run_sync pstack
+expect "pstack, nothing new: exit 0" status_is 0
+expect "nothing new: no report written" test ! -e "$W/report.md"
+firstmate_commits 1
+pstack_change "add skill" 'mkdir -p pstack/skills/new-one && echo "# new" >pstack/skills/new-one/SKILL.md'
+before=$(state)
+CORTEX_SYNC_REPORT=$W/no-such-folder/report.md run_sync firstmate
+expect "unwritable report: exit 1" status_is 1
+expect "unwritable report: one line naming it" one_error_line firstmate
+expect "unwritable report: says why" contains "$W/firstmate.err" "cannot write the report to $W/no-such-folder/report.md"
+CORTEX_SYNC_REPORT=$W/no-such-folder/report.md run_sync pstack
+expect "pstack, unwritable report: exit 1" status_is 1
+expect "pstack, unwritable report: one line" one_error_line pstack
+expect "nothing asked, nothing pushed, nothing changed" equal "$(n_calls):$(state)" "0:$before"
+finish automated "no report for nothing new, and a report that cannot be written stops the run first"
 
 world usage
 bash "$W/clone/cortex/bin/cortex-sync.sh" >/dev/null 2>&1

@@ -15,6 +15,7 @@ A file that is not one plain command name stops the launch rather than falling b
 
 Any other first word runs the subcommand of that name: `cortex <name>` runs `cortex/bin/cortex-<name>.sh`.
 A new subcommand is added by adding that file; `cortex --help` lists the ones present.
+A `cortex-<name>-lib.sh` file is a library that other scripts source, so the launcher neither lists nor runs it.
 
 ## The doctor: `cortex doctor`
 
@@ -54,3 +55,14 @@ ln -s <home>/cortex/bin/cortex ~/.local/bin/cortex
 ```
 
 The launcher follows the link back to its home, so `cortex` then starts that home from any directory.
+
+### The other `cortex`
+
+Firstmate also supports a worker runtime named `cortex`, Snowflake's Cortex Code.
+It finds that runtime on the PATH by that name and recognizes it by a process of that name.
+Two things keep the launcher from being taken for it:
+
+- The launcher replaces itself with what it starts, so no process named `cortex` stays above a session it started.
+- Started the way Firstmate starts that runtime, with `--dangerously-allow-all-tool-calls` or its alias `--bypass` first, it refuses with one line and starts nothing.
+
+Whichever `cortex` comes first on the PATH answers to the name, so on a machine that runs Cortex Code workers, give the link another name.

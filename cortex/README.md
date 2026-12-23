@@ -5,73 +5,92 @@ This folder holds the files Cortex owns, apart from the few that GitHub or the a
 Upstream's files stay as upstream wrote them, except a few marked integration points, each recorded under `integration-points/`.
 Upstream's [README](../README.md) remains the guide to everything Cortex inherits.
 
-Each part below is marked built when it exists in this copy, or planned when it is designed but not here yet.
-
-## Status
-
-| Addition | Status |
-| --- | --- |
-| Identity: the landing page, this documentation and the identity section in `AGENTS.md` | built |
-| Identity: the `cortex` launcher and the `updatecortex` update command | planned |
-| Quality layer: risk-scaled guidance added to worker instructions, and an evidence check | planned |
-| Upstream sync: a daily proposal for each Firstmate or pstack change, never merged automatically | planned |
+This page is the index of what this copy holds; a part appears here once it is in the copy.
+[`tests/readme-index.test.sh`](tests/readme-index.test.sh) fails when a script, document, quality text, setting or integration point is missing from it, or when it names a path that does not exist.
 
 ## What lives here
 
-| Path | Holds | Status |
-| --- | --- | --- |
-| [`README.md`](README.md) | This page: the layout, commands, settings and documentation index | built |
-| `docs/` | One documentation file per topic | built |
-| `integration-points/` | One file per upstream edit, holding one tab-separated line: the upstream file, its marker text, the purpose and the test that owns it | built |
-| `tests/` | One standalone test per topic, `tests/<topic>.test.sh` | built |
-| `bin/` | The `cortex` launcher and its `cortex-<name>.sh` subcommands | planned |
-| `quality/` | The quality texts and the default risk rules | planned |
-| `provenance/` | The records of each upstream repository and of the material adapted from it | planned |
-| `hooks/` | Sample git hooks for a development copy | planned |
+| Path | Holds |
+| --- | --- |
+| [`README.md`](README.md) | This page: the layout, commands, settings, integration points and documentation index |
+| [`bin/`](bin/) | The `cortex` launcher, its `cortex-<name>.sh` subcommands and the `cortex-<name>-lib.sh` libraries that other scripts source |
+| [`docs/`](docs/) | One documentation file per topic |
+| [`hooks/`](hooks/) | Sample git hooks for a development copy |
+| [`integration-points/`](integration-points/) | One file per upstream edit, holding one tab-separated line: the upstream file, its marker text, the purpose and the test that owns it |
+| [`provenance/`](provenance/) | The records of each upstream repository and of the material adapted from it |
+| [`quality/`](quality/) | The quality texts and the default risk rules |
+| [`tests/`](tests/) | One standalone test per topic, `tests/<topic>.test.sh` |
 
-Outside this folder Cortex owns the landing page [`.github/README.md`](../.github/README.md) and the identity section at the end of [`AGENTS.md`](../AGENTS.md).
-Planned there: the `updatecortex` skill under `.agents/skills/`, `THIRD_PARTY_NOTICES.md` and the Cortex workflows under `.github/workflows/`.
+Outside this folder Cortex owns:
+
+- the landing page [`.github/README.md`](../.github/README.md);
+- the identity section at the end of [`AGENTS.md`](../AGENTS.md);
+- the update command, the [`updatecortex`](../.agents/skills/updatecortex/SKILL.md) skill;
+- [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), the license of the material Cortex adapts.
+
+## Scripts
+
+Each script's header and `--help` own what it does; `cortex --help` lists the subcommands present.
+
+| Script | Reached as |
+| --- | --- |
+| [`bin/cortex`](bin/cortex) | `cortex`: the launcher |
+| [`bin/cortex-doctor.sh`](bin/cortex-doctor.sh) | `cortex doctor` |
+| [`bin/cortex-private.sh`](bin/cortex-private.sh) | `cortex private` |
+| [`bin/cortex-publish-check.sh`](bin/cortex-publish-check.sh) | `cortex publish-check` |
+| [`bin/cortex-quality.sh`](bin/cortex-quality.sh) | `cortex quality` |
+| [`bin/cortex-sync.sh`](bin/cortex-sync.sh) | `cortex sync` |
+| [`bin/cortex-error-pause-lib.sh`](bin/cortex-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
+| [`bin/cortex-private-lib.sh`](bin/cortex-private-lib.sh) | sourced by the scripts that read `config/cortex-private` |
+| [`bin/cortex-update-notice-lib.sh`](bin/cortex-update-notice-lib.sh) | sourced by `bin/fm-tool-update-check.sh` |
+| [`hooks/pre-push`](hooks/pre-push) | installed by hand as a development copy's pre-push hook |
 
 ## Commands
 
-Built:
-
-- `bash cortex/tests/<topic>.test.sh`, from the repository root: runs one topic's tests offline, prints one line per case and exits non-zero on any failure.
-
-Planned:
-
-- `cortex`: starts the home's primary harness from any directory, with `status` and `doctor` subcommands.
-- `updatecortex`: the update command, with `updatefirstmate` kept as its alias.
-- `cortex/tests/run.sh`: runs every Cortex test.
+- `cortex [start] [<harness-arg>...]` starts the home's primary harness from any directory, and `cortex <name>` runs a subcommand.
+- `updatecortex` updates a home from Cortex; `updatefirstmate` stays as its alias.
+- `bash cortex/tests/<topic>.test.sh`, from the repository root, runs one topic's tests offline, prints one line per case and exits non-zero on any failure.
 
 ## Settings
 
-Built: none; Cortex reads no setting yet.
+Each is a file in the home's ignored `config/` folder, like Firstmate's own settings.
 
-Planned, each in the home's ignored `config/` folder like Firstmate's own settings:
-
-- `config/cortex-primary`: the harness the launcher starts.
-- `config/cortex-private`: the pointer to the owner's private folder, which also holds the quality mode for each home and project.
-- `config/self-update-source`: upstream's existing setting, holding `cortex main` once a home updates from Cortex.
+| Setting | What it does | Documented in |
+| --- | --- | --- |
+| `config/cortex-primary` | The harness the launcher starts | [launcher](docs/launcher.md) |
+| `config/cortex-private` | The pointer to the owner's private folder, which also holds the quality mode for each home and project | [private layer](docs/private-layer.md) |
+| `config/cortex-update-notice-dedupe` | Presence flag: the update notice repeat fix is on | [update notice](docs/update-notice.md) |
+| `config/cortex-error-pause` | Presence flag: the pause after error-ended turns is on | [error pause](docs/error-pause.md) |
+| `config/self-update-source` | Upstream's existing setting, holding `cortex main` once a home updates from Cortex | [cutover](docs/cutover.md) |
 
 ## Integration points
 
-Built:
+- [`IP2`](integration-points/IP2): the identity section at the end of `AGENTS.md`; [compatibility](docs/compatibility.md#the-identity-section-in-agentsmd) says how to keep it intact through an upstream merge.
+- [`IP5`](integration-points/IP5): the hooks in `bin/fm-tool-update-check.sh` that load the update notice repeat fix; see [update notice](docs/update-notice.md).
+- [`IP6`](integration-points/IP6): the hook in `bin/fm-claude-stop-autoarm.sh` that loads the error pause; see [error pause](docs/error-pause.md).
 
-- [`IP2`](integration-points/IP2): the identity section at the end of `AGENTS.md`.
+## Quality texts and rules
 
-Each planned hook into an upstream file adds its own file here, and [`docs/compatibility.md`](docs/compatibility.md#the-identity-section-in-agentsmd) describes how to keep `IP2` intact through an upstream merge.
+- [`quality/low.md`](quality/low.md), [`quality/standard.md`](quality/standard.md) and [`quality/high.md`](quality/high.md): the level texts the quality script appends to worker instructions.
+- [`quality/blast-radius.md`](quality/blast-radius.md) and [`quality/benchmark.md`](quality/benchmark.md): the reference files a worker reads by path.
+- [`quality/rules.default`](quality/rules.default): the default risk rules.
+
+[Quality texts](docs/quality-texts.md) owns the texts and [the quality script](docs/quality-script.md) owns the rules' format.
+
+## Provenance records
+
+- [`provenance/firstmate.json`](provenance/firstmate.json): the original Firstmate repository and the Cortex repository, each with its branch.
+- [`provenance/pstack.json`](provenance/pstack.json): the pstack material Cortex adapts, described in [provenance](docs/provenance.md).
 
 ## Documentation
 
-Built:
-
 - [`docs/compatibility.md`](docs/compatibility.md): every identifier that keeps the Firstmate name, and why.
-
-Planned, each as its own file under `docs/`:
-
-- the launcher, the doctor and the update command;
-- the private layer and the publish check;
-- the provenance records and third-party notices;
-- the quality script, its texts and its rules;
-- maintenance: reviewing upstream updates, and runbooks.
+- [`docs/cutover.md`](docs/cutover.md): moving an installation onto Cortex, and back.
+- [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
+- [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor and the update command.
+- [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
+- [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.
+- [`docs/quality-script.md`](docs/quality-script.md): the quality script's complete interface.
+- [`docs/quality-texts.md`](docs/quality-texts.md): the quality texts a worker reads.
+- [`docs/sync.md`](docs/sync.md): the upstream sync and how a person reviews an update.
+- [`docs/update-notice.md`](docs/update-notice.md): the update notice repeat fix.

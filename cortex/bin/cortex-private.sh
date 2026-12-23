@@ -11,8 +11,9 @@
 #   cortex-private.sh verify <home>
 #   cortex-private.sh --help
 #
-# The pointer is <home>/config/cortex-private: one line, the absolute physical
-# path of the private folder. A home without it has no private layer.
+# The pointer is <home>/config/cortex-private, read through
+# cortex-private-lib.sh, which owns what it must hold and which folder it may
+# name. A home without it has no private layer.
 #
 # The home id is "main" unless <home>/.fm-secondmate-home names a second mate,
 # in which case it is that id (the derivation upstream uses for its own home
@@ -60,6 +61,14 @@ POINTER_REL=config/cortex-private
 MARKER=.fm-secondmate-home
 NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [ ! -f "$SCRIPT_DIR/cortex-private-lib.sh" ]; then
+  echo "$PROG: missing $SCRIPT_DIR/cortex-private-lib.sh, which reads the pointer" >&2
+  exit 2
+fi
+# shellcheck source=cortex/bin/cortex-private-lib.sh
+. "$SCRIPT_DIR/cortex-private-lib.sh"
+
 usage() {
   sed -n '2,/^set -u$/{/^set -u$/d;s/^# \{0,1\}//;p;}' "${BASH_SOURCE[0]}"
 }
@@ -104,28 +113,6 @@ home_id() {
     return 1
   fi
   printf '%s\n' "$id"
-}
-
-# pointer_value <home>: print the folder the pointer records. Status 0 when it
-# records an absolute path (which may no longer exist), 3 when there is no
-# pointer, 1 with a reason on stdout when the pointer is unusable.
-pointer_value() {
-  local file="$1/$POINTER_REL" dir=''
-  if [ ! -e "$file" ] && [ ! -L "$file" ]; then
-    return 3
-  fi
-  if [ -L "$file" ] || [ ! -f "$file" ]; then
-    printf '%s is not a regular file\n' "$file"
-    return 1
-  fi
-  IFS= read -r dir < "$file" || [ -n "$dir" ] || dir=
-  case "$dir" in
-    /*) printf '%s\n' "$dir" ;;
-    *)
-      printf '%s does not hold an absolute path\n' "$file"
-      return 1
-      ;;
-  esac
 }
 
 # map_skills <private-dir> <home-id>: print the skills the map gives the home,
@@ -263,12 +250,12 @@ cmd_link() {
   home=$(resolve_home "$home_arg") || exit 2
   HOME_ID=$(home_id "$home") || exit 2
 
-  old=$(pointer_value "$home")
-  old_status=$?
+  # The folder the pointer records may be gone: link re-points from it.
+  cortex_private_read "$home/$POINTER_REL" || old_status=$?
   case "$old_status" in
-    0) ;;
+    0) old=$CORTEX_PRIVATE_LIB_PATH ;;
     3) old= ;;
-    *) die "$old; refusing to write the pointer" ;;
+    *) die "$CORTEX_PRIVATE_LIB_REASON; refusing to write the pointer" ;;
   esac
 
   if [ -n "$private_arg" ]; then
@@ -278,6 +265,7 @@ cmd_link() {
   else
     die "no private folder: pass --private <dir> (the home has no pointer yet)"
   fi
+  cortex_private_folder_check "$private" || die "$CORTEX_PRIVATE_LIB_REASON; refusing to write the pointer"
   [ -d "$private/skills" ] || die "$private has no skills/ directory"
   names=$(map_skills "$private" "$HOME_ID") || exit 2
 
@@ -388,14 +376,11 @@ cmd_verify() {
   HOME_ID=$(home_id "$home") || exit 2
   echo "$PROG: home $home (id $HOME_ID)"
 
-  msg=$(pointer_value "$home")
-  status=$?
+  cortex_private_resolve "$home/$POINTER_REL" || status=$?
   case "$status" in
     0)
-      if [ ! -d "$msg" ]; then
-        echo "$PROG: pointer: does not resolve: $home/$POINTER_REL names $msg, which is not a directory"
-        PROBLEMS=1
-      elif names=$(map_skills "$msg" "$HOME_ID" 2>&1); then
+      msg=$CORTEX_PRIVATE_LIB_PATH
+      if names=$(map_skills "$msg" "$HOME_ID" 2>&1); then
         private=$msg
         echo "$PROG: pointer: resolves to $private"
       else
@@ -406,7 +391,7 @@ cmd_verify() {
       ;;
     3) echo "$PROG: pointer: absent; this home has no private layer" ;;
     *)
-      echo "$PROG: pointer: does not resolve: $msg"
+      echo "$PROG: pointer: does not resolve: $CORTEX_PRIVATE_LIB_REASON"
       PROBLEMS=1
       ;;
   esac

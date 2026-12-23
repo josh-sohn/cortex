@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# cortex-quality.sh - the deterministic half of the Cortex quality layer:
-# which quality mode applies, which risk level a task or a diff implies,
-# appending a level's text to worker instructions once, and whether a
-# worker's evidence still matches the code being delivered.
+# cortex-quality.sh - the deterministic half of the Cortex quality layer, from quality mode to evidence verdict.
+#
+# It answers which quality mode applies, which risk level a task or a diff
+# implies, appends a level's text to worker instructions once, and says
+# whether a worker's evidence still matches the code being delivered.
 #
 # Usage: cortex-quality.sh resolve [--home-id <id>] [--project <name>]
 #        cortex-quality.sh floor --text <file>
@@ -42,6 +43,12 @@
 # cortex/docs/quality-script.md owns the complete interface: every argument,
 # output line, file format and exit code. This script starts no model, no
 # agent and no network request, and writes nothing except render's append.
+#
+# Third-party material: check's freshness rule, under which evidence covers a
+# patch rather than a commit, is adapted from pstack
+# skills/poteto-mode/playbooks/shipping.md
+# at commit aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb
+# (MIT License, Copyright (c) 2026 Lauren Tan; see THIRD_PARTY_NOTICES.md).
 set -eu
 export LC_ALL=C
 
@@ -62,6 +69,8 @@ die_usage() {  # <message>
 }
 
 CQ_SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# This script's own absolute path, which {QUALITY_SCRIPT} renders to.
+CQ_SELF=$CQ_SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")
 CQ_CORTEX_DIR=$(cd "$CQ_SCRIPT_DIR/.." && pwd)
 CQ_CODE_ROOT=$(cd "$CQ_CORTEX_DIR/.." && pwd)
 CQ_QUALITY_DIR=${CORTEX_QUALITY_DIR:-$CQ_CORTEX_DIR/quality}
@@ -70,6 +79,11 @@ CQ_HEADING_LIB=$CQ_CODE_ROOT/bin/fm-brief-heading-lib.sh
 [ -f "$CQ_HEADING_LIB" ] || die "missing $CQ_HEADING_LIB, which reads instruction sections"
 # shellcheck source=bin/fm-brief-heading-lib.sh
 . "$CQ_HEADING_LIB"
+
+CQ_PRIVATE_LIB=$CQ_SCRIPT_DIR/cortex-private-lib.sh
+[ -f "$CQ_PRIVATE_LIB" ] || die "missing $CQ_PRIVATE_LIB, which reads the private layer pointer"
+# shellcheck source=cortex/bin/cortex-private-lib.sh
+. "$CQ_PRIVATE_LIB"
 
 CQ_TMP=
 cq_cleanup() {
@@ -112,9 +126,10 @@ cq_trim() {  # <text> - strips leading and trailing blanks; sets CQ_TRIMMED
 # --- private layer ---------------------------------------------------------
 
 # Sets CQ_PRIVATE_DIR to the private layer folder, or to empty when the home
-# has none. A pointer that exists but does not name a folder is an error.
+# has none. cortex-private-lib.sh reads the pointer: one that exists but does
+# not resolve is an error.
 cq_private_resolve() {
-  local home config pointer path extra
+  local home config pointer status=0
   CQ_PRIVATE_DIR=
   if [ -n "${CORTEX_PRIVATE_DIR:-}" ]; then
     [ -d "$CORTEX_PRIVATE_DIR" ] || die "CORTEX_PRIVATE_DIR '$CORTEX_PRIVATE_DIR' is not a folder"
@@ -124,19 +139,12 @@ cq_private_resolve() {
   home=${FM_HOME:-$CQ_CODE_ROOT}
   config=${FM_CONFIG_OVERRIDE:-$home/config}
   pointer=${CORTEX_PRIVATE_POINTER:-$config/cortex-private}
-  if [ ! -e "$pointer" ] && [ ! -L "$pointer" ]; then
-    return 0
-  fi
-  [ -f "$pointer" ] && [ -r "$pointer" ] || die "private layer pointer '$pointer' is not a readable file"
-  path=$(sed -n '1p' "$pointer" | tr -d '\r')
-  extra=$(sed -n '2,$p' "$pointer" | tr -d '[:space:]')
-  [ -z "$extra" ] || die "private layer pointer '$pointer' must hold one line, the folder's absolute path"
-  case $path in
-    /*) ;;
-    *) die "private layer pointer '$pointer' must hold an absolute path, found '$path'" ;;
+  cortex_private_resolve "$pointer" || status=$?
+  case $status in
+    0) CQ_PRIVATE_DIR=$CORTEX_PRIVATE_LIB_PATH ;;
+    3) ;;
+    *) die "$CORTEX_PRIVATE_LIB_REASON" ;;
   esac
-  [ -d "$path" ] || die "private layer pointer '$pointer' names '$path', which is not a folder"
-  CQ_PRIVATE_DIR=$path
 }
 
 # --- resolve ---------------------------------------------------------------
@@ -648,6 +656,7 @@ cmd_render() {
   cq_level_text "$text_file" "$level"
   content=$(cat "$CQ_LEVEL_TEXT")
   content=$(cq_subst "$content" '{QUALITY}' "$quality")
+  content=$(cq_subst "$content" '{QUALITY_SCRIPT}' "$CQ_SELF")
   case $content in
     *'{TASK_DATA}'*)
       [ -n "$task_data" ] || die "level text '$text_file' names {TASK_DATA}; pass --task-data <dir>"

@@ -117,9 +117,9 @@ When a text starts or stops drawing on an upstream file, the same change updates
 
 ## Reading the high text by path
 
-A worker that raises its level reads `high.md` as stored, with `{QUALITY}` and `{TASK_DATA}` not filled in.
-`{QUALITY}` is the folder that file is in, and `{TASK_DATA}/evidence.md` is the evidence file its own section named.
-The low and standard texts each give both rendered paths for that reason.
+A worker that raises its level reads `high.md` as stored, with `{QUALITY}`, `{QUALITY_SCRIPT}` and `{TASK_DATA}` not filled in.
+`{QUALITY}` is the folder that file is in, `{QUALITY_SCRIPT}` is the quality script its own section named, and `{TASK_DATA}/evidence.md` is the evidence file its own section named.
+The low and standard texts each give all three rendered paths for that reason.
 
 ## Changing a text
 

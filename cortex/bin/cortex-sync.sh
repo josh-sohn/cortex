@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# cortex-sync.sh - detect what changed upstream and report it on the Cortex
-# repository; one subcommand per upstream, and the two share no state.
+# cortex-sync.sh - detect what changed upstream and report it on the Cortex repository.
+#
+# One subcommand per upstream, and the two share no state.
 #
 # Usage: cortex-sync.sh firstmate     (reached as `cortex sync firstmate`)
 #        cortex-sync.sh pstack
@@ -29,7 +30,10 @@
 # temporary refs under refs/cortex-sync/, removed on exit, are written there.
 #
 # Output: one result line on stdout. A failure prints one line on stderr,
-# "cortex-sync <subcommand>: <what failed>", and changes nothing.
+# "cortex-sync <subcommand>: <what failed>", and changes nothing. A run that
+# computes a report (the pull request body) also writes it to the file
+# CORTEX_SYNC_REPORT names, before any GitHub request or push, so a refused
+# pull request still leaves the report for its caller.
 #
 # Exit status: 0 done, including "nothing new" and a reported conflict;
 # 1 a fetch, push or GitHub request failed or was refused, or an input is not
@@ -39,6 +43,10 @@
 #   CORTEX_SYNC_FIRSTMATE_RECORD  the Firstmate provenance record to read
 #                                 instead of cortex/provenance/firstmate.json
 #                                 in this clone
+#   CORTEX_SYNC_REPORT            a file the computed report is written to,
+#                                 replacing what it held; unset or empty
+#                                 writes none, and a run that computes no
+#                                 report leaves the file as it was
 #
 # cortex/docs/sync.md owns what each subcommand reads, writes and guarantees,
 # the inventory format, and how a person reviews an update. Needs git 2.38 or
@@ -226,6 +234,16 @@ EOF
   [ "${CS_CORTEX_ID%%/*}" = github.com ] || CS_GH_HOSTNAME=${CS_CORTEX_ID%%/*}
   CS_MAIN=$(git -C "$CS_ROOT" rev-parse -q --verify "refs/heads/$CS_CORTEX_BRANCH^{commit}") ||
     die "this clone has no local branch $CS_CORTEX_BRANCH, the Cortex branch $shown names"
+}
+
+# cs_deliver_report <body-file>: writes the computed report to the file
+# CORTEX_SYNC_REPORT names, when it names one. Called before any GitHub
+# request or push, so a report that cannot be written stops the run before it
+# has changed anything, and one that was written survives a refused request.
+cs_deliver_report() {
+  [ -n "${CORTEX_SYNC_REPORT:-}" ] || return 0
+  cat "$1" 2>/dev/null >"$CORTEX_SYNC_REPORT" ||
+    die "cannot write the report to $CORTEX_SYNC_REPORT, the file CORTEX_SYNC_REPORT names"
 }
 
 # --- GitHub: one pull request per subcommand ----------------------------------
@@ -625,6 +643,7 @@ cs_firstmate() {
   cs_integration_points
   cs_check_points
   cs_firstmate_report "$tip" "$base" "$count" >"$CS_TMP/body.md"
+  cs_deliver_report "$CS_TMP/body.md"
   cs_pr_lookup "$CS_ORIG_OWNER:$CS_ORIG_BRANCH"
   cs_pr_write "$CS_ORIG_OWNER:$CS_ORIG_BRANCH" "Cortex sync: Firstmate upstream changes" "$tip" "$CS_TMP/body.md" ||
     die "$CS_PR_ERROR"
@@ -900,6 +919,7 @@ cs_pstack() {
     # Already proposed: make sure its pull request exists and shows this inventory.
     git -C "$CS_ROOT" show "$base:$PS_INVENTORY" >"$inventory" 2>/dev/null || die "$where has no $PS_INVENTORY"
     ps_render "$inventory" body >"$CS_TMP/body.md" || die "$PS_INVENTORY in $where cannot be read"
+    cs_deliver_report "$CS_TMP/body.md"
     cs_pr_lookup "$label"
     cs_pr_write "$label" "Cortex sync: pstack changes to review" "$(jq -r .to.commit "$inventory")" "$CS_TMP/body.md" ||
       die "$CS_PR_ERROR"
@@ -920,6 +940,7 @@ cs_pstack() {
   ps_render "$inventory" message >"$CS_TMP/message"
   ps_render "$inventory" body >"$CS_TMP/body.md"
   commit=$(ps_commit "$base" "$new_record" "$inventory" "$CS_TMP/message")
+  cs_deliver_report "$CS_TMP/body.md"
 
   cs_pr_lookup "$label"
   cs_net -C "$CS_ROOT" push --quiet "$CS_CORTEX_URL" "$commit:refs/heads/$PS_BRANCH" ||

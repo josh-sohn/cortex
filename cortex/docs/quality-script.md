@@ -7,7 +7,8 @@ Anything that calls the script, such as the launch hook, is built from this docu
 
 The script starts no model, no agent, no watcher and no network request.
 It reads files and runs `git`, and the only file it ever writes is the instruction file passed to `render`.
-It needs bash (stock macOS Bash 3.2 or newer), git and the standard POSIX tools, and it sources `bin/fm-brief-heading-lib.sh`, upstream's single owner of how instruction sections are read.
+It needs bash (stock macOS Bash 3.2 or newer), git and the standard POSIX tools.
+It sources `bin/fm-brief-heading-lib.sh`, upstream's single owner of how instruction sections are read, and `cortex/bin/cortex-private-lib.sh`, the single reader of the private layer pointer.
 
 ## Conventions
 
@@ -54,7 +55,7 @@ The private layer is found in this order:
 2. The pointer file, `CORTEX_PRIVATE_POINTER` or `<config>/cortex-private`.
 
 When the pointer file does not exist, the home has no private layer: `resolve` reports `off` and `floor` uses only the default rules.
-A pointer that exists must hold one line, the absolute path of an existing folder, optionally followed by blank lines; anything else is an error (exit 2), never a silent `off`.
+A pointer that exists but does not resolve by the rules of `cortex/bin/cortex-private-lib.sh` is an error (exit 2) naming the reason, never a silent `off`.
 Two files in the private layer are read: `quality.conf` by `resolve` and `quality-rules` by `floor`.
 
 ## resolve
@@ -249,6 +250,7 @@ The level texts are owned by their own task; this script defines only the contra
 - After any such block, the first line is exactly `# Quality: <level>`.
 - No other unfenced line is a top-level heading, so the text is one section.
 - `{QUALITY}` stands for the absolute path of the quality folder, for example `{QUALITY}/benchmark.md`.
+- `{QUALITY_SCRIPT}` stands for the absolute path of this script, for example `{QUALITY_SCRIPT} check`, so no rendered path depends on where the quality folder sits.
 - `{TASK_DATA}` stands for the task's data folder, for example `{TASK_DATA}/evidence.md`.
   A text that uses it needs `--task-data <dir>`, an absolute path; a trailing slash is dropped.
 - Any other placeholder of the form `{NAME}`, in capitals, is an error, so a text and the script cannot drift apart silently.

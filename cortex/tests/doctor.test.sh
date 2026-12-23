@@ -17,10 +17,13 @@ ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 LAUNCHER=$ROOT/cortex/bin/cortex
 UPDATE=$ROOT/bin/fm-update.sh
 
-# Nothing from the shell that started the suite may point a case at a real home.
+# Nothing from the shell that started the suite may point a case at a real
+# home, terminal session or backlog: the same variables upstream's tests/lib.sh
+# clears, plus tmux's.
 unset FM_HOME FM_ROOT FM_ROOT_OVERRIDE FM_STATE_OVERRIDE FM_DATA_OVERRIDE FM_CONFIG_OVERRIDE \
   FM_PROJECTS_OVERRIDE FM_TASK_ID FM_TASK_INBOX FM_BACKEND HERDR_ENV HERDR_PANE_ID \
-  HERDR_SOCKET_PATH HERDR_SESSION TMUX TMUX_PANE
+  HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH HERDR_SESSION HERDR_BIN_PATH \
+  TERM_PROGRAM TASKS_AXI_FILE TASKS_AXI_BACKEND TMUX TMUX_PANE
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-doctor-test.XXXXXX")

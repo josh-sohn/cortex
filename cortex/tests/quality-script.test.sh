@@ -16,7 +16,13 @@ set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 CQ=$ROOT/cortex/bin/cortex-quality.sh
 REAL_RULES=$ROOT/cortex/quality/rules.default
-T=$(mktemp -d "${TMPDIR:-/tmp}/cortex-quality-test.XXXXXX") || exit 1
+# A private folder inside a git working copy is refused, so the temporary
+# folder that holds the fake one must be outside every working copy.
+base=${TMPDIR:-/tmp}
+if [ "$(git -C "$base" rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
+  base=/tmp
+fi
+T=$(mktemp -d "$base/cortex-quality-test.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 
 FAILS=0
@@ -196,24 +202,8 @@ else
 $OUT2"
 fi
 
-ok=1 detail=
-printf '%s\n' "$T/does-not-exist" > "$T/pointer-missing"
-printf 'relative/path\n' > "$T/pointer-relative"
-printf '%s\n%s\n' "$P" "$P" > "$T/pointer-two"
-for ptr in pointer-missing pointer-relative pointer-two; do
-  out=$(CORTEX_PRIVATE_POINTER=$T/$ptr "$BASH" "$CQ" resolve 2>&1)
-  rc=$?
-  if [ "$rc" -ne 2 ] || ! printf '%s' "$out" | grep -q "private layer pointer"; then
-    ok=0
-    detail="$detail
-$ptr: rc=$rc $out"
-  fi
-done
-if [ "$ok" -eq 1 ]; then
-  pass "resolve: a pointer that names no folder is an error, never a silent off"
-else
-  fail "resolve: a pointer that names no folder is an error, never a silent off" "$detail"
-fi
+# What a pointer must hold, and every unusable one, are tested once for all
+# of its readers in cortex/tests/private-pointer.test.sh.
 
 ok=1 detail=
 n=0
@@ -657,6 +647,22 @@ else
   fail "B1: render at each level appends only that level's text and changes nothing else" "$detail"
 fi
 
+# {QUALITY_SCRIPT} is the script's own path, whatever folder the texts come
+# from: here a quality folder that is not beside the script's bin/.
+mkdir -p "$T/elsewhere/texts"
+# shellcheck disable=SC2016 # The backticks are Markdown in the level text.
+printf '# Quality: low\nRun `{QUALITY_SCRIPT} check` and read `{QUALITY}/high.md`.\n' > "$T/elsewhere/texts/low.md"
+printf '# Task\nWork.\n' > "$T/self.md"
+OUT=$(CORTEX_QUALITY_DIR=$T/elsewhere/texts "$BASH" "$CQ" render "$T/self.md" low 2>&1)
+RC=$?
+EXPECTED="Run \`$CQ check\` and read \`$(cd "$T/elsewhere/texts" && pwd)/high.md\`."
+if [ "$RC" -eq 0 ] && [ "$(tail -n 1 "$T/self.md")" = "$EXPECTED" ] && [ -f "$CQ" ]; then
+  pass "render: {QUALITY_SCRIPT} is the script's own path, wherever the quality folder is"
+else
+  fail "render: {QUALITY_SCRIPT} is the script's own path, wherever the quality folder is" "$OUT
+$(cat "$T/self.md")"
+fi
+
 ok=1 detail=
 expect_render_error() {  # <label> <quality-dir> <level> [extra args...]
   local label=$1 qdir=$2 lvl=$3 out rc
@@ -948,6 +954,25 @@ if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q '^Usage: cortex-quality.sh 
   pass "help: --help prints the usage"
 else
   fail "help: --help prints the usage" "$OUT$ERR"
+fi
+
+# The provenance record maps pstack files to this script; its header, which
+# --help prints, names each of them with a full commit id, the copyright line
+# and the notice file, as the record's own texts do.
+record=$ROOT/cortex/provenance/pstack.json
+detail=
+upstreams=$(jq -r '.files[] | select(.local | index("cortex/bin/cortex-quality.sh")) | .path' "$record")
+[ -n "$upstreams" ] || detail="the provenance record maps no pstack file to the script"
+for want in $upstreams "$(jq -r .license.copyright "$record")" "$(jq -r .license.notice "$record")"; do
+  printf '%s\n' "$OUT" | grep -q -F -e "$want" || detail="$detail
+the header does not name: $want"
+done
+printf '%s\n' "$OUT" | grep -q -E '(^|[^0-9a-f])[0-9a-f]{40}([^0-9a-f]|$)' || detail="$detail
+the header names no full commit id"
+if [ "$RC" -eq 0 ] && [ -z "$detail" ]; then
+  pass "help: the header names the pstack material the provenance record maps to the script"
+else
+  fail "help: the header names the pstack material the provenance record maps to the script" "$detail"
 fi
 
 echo "$((CASES - FAILS)) of $CASES cases passed"
