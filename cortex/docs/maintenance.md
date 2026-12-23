@@ -27,6 +27,7 @@ Read it at the start of a working day and after every merge on the Cortex reposi
 | A `schedule` line reads `off` or `late` | [Status](status.md#schedules) gives the command for each value. A public repository with no activity for 60 days stops checking without a word. |
 | `homes` counts a home on another commit | [Second-mate migration](second-mates.md#a-home-that-is-behind). |
 | A `worker` line shows a model you did not intend | The worker was launched that way; nothing in Cortex chooses a model. |
+| `machines` counts listed machines | Nothing here: the report only counts the private layer's list and contacts no machine, and `cortex fleet status` is the command that reads them; [fleet](fleet.md) owns it and the list. |
 | A line reads `broken:` | The installation itself is wrong; the line names the record or home. |
 
 Not rehearsed: most lines ask the hosted repository.
