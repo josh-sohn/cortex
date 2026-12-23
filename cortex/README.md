@@ -39,6 +39,8 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 | [`bin/cortex-private.sh`](bin/cortex-private.sh) | `cortex private` |
 | [`bin/cortex-publish-check.sh`](bin/cortex-publish-check.sh) | `cortex publish-check` |
 | [`bin/cortex-quality.sh`](bin/cortex-quality.sh) | `cortex quality` |
+| [`bin/cortex-spawn-hook.sh`](bin/cortex-spawn-hook.sh) | `cortex spawn-hook`; run by `bin/fm-spawn.sh` at a ship worker's first launch |
+| [`bin/cortex-status.sh`](bin/cortex-status.sh) | `cortex status` |
 | [`bin/cortex-sync.sh`](bin/cortex-sync.sh) | `cortex sync` |
 | [`bin/cortex-error-pause-lib.sh`](bin/cortex-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
 | [`bin/cortex-private-lib.sh`](bin/cortex-private-lib.sh) | sourced by the scripts that read `config/cortex-private` |
@@ -65,9 +67,11 @@ Each is a file in the home's ignored `config/` folder, like Firstmate's own sett
 
 ## Integration points
 
+- [`IP1`](integration-points/IP1): the line in `bin/fm-spawn.sh` that runs the launch hook before the launch file is rendered; see [launch hook](docs/spawn-hook.md).
 - [`IP2`](integration-points/IP2): the identity section at the end of `AGENTS.md`; [compatibility](docs/compatibility.md#the-identity-section-in-agentsmd) says how to keep it intact through an upstream merge.
 - [`IP5`](integration-points/IP5): the hooks in `bin/fm-tool-update-check.sh` that load the update notice repeat fix; see [update notice](docs/update-notice.md).
 - [`IP6`](integration-points/IP6): the hook in `bin/fm-claude-stop-autoarm.sh` that loads the error pause; see [error pause](docs/error-pause.md).
+- [`IP7`](integration-points/IP7): the block of Cortex prose files at the top of the surfaces list in `docs/documentation-audiences.json`, upstream's documentation inventory; [`tests/documentation-inventory.test.sh`](tests/documentation-inventory.test.sh) checks it.
 
 ## Quality texts and rules
 
@@ -92,5 +96,8 @@ Each is a file in the home's ignored `config/` folder, like Firstmate's own sett
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.
 - [`docs/quality-script.md`](docs/quality-script.md): the quality script's complete interface.
 - [`docs/quality-texts.md`](docs/quality-texts.md): the quality texts a worker reads.
+- [`docs/spawn-hook.md`](docs/spawn-hook.md): the launch hook that adds the quality section to a ship worker's instructions.
+- [`docs/status.md`](docs/status.md): `cortex status` and what each of its lines means.
 - [`docs/sync.md`](docs/sync.md): the upstream sync and how a person reviews an update.
 - [`docs/update-notice.md`](docs/update-notice.md): the update notice repeat fix.
+- [`docs/workflows.md`](docs/workflows.md): the GitHub workflows Cortex adds and the audit of the ones it inherits.
