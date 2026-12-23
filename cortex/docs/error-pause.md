@@ -23,6 +23,7 @@ Firstmate's hook answers a turn that ended in an API error with one more turn, s
 While the error lasts, that is one turn every five minutes with no end: 288 a day, each of which can only fail again.
 Cortex keeps the first two of those turns exactly as they are and changes what follows.
 [`cortex/bin/cortex-error-pause-lib.sh`](../bin/cortex-error-pause-lib.sh) owns the mechanism, its record and its setting; its header and `--help` are the reference, and this page says what to expect.
+The hook that loads it is integration point IP6 in `bin/fm-claude-stop-autoarm.sh`, recorded in [`cortex/integration-points/IP6`](../integration-points/IP6).
 
 ## What changes
 
