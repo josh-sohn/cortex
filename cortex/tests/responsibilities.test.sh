@@ -812,6 +812,7 @@ marks "a call by path, by default value, after assignments or beside a redirecti
 "$HOME/.local/bin/claude" -p x # flag
 /opt/tools/bin/no-mistakes axi status # flag
 "${REVIEWER:-claude}" -p x # flag
+${REVIEWER:-'claude'} -p x # flag
 "$ROOT/bin/fm-spawn.sh" task # flag
 "$BIN_DIR/cortex" start # flag
 LANG=C TERM=dumb claude -p x # flag
@@ -859,6 +860,7 @@ FIXTURE
 marks "a name that is not a command passes: comment, message, comparison, case pattern, list, lookup, here-document text, assignment, sourced library, jq program, arithmetic" '' <<'FIXTURE'
 #!/usr/bin/env bash
 name=${name#'{QUALITY}'}
+echo ${note:-'$(claude -p not-run)'}
 # claude -p in a comment
 echo "run claude -p yourself" # then claude
 printf 'claude\n'
