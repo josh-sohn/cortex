@@ -717,8 +717,9 @@ finish simulated "a sync step puts the script's result in the job summary, fails
 # --- the firstmate step with the real sync script ----------------------------------------
 
 # The stand-in above shows what the step does with a script that behaves as
-# documented. Here the step runs the real cortex/bin/cortex-sync.sh, in a
-# checkout of a disposable repository that plays the Cortex repository, against
+# documented. Here the step runs the real cortex/bin/cortex-sync.sh, with the
+# libraries it loads, in a checkout of a disposable repository that plays the
+# Cortex repository, against
 # another that plays the original. Git reaches the original through a
 # url.<base>.insteadOf rewrite of the address the record names, and
 # GIT_ALLOW_PROTOCOL=file stops anything else. gh is a stand-in for GitHub that
@@ -740,13 +741,15 @@ real_world() {
   git init -q --bare -b main "$world/cortex.git"
   git clone -q "$world/original.git" "$world/upstream" 2>/dev/null
   printf 'Upstream.\n' >"$world/upstream/README.md"
+  mkdir -p "$world/upstream/bin"
+  cp "$ROOT/bin/fm-role-lib.sh" "$world/upstream/bin/fm-role-lib.sh"
   rgit "$world/upstream" add -A
   rgit "$world/upstream" commit -q -m "upstream: initial"
   rgit "$world/upstream" push -q origin HEAD:main
 
   git clone -q "$world/original.git" "$work" 2>/dev/null
   mkdir -p "$work/cortex/bin" "$work/cortex/provenance"
-  cp "$ROOT/cortex/bin/cortex-sync.sh" "$work/cortex/bin/cortex-sync.sh"
+  cp "$ROOT/cortex/bin/cortex-sync.sh" "$ROOT/cortex/bin/cortex-provenance-lib.sh" "$work/cortex/bin/"
   jq -n '{schema: 1, original: {repository: "github.com/example/firstmate", branch: "main"},
           cortex: {repository: "github.com/example/cortex", branch: "main"}}' >"$work/cortex/provenance/firstmate.json"
   rgit "$work" add -A
