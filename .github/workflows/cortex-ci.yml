@@ -1,0 +1,193 @@
+# Cortex CI: the checks Cortex adds to upstream's own CI, on every pull request
+# into main and every push to main.
+#
+#   lint           ShellCheck, at upstream's pinned version, over every shell
+#                  file under cortex/
+#   tests          every cortex/tests/*.test.sh
+#   publish-check  the public rules of cortex/bin/cortex-publish-check.sh over
+#                  the commits the change adds, leaving out the original's own
+#                  history
+#
+# Read-only and secret-free: every job holds contents: read and nothing else,
+# and no checkout keeps a credential. A pull request from another repository,
+# which includes the Firstmate sync pull request, runs these jobs on its own
+# code, so nothing here may ever need more than that.
+# cortex/docs/workflows.md owns what each Cortex workflow may touch.
+name: Cortex CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Nothing by default; each job below names the least it needs.
+permissions: {}
+
+# A newer push to the same pull request, or to main, replaces the older run.
+concurrency:
+  group: cortex-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lint:
+    name: Shell lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        id: checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned ShellCheck
+        id: tools
+        run: |
+          bin/fm-install-shellcheck.sh "$RUNNER_TEMP/cortex-ci-tools"
+          echo "$RUNNER_TEMP/cortex-ci-tools" >>"$GITHUB_PATH"
+
+      # A shell file is a tracked file under cortex/ named *.sh, or one whose
+      # first line is a sh or bash interpreter line.
+      - name: Lint every shell file under cortex/
+        id: lint
+        run: |
+          files=()
+          while IFS= read -r -d '' file; do
+            if [ ! -f "$file" ] || [ -L "$file" ]; then
+              continue
+            fi
+            shell=no
+            case $file in
+              *.sh) shell=yes ;;
+              *)
+                first=
+                IFS= read -r first <"$file" || true
+                if [[ $first =~ ^'#!'.*[/[:space:]](ba)?sh([[:space:]]|$) ]]; then
+                  shell=yes
+                fi
+                ;;
+            esac
+            if [ "$shell" = yes ]; then
+              files+=("$file")
+            fi
+          done < <(git ls-files -z -- cortex)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error title=Cortex lint::No shell file was found under cortex/."
+            exit 1
+          fi
+          echo "Linting ${#files[@]} shell files under cortex/."
+          shellcheck --version
+          shellcheck --external-sources "${files[@]}"
+
+  tests:
+    name: Cortex tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out with full history
+        id: checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The workflow test lints these files with both; without them it would
+      # skip those cases.
+      - name: Install the pinned ShellCheck and actionlint
+        id: tools
+        run: |
+          bin/fm-install-shellcheck.sh "$RUNNER_TEMP/cortex-ci-tools"
+          bin/fm-install-actionlint.sh "$RUNNER_TEMP/cortex-ci-tools"
+          echo "$RUNNER_TEMP/cortex-ci-tools" >>"$GITHUB_PATH"
+
+      # Every test runs even after one fails, so one run names every failure.
+      - name: Run every cortex/tests/*.test.sh
+        id: tests
+        env:
+          CORTEX_TEST_REQUIRE_TOOLS: '1'
+        run: |
+          count=0
+          failed=0
+          rows=
+          for test in cortex/tests/*.test.sh; do
+            if [ ! -f "$test" ]; then
+              continue
+            fi
+            count=$((count + 1))
+            status=0
+            echo "::group::$test"
+            bash "$test" || status=$?
+            echo "::endgroup::"
+            if [ "$status" -eq 0 ]; then
+              rows="$rows| \`$test\` | passed |"$'\n'
+            else
+              failed=$((failed + 1))
+              rows="$rows| \`$test\` | failed, exit status $status |"$'\n'
+              echo "::error title=Cortex test failed::$test exited with status $status."
+            fi
+          done
+          {
+            echo "### Cortex tests"
+            echo
+            echo "| Test | Result |"
+            echo "| --- | --- |"
+            printf '%s' "$rows"
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [ "$count" -eq 0 ]; then
+            echo "::error title=Cortex tests::No cortex/tests/*.test.sh was found."
+            exit 1
+          fi
+          echo "$((count - failed)) of $count Cortex tests passed."
+          [ "$failed" -eq 0 ]
+
+  publish-check:
+    name: Publish check, public rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out with full history
+        id: checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The commits this change adds: for a pull request, those its head has
+      # and its base lacks; for a push, those the push added. Commits already
+      # in the original's branch are upstream's own public history and are
+      # left out, which is what lets a sync pull request pass.
+      - name: Check the commits this change adds
+        id: publish
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          record=cortex/provenance/firstmate.json
+          original=$(jq -r '.original.repository // empty' "$record")
+          branch=$(jq -r '.original.branch // empty' "$record")
+          original=${original#https://}
+          original=${original%/}
+          original=${original%.git}
+          if [ -z "$original" ] || [ -z "$branch" ]; then
+            echo "::error title=Cortex publish check::$record does not name the original repository and its branch."
+            exit 1
+          fi
+          git fetch --quiet --no-tags "https://$original.git" "+refs/heads/$branch:refs/cortex-ci/original"
+          # A push that creates the branch has no earlier commit to compare with.
+          if [ -z "$BASE" ] || [ -z "${BASE//0/}" ]; then
+            range=$HEAD
+          else
+            range=$BASE..$HEAD
+          fi
+          bash cortex/bin/cortex-publish-check.sh --public --upstream refs/cortex-ci/original -- "$range"
