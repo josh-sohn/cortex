@@ -48,6 +48,18 @@
 # the registry, the charter copies, the model pins and a watched-tools entry
 # for its own repository. No home has a live terminal session or a task in
 # flight.
+#
+# rehearsal_build_private builds, once, $WORLD/private: a private folder
+# outside every working copy, as an owner would keep one, holding one skill,
+# the map that gives it to the primary and the three kinds of second-mate
+# home, and the list of switches chosen for each home id. It holds no
+# quality.conf, so the quality layer starts as it does in a real home: absent.
+#
+# rehearsal_build_review builds, once, what a person reviewing an update works
+# in: $WORLD/review-original.git and $WORLD/review-cortex.git, copies of the
+# two stand-ins as they are at that moment, and $WORLD/review, a development
+# copy whose origin is the second. A review moves only these, so no
+# installation sees it. review_commit adds one commit to a branch of either.
 
 : "${ROOT:?set ROOT to the repository root before sourcing}"
 : "${WORLD:?set WORLD to an empty temporary folder before sourcing}"
@@ -150,6 +162,47 @@ EOF
   git -C "$WORLD/cseed" add -A
   git -C "$WORLD/cseed" commit -qm "rehearsal: point the provenance record at the stand-ins"
   git -C "$WORLD/cseed" push -q origin main
+}
+
+rehearsal_build_private() {
+  local private=$WORLD/private
+  mkdir -p "$private/skills/sample-skill"
+  printf -- '---\nname: sample-skill\ndescription: A private sample skill.\n---\n\n# sample-skill\n' \
+    > "$private/skills/sample-skill/SKILL.md"
+  {
+    printf '# home id, then the skills that home gets\n'
+    printf 'main sample-skill\nlinked sample-skill\nclone sample-skill\nslot sample-skill\n'
+  } > "$private/skills.map"
+  {
+    printf '# home id, then the switches chosen for that home\n'
+    printf 'main cortex-update-notice-dedupe cortex-error-pause\n'
+    printf 'linked cortex-error-pause\n'
+    printf 'slot supervision-handoff-ack cortex-error-pause\n'
+  } > "$private/flags"
+}
+
+rehearsal_build_review() {
+  local name
+  for name in original cortex; do
+    git clone -q --bare "$WORLD/$name.git" "$WORLD/review-$name.git"
+    git -C "$WORLD/review-$name.git" remote remove origin
+  done
+  git clone -q "$WORLD/review-cortex.git" "$WORLD/review"
+}
+
+# Add one commit to a branch of a review stand-in, creating the branch from
+# main when it is new. The command runs in a checkout of the branch and makes
+# the change.
+review_commit() {  # <repository> <branch> <message> <command>...
+  local seed=$WORLD/review-seed
+  rm -rf "$seed"
+  git clone -q "$1" "$seed"
+  git -C "$seed" switch -q "$2" 2>/dev/null || git -C "$seed" switch -q -c "$2"
+  (cd "$seed" && "${@:4}")
+  git -C "$seed" add -A
+  git -C "$seed" commit -qm "$3"
+  git -C "$seed" push -q origin "$2"
+  rm -rf "$seed"
 }
 
 # Add one commit to a stand-in, as its own project would.

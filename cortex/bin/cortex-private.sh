@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# cortex-private.sh - link and verify the private layer for one home.
+# cortex-private.sh - link and verify the private layer for one home, and apply the switches it gives that home.
 #
 # Owns: the home's pointer file, the private skill links in that home's
-# .agents/skills/, and the matching lines in that repository store's local
-# exclude file. cortex/docs/private-layer.md owns the folder layout and the
-# opt-in and opt-out procedure; this header owns the exact mechanics.
+# .agents/skills/, the matching lines in that repository store's local
+# exclude file, and the creation of the presence switches the private folder's
+# flags file gives the home. cortex/docs/private-layer.md owns the folder
+# layout and the opt-in and opt-out procedure; this header owns the exact
+# mechanics and the format of skills.map and flags.
 #
 # Usage:
 #   cortex-private.sh link <home> [--private <dir>]
 #   cortex-private.sh verify <home>
+#   cortex-private.sh switches <home> [--apply]
 #   cortex-private.sh --help
 #
 # The pointer is <home>/config/cortex-private, read through
@@ -17,14 +20,15 @@
 #
 # The home id is `main`, or the id a second mate's home carries in its
 # .fm-secondmate-home marker; cortex-private-lib.sh owns that rule too.
-# skills.map in the private folder gives each home id its skills, one home per
-# line:
+# skills.map in the private folder gives each home id its skills, and flags
+# gives each home id its switches, both one home per line:
 #
-#   <home-id> <skill> [<skill>...]
+#   <home-id> <name> [<name>...]
 #
-# Blank lines and text after '#' are ignored. Ids and skill names are single
-# path components of [A-Za-z0-9._-] that start with a letter or digit. A home id
-# may appear on several lines; its skills accumulate.
+# Blank lines and text after '#' are ignored. Ids and names are single path
+# components of [A-Za-z0-9._-] that start with a letter or digit. A home id
+# may appear on several lines; its names accumulate. A line anywhere in the
+# file that breaks this form stops the command before it changes anything.
 #
 # link <home>:
 #   The private folder is --private <dir>, else the folder the home's pointer
@@ -51,6 +55,40 @@
 #   it reports what git sees: hidden, VISIBLE (untracked and not ignored) or
 #   TRACKED. A private-layer link is one whose value is an absolute path ending
 #   in /skills/<its own name>, the shape link makes.
+#
+# switches <home> [--apply]:
+#   A switch is a setting that is on while an empty file of its name exists in
+#   the home's config/ folder. Without --apply this is a dry run: it prints one
+#   line per switch the flags file gives this home and creates nothing.
+#     switch <name>: present          the empty file is already there
+#     switch <name>: would create <path>
+#     switch <name>: refused: <reason>
+#   With --apply it creates each missing file, empty, and prints after each
+#   `created` line the one command that removes it again, `way back: rm <path>`.
+#   It never removes or rewrites a file, never touches a switch the flags file
+#   does not give this home, and changes nothing on a second run. When any
+#   switch is refused it creates none.
+#   It stops before creating anything when the home has no pointer, when the
+#   home is not the top level of a git working copy, or when its bin/ or
+#   cortex/bin/ differs from its commit, because the answers below are read
+#   from that code. A switch is refused when:
+#     - the home is a second mate's and its own bin/fm-config-inherit-lib.sh
+#       lists config/<name> among the settings the primary mirrors into it: a
+#       file made there is overwritten or removed, so it belongs in the primary;
+#     - the home's code does not treat config/<name> as a switch. It does when
+#       a tracked script under bin/ or cortex/bin/ tests that file for
+#       existence, as in [ -e "$CONFIG/<name>" ], directly or through a variable
+#       the same script gives that path, and no line that is not a comment
+#       uses the path in any other way than such a test or a comparison of
+#       file ages (-ot, -nt). A name no script tests is a file nobody reads,
+#       and a name a script also opens holds content an empty file lacks;
+#     - <home>/config/<name> exists and is not an empty regular file;
+#     - the home would hold both supervision-handoff-ack and cortex-error-pause
+#       while its cortex/bin/cortex-error-pause-lib.sh sets no
+#       FM_SUPERVISION_HANDOFF_RETRY_SECONDS: without that line the retry of
+#       the first undoes the growing pause of the second.
+#   A home that already holds both of those, made by hand, gets a warning line
+#   and exit status 1; nothing is removed.
 #
 # Exit status: 0 done or all well, 1 refused or problems found, 2 usage or
 # configuration error.
@@ -97,10 +135,11 @@ home_id() {
   HOME_ID=$CORTEX_PRIVATE_LIB_HOME_ID
 }
 
-# map_skills <private-dir> <home-id>: print the skills the map gives the home,
-# one per line, in first-occurrence order. Fails on a malformed map.
-map_skills() {
-  local map="$1/skills.map" want=$2 n=0 line='' id='' name='' seen=' '
+# map_names <file> <home-id> <noun>: print the names the file gives the home,
+# one per line, in first-occurrence order. <noun> is what a name is called in
+# a message. Fails on a missing or malformed file.
+map_names() {
+  local map=$1 want=$2 noun=$3 n=0 line='' id='' name='' seen=' '
   if [ ! -f "$map" ]; then
     err "$map is missing"
     return 1
@@ -109,12 +148,12 @@ map_skills() {
     n=$((n + 1))
     line=${line%%#*}
     set -f
-    # shellcheck disable=SC2086 # split the map line into its fields on purpose
+    # shellcheck disable=SC2086 # split the line into its fields on purpose
     set -- $line
     set +f
     [ "$#" -gt 0 ] || continue
     if [ "$#" -lt 2 ]; then
-      err "$map line $n: a home id needs at least one skill"
+      err "$map line $n: a home id needs at least one $noun"
       return 1
     fi
     id=$1
@@ -125,7 +164,7 @@ map_skills() {
     fi
     for name in "$@"; do
       if ! valid_name "$name"; then
-        err "$map line $n: '$name' is not a valid skill name"
+        err "$map line $n: '$name' is not a valid $noun name"
         return 1
       fi
       [ "$id" = "$want" ] || continue
@@ -138,6 +177,11 @@ map_skills() {
       esac
     done
   done < "$map"
+}
+
+# map_skills <private-dir> <home-id>: the skills skills.map gives the home.
+map_skills() {
+  map_names "$1/skills.map" "$2" skill
 }
 
 # git_context <home>: set IN_GIT=1 and EXCLUDE when the home is the top level of
@@ -443,6 +487,257 @@ report_git() {
   fi
 }
 
+# --- switches ---------------------------------------------------------------
+
+# The two switches that work together only in code that carries the change
+# named in the header, the file that carries it and the text that shows it.
+PAIR_A=supervision-handoff-ack
+PAIR_B=cortex-error-pause
+PAIR_CHANGE_FILE=cortex/bin/cortex-error-pause-lib.sh
+PAIR_CHANGE_RE='^[^#]*FM_SUPERVISION_HANDOFF_RETRY_SECONDS='
+
+# How a script names a file directly inside a config folder: an expansion,
+# then text that ends in `config` and whatever closes that expansion, then the
+# name. "$CONFIG/x", "${FM_CONFIG_OVERRIDE:-$FM_HOME/config}/x" and
+# "$home/config/x" read this way; prose such as config/x does not.
+SQ="'"
+CONFIG_DIR_RE="[\$][^[:space:]\"$SQ]*[Cc][Oo][Nn][Ff][Ii][Gg][^/[:space:]\"$SQ]*/"
+# A test for existence and a comparison of ages, up to the path they take.
+EXISTS_RE="(\\[|test)[[:space:]]+(![[:space:]]+)?-e[[:space:]]+\"?"
+AGE_RE="[[:space:]]-(ot|nt)[[:space:]]+\"?"
+NAME_END_RE="([^A-Za-z0-9._-]|\$)"
+
+# code_lines <home> <pattern> <path>...: the lines of the home's tracked files
+# that match and are not comments, as <file>:<line>:<text>.
+code_lines() {
+  local home=$1 pattern=$2
+  shift 2
+  git -C "$home" grep -n -I -E -e "$pattern" -- "$@" 2>/dev/null |
+    grep -v -E '^[^:]+:[0-9]+:[[:space:]]*#'
+}
+
+# count_matches <text> <pattern>: how many times the pattern matches in the text.
+count_matches() {
+  printf '%s\n' "$1" | grep -o -E -e "$2" | grep -c ''
+}
+
+# only_tested <text> <operand>: every place the line names the operand is the
+# path of an existence test or of an age comparison. Sets TESTED=1 when one of
+# them is an existence test.
+only_tested() {
+  local text=$1 operand=$2
+  [ "$(count_matches "$text" "$operand")" = "$(count_matches "$text" "($EXISTS_RE|$AGE_RE)$operand")" ] || return 1
+  [ "$(count_matches "$text" "$EXISTS_RE$operand")" = 0 ] || TESTED=1
+}
+
+# variable_is_switch <home> <file> <variable>: every use of the variable in
+# the file is an existence test or an age comparison, and one is an existence
+# test.
+variable_is_switch() {
+  local home=$1 file=$2 var=$3 use='' text=''
+  local ref="[\$][{]?${var}[}]?\"?([^A-Za-z0-9_]|\$)"
+  TESTED=0
+  while IFS= read -r use; do
+    [ -n "$use" ] || continue
+    text=${use#*:}
+    only_tested "${text#*:}" "$ref" || return 1
+  done <<EOF
+$(code_lines "$home" "[\$][{]?${var}([^A-Za-z0-9_]|\$)" "$file")
+EOF
+  [ "$TESTED" = 1 ]
+}
+
+# switch_read <home> <name>: the home's code treats config/<name> as a switch,
+# by the rule in the header. Otherwise SWITCH_REASON says why not.
+switch_read() {
+  local home=$1 name=$2 nre='' path='' assign='' mention='' file='' rest='' text='' tested=0
+  SWITCH_REASON=
+  nre=$(printf '%s\n' "$name" | sed 's/[.]/[.]/g')
+  path="$CONFIG_DIR_RE$nre"
+  assign="^[[:space:]]*((local|readonly|export|declare)[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=\"?$path\"?[[:space:]]*\$"
+  while IFS= read -r mention; do
+    [ -n "$mention" ] || continue
+    file=${mention%%:*}
+    rest=${mention#*:}
+    text=${rest#*:}
+    TESTED=0
+    if only_tested "$text" "$path$NAME_END_RE"; then
+      [ "$TESTED" = 0 ] || tested=1
+    elif [[ $text =~ $assign ]] && variable_is_switch "$home" "$file" "${BASH_REMATCH[3]}"; then
+      tested=1
+    else
+      SWITCH_REASON="this home's code uses config/$name for more than a test of its existence ($file line ${rest%%:*}), so an empty file is not a switch there"
+      return 1
+    fi
+  done <<EOF
+$(code_lines "$home" "$path$NAME_END_RE" bin cortex/bin)
+EOF
+  if [ "$tested" = 0 ]; then
+    SWITCH_REASON="this home's code does not test config/$name for existence, so nothing there reads the file"
+    return 1
+  fi
+}
+
+# inherited_settings <home>: the home-relative files the home's own code says
+# the primary mirrors into a second mate's home, one per line. The list is
+# upstream's, so it is asked of upstream's library and never restated here; an
+# override left in the environment is not the code's answer and is dropped.
+inherited_settings() {
+  local lib=$1/bin/fm-config-inherit-lib.sh
+  [ -f "$lib" ] || return 1
+  (
+    set +u
+    unset FM_INHERITABLE_CONFIG
+    # shellcheck source=bin/fm-config-inherit-lib.sh
+    . "$lib" > /dev/null 2>&1 || exit 1
+    [ "$(type -t fm_config_inherit_items)" = function ] || exit 1
+    fm_config_inherit_items
+  ) 2> /dev/null
+}
+
+cmd_switches() {
+  local home_arg='' apply=0 home='' private='' status=0 names='' name='' t='' commit='' inherited=''
+  local pair_a_on=0 pair_b_on=0 pair_blocked=0 warned=0 total=0 made=0 refused=0 i=0
+  local -a sw_name=() sw_state=() sw_note=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --apply)
+        apply=1
+        shift
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      -*) die "unknown option $1" ;;
+      *)
+        [ -z "$home_arg" ] || die "switches takes one home"
+        home_arg=$1
+        shift
+        ;;
+    esac
+  done
+  home=$(resolve_home "$home_arg") || exit 2
+  home_id "$home"
+
+  cortex_private_resolve "$home/$POINTER_REL" || status=$?
+  case "$status" in
+    0) private=$CORTEX_PRIVATE_LIB_PATH ;;
+    3)
+      echo "$PROG: refused: $home has no private layer ($POINTER_REL is absent); nothing was created"
+      exit 1
+      ;;
+    *) die "$CORTEX_PRIVATE_LIB_REASON; refusing to create anything" ;;
+  esac
+  names=$(map_names "$private/flags" "$HOME_ID" switch) || exit 2
+
+  git_context "$home" || exit 1
+  if ! commit=$(git -C "$home" rev-parse --verify -q --short=12 'HEAD^{commit}' 2> /dev/null); then
+    echo "$PROG: refused: $home is not a git working copy with a commit, so what its code reads cannot be established; nothing was created"
+    exit 1
+  fi
+  if ! git -C "$home" diff --quiet HEAD -- bin cortex/bin 2> /dev/null; then
+    echo "$PROG: refused: $home has uncommitted changes under bin/ or cortex/bin/, so its code is not that of commit $commit; nothing was created"
+    exit 1
+  fi
+  echo "$PROG: home $home (id $HOME_ID), code $commit"
+  if [ -z "$names" ]; then
+    echo "$PROG: the flags file gives home id $HOME_ID no switches"
+    exit 0
+  fi
+  if [ "$HOME_ID" != main ] && ! inherited=$(inherited_settings "$home"); then
+    echo "$PROG: refused: cannot read from $home/bin/fm-config-inherit-lib.sh which settings the primary mirrors into this home; nothing was created"
+    exit 1
+  fi
+
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    t="$home/config/$name"
+    sw_name+=("$name")
+    if [ "$HOME_ID" != main ] && printf '%s\n' "$inherited" | grep -q -x -F -e "config/$name"; then
+      sw_state+=(refused)
+      sw_note+=("the primary mirrors config/$name into a second mate's home, so a file made here is overwritten or removed; set it in the primary")
+    elif ! switch_read "$home" "$name"; then
+      sw_state+=(refused)
+      sw_note+=("$SWITCH_REASON")
+    elif [ -L "$t" ] || { [ -e "$t" ] && { [ ! -f "$t" ] || [ -s "$t" ]; }; }; then
+      sw_state+=(refused)
+      sw_note+=("$t exists and is not an empty regular file")
+    elif [ -e "$t" ]; then
+      sw_state+=(present)
+      sw_note+=('')
+    else
+      sw_state+=(create)
+      sw_note+=("$t")
+    fi
+  done <<EOF
+$names
+EOF
+  total=${#sw_name[@]}
+
+  # The pair: what the home holds already counts, whoever made it.
+  if [ -e "$home/config/$PAIR_A" ] || [ -L "$home/config/$PAIR_A" ]; then pair_a_on=1; fi
+  if [ -e "$home/config/$PAIR_B" ] || [ -L "$home/config/$PAIR_B" ]; then pair_b_on=1; fi
+  for ((i = 0; i < total; i++)); do
+    [ "${sw_state[$i]}" = create ] || continue
+    case "${sw_name[$i]}" in
+      "$PAIR_A") pair_a_on=2 ;;
+      "$PAIR_B") pair_b_on=2 ;;
+    esac
+  done
+  if [ "$pair_a_on" -gt 0 ] && [ "$pair_b_on" -gt 0 ] &&
+    ! git -C "$home" grep -q -I -E -e "$PAIR_CHANGE_RE" -- "$PAIR_CHANGE_FILE" 2> /dev/null; then
+    for ((i = 0; i < total; i++)); do
+      [ "${sw_state[$i]}" = create ] || continue
+      case "${sw_name[$i]}" in
+        "$PAIR_A" | "$PAIR_B")
+          sw_state[i]=refused
+          sw_note[i]="config/$PAIR_A and config/$PAIR_B in one home need the change that sets FM_SUPERVISION_HANDOFF_RETRY_SECONDS in $PAIR_CHANGE_FILE, which this home's code does not carry"
+          pair_blocked=1
+          ;;
+      esac
+    done
+    [ "$pair_blocked" = 1 ] || warned=1
+  fi
+
+  for ((i = 0; i < total; i++)); do
+    [ "${sw_state[$i]}" != refused ] || refused=$((refused + 1))
+  done
+  for ((i = 0; i < total; i++)); do
+    case "${sw_state[$i]}" in
+      present) echo "$PROG: switch ${sw_name[$i]}: present" ;;
+      refused) echo "$PROG: switch ${sw_name[$i]}: refused: ${sw_note[$i]}" ;;
+      create)
+        if [ "$apply" = 1 ] && [ "$refused" -eq 0 ]; then
+          # Never over a file that appeared since it was looked at.
+          (set -o noclobber && : > "${sw_note[$i]}") 2> /dev/null || die "cannot create ${sw_note[$i]}"
+          echo "$PROG: switch ${sw_name[$i]}: created ${sw_note[$i]}"
+          printf '%s: way back: rm %q\n' "$PROG" "${sw_note[$i]}"
+        else
+          echo "$PROG: switch ${sw_name[$i]}: would create ${sw_note[$i]}"
+        fi
+        made=$((made + 1))
+        ;;
+    esac
+  done
+  if [ "$warned" = 1 ]; then
+    echo "$PROG: warning: this home holds both config/$PAIR_A and config/$PAIR_B, and its code does not carry the change that lets them work together; remove one of the two"
+  fi
+  if [ "$refused" -gt 0 ]; then
+    echo "$PROG: refused: $refused of $total switches; nothing was created in $home"
+    exit 1
+  fi
+  if [ "$made" -eq 0 ]; then
+    echo "$PROG: every switch the flags file gives this home is present; nothing to create"
+  elif [ "$apply" = 1 ]; then
+    echo "$PROG: created $made of $total switches in $home/config"
+  else
+    echo "$PROG: dry run: nothing was created; --apply would create $made of $total switches"
+  fi
+  [ "$warned" = 0 ] || exit 1
+  exit 0
+}
+
 case "${1:-}" in
   link)
     shift
@@ -451,6 +746,10 @@ case "${1:-}" in
   verify)
     shift
     cmd_verify "$@"
+    ;;
+  switches)
+    shift
+    cmd_switches "$@"
     ;;
   -h | --help | help)
     usage

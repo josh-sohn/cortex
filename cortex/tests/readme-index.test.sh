@@ -12,7 +12,8 @@
 #     PARITY_OUTSIDE in cortex/tests/parity-lib.sh;
 #   - it names, as `bash cortex/tests/<file>`, every executable file under
 #     cortex/tests/ that is not a topic's *.test.sh, such as the runner;
-#   - it names every config/cortex-* setting a Cortex script or document names;
+#   - it does not list the settings: cortex/docs/configuration.md owns that
+#     list and cortex/tests/configuration.test.sh holds it complete;
 #   - it makes no claim that something is planned, which would go stale.
 # Each check then runs on a copy of the page broken in one way, to show it
 # rejects what it guards. Prints one line per case and exits non-zero when any
@@ -104,17 +105,6 @@ check_commands() {
   done
 }
 
-# check_settings <page>: print each config/cortex-* setting the page does not name.
-check_settings() {
-  local page=$1 setting
-  while IFS= read -r setting; do
-    [ -n "$setting" ] || continue
-    grep -q -F -e "\`$setting\`" "$page" || printf '%s is not named\n' "$setting"
-  done <<EOF
-$(grep -h -o -E 'config/cortex-[a-z0-9-]*[a-z0-9]' "$CORTEX"/bin/* "$CORTEX"/hooks/* "$CORTEX"/docs/*.md | sort -u)
-EOF
-}
-
 # check_no_plans <page>: print each line that says something is planned.
 check_no_plans() {
   grep -n -i -E '(^|[^a-z])planned([^a-z]|$)|not (built|here) yet' "$1" | sed 's/^/a status claim: /'
@@ -143,7 +133,6 @@ rejects() {
 expect_clean "every relative link on the page reaches a path or heading that exists" check_links "$README"
 expect_clean "the page links every script, document, quality file, integration point and file Cortex owns outside its folder" \
   check_complete "$README"
-expect_clean "the page names every config/cortex-* setting" check_settings "$README"
 expect_clean "the page names every command of the tests, the runner among them" check_commands "$README"
 expect_clean "the page makes no claim that something is planned" check_no_plans "$README"
 
@@ -158,8 +147,6 @@ rejects "an integration point left out is rejected" check_complete "integration-
   '/(integration-points\/IP6)/d'
 rejects "a quality text left out is rejected" check_complete "quality/benchmark.md is not linked" \
   's| and \[`quality/benchmark.md`\](quality/benchmark.md)||'
-rejects "a setting left out is rejected" check_settings "config/cortex-error-pause is not named" \
-  '/`config\/cortex-error-pause`/d'
 rejects "a file Cortex owns outside its folder left out is rejected" check_complete \
   ".github/workflows/cortex-sync-pstack.yml is not linked" 's| and \[`.github/workflows/cortex-sync-pstack.yml`\]([^)]*)||'
 rejects "the test runner left out is rejected" check_commands "bash cortex/tests/run.sh is not named" \

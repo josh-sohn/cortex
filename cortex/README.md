@@ -6,13 +6,13 @@ Upstream's files stay as upstream wrote them, except a few marked integration po
 Upstream's [README](../README.md) remains the guide to everything Cortex inherits.
 
 This page is the index of what this copy holds; a part appears here once it is in the copy.
-[`tests/readme-index.test.sh`](tests/readme-index.test.sh) fails when a script, document, quality text, setting, integration point, file Cortex owns outside this folder or command of the tests is missing from it, or when it names a path that does not exist.
+[`tests/readme-index.test.sh`](tests/readme-index.test.sh) fails when a script, document, quality text, integration point, file Cortex owns outside this folder or command of the tests is missing from it, or when it names a path that does not exist.
 
 ## What lives here
 
 | Path | Holds |
 | --- | --- |
-| [`README.md`](README.md) | This page: the layout, commands, settings, integration points and documentation index |
+| [`README.md`](README.md) | This page: the layout, commands, runbooks, integration points and documentation index |
 | [`bin/`](bin/) | The `cortex` launcher, its `cortex-<name>.sh` subcommands and the `cortex-<name>-lib.sh` libraries that other scripts source |
 | [`docs/`](docs/) | One documentation file per topic |
 | [`hooks/`](hooks/) | Sample git hooks for a development copy |
@@ -56,17 +56,23 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 - `bash cortex/tests/run.sh`, from the repository root, runs every topic's tests, each alone in a clean environment, and names each that failed; its `--help` gives its options.
 - `bash cortex/tests/<topic>.test.sh`, from the repository root, runs one topic's tests offline, prints one line per case and exits non-zero on any failure.
 
+## Runbooks
+
+The pages a person works from.
+A runbook gives each step with the check before, the exact command, what to read back and the way back; the last two pages are references, one for every setting and one for every decision that is still a person's.
+
+- Installation and activation: [`docs/activation.md`](docs/activation.md), which starts from the [cutover](docs/cutover.md).
+- Second-mate migration: [`docs/second-mates.md`](docs/second-mates.md).
+- Rollback: [each step's own way back](docs/activation.md#rollback), [one Cortex change](docs/cutover.md#roll-back-a-cortex-change) and [Cortex as a whole](docs/cutover.md#leave-cortex).
+- Maintenance: [`docs/maintenance.md`](docs/maintenance.md).
+- Reviewing an upstream update: [`docs/upstream-review.md`](docs/upstream-review.md).
+- Configuration: [`docs/configuration.md`](docs/configuration.md).
+- What still awaits publication, activation or approval: [`docs/pending.md`](docs/pending.md).
+
 ## Settings
 
-Each is a file in the home's ignored `config/` folder, like Firstmate's own settings.
-
-| Setting | What it does | Documented in |
-| --- | --- | --- |
-| `config/cortex-primary` | The harness the launcher starts | [launcher](docs/launcher.md) |
-| `config/cortex-private` | The pointer to the owner's private folder, which also holds the quality mode for each home and project | [private layer](docs/private-layer.md) |
-| `config/cortex-update-notice-dedupe` | Presence flag: the update notice repeat fix is on | [update notice](docs/update-notice.md) |
-| `config/cortex-error-pause` | Presence flag: the pause after error-ended turns is on | [error pause](docs/error-pause.md) |
-| `config/self-update-source` | Upstream's existing setting, holding `cortex main` once a home updates from Cortex | [cutover](docs/cutover.md) |
+[Configuration](docs/configuration.md) lists every setting Cortex reads: the files in a home's ignored `config/` folder, the private folder's files, the environment variables, the repository variable and label, and the records in the repository, each with its default and what removing it does.
+Without any of them a Cortex home behaves as a Firstmate home does.
 
 ## Integration points
 
@@ -91,17 +97,23 @@ Each is a file in the home's ignored `config/` folder, like Firstmate's own sett
 
 ## Documentation
 
+- [`docs/activation.md`](docs/activation.md): installing and activating Cortex in a home, one step and one home at a time, with the way back for each step.
 - [`docs/compatibility.md`](docs/compatibility.md): every identifier that keeps the Firstmate name, and why.
+- [`docs/configuration.md`](docs/configuration.md): every setting Cortex reads, its default, what it may hold and what removing it does.
 - [`docs/cutover.md`](docs/cutover.md): moving an installation onto Cortex, and back.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor and the update command.
+- [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
+- [`docs/pending.md`](docs/pending.md): the decisions, actions and checks that await publication, activation or approval, and the statements only a real run can confirm.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.
 - [`docs/quality-script.md`](docs/quality-script.md): the quality script's complete interface.
 - [`docs/quality-texts.md`](docs/quality-texts.md): the quality texts a worker reads.
 - [`docs/responsibilities.md`](docs/responsibilities.md): what Firstmate, Cortex, the quality practices and the validation pipeline each own, and which guarantees are enforced by code.
+- [`docs/second-mates.md`](docs/second-mates.md): what moves a second-mate home, what is done in each home, what never changes, and what to do with a home that lags, has diverged or is busy.
 - [`docs/spawn-hook.md`](docs/spawn-hook.md): the launch hook that adds the quality section to a ship worker's instructions.
 - [`docs/status.md`](docs/status.md): `cortex status` and what each of its lines means.
 - [`docs/sync.md`](docs/sync.md): the upstream sync and how a person reviews an update.
 - [`docs/update-notice.md`](docs/update-notice.md): the update notice repeat fix.
+- [`docs/upstream-review.md`](docs/upstream-review.md): reviewing a sync pull request from the original or from pstack, step by step, through to the merge and the homes.
 - [`docs/workflows.md`](docs/workflows.md): the GitHub workflows Cortex adds and the audit of the ones it inherits.

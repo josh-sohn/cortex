@@ -138,6 +138,8 @@ There is no lock and no state between runs other than the Cortex repository itse
 
 ## Reviewing an update
 
+This section is the short form; [reviewing an upstream update](upstream-review.md) gives every step with its command.
+
 ### Firstmate, ready
 
 1. Read the report and the pull request's commits.
