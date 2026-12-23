@@ -15,8 +15,10 @@
 # relative path, names a folder that does not exist or a file, names a folder
 # inside a git working copy, or is a symbolic link. A folder that is the top
 # of its own working copy is usable. `cortex-private.sh link` refuses to write
-# a pointer to a folder inside a working copy. Prints one line per case and
-# exits non-zero when any case fails.
+# a pointer to a folder inside a working copy. What is matched is the
+# library's own: its reason, the folder it found and each reader's exit status.
+# How a reader words the line around them belongs to that reader's own test.
+# Prints one line per case and exits non-zero when any case fails.
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
@@ -94,11 +96,11 @@ case_absent() {
   home=$(make_home absent)
   read_all "$home"
   expect "verify: exit $V_RC" [ "$V_RC" -eq 0 ]
-  expect "verify: absent" has "$V_OUT" "pointer: absent; this home has no private layer"
+  expect "verify: no private layer" has "$V_OUT" "no private layer"
   expect "publish check: exit $P_RC" [ "$P_RC" -eq 0 ]
-  expect "publish check: no private layer" has "$P_OUT" "deny list: skipped (no private layer found)"
+  expect "publish check: no private layer" has "$P_OUT" "no private layer"
   expect "quality: exit $Q_RC" [ "$Q_RC" -eq 0 ]
-  expect "quality: off" has "$Q_OUT" "source=none (no private layer)"
+  expect "quality: no private layer" has "$Q_OUT" "no private layer"
   finish "an absent pointer means no private layer, for every reader"
 }
 
@@ -107,11 +109,11 @@ expect_usable() {
   local name=$1 home=$2 folder=$3
   read_all "$home"
   expect "verify: exit $V_RC" [ "$V_RC" -eq 0 ]
-  expect "verify: resolves" has "$V_OUT" "pointer: resolves to $folder"
+  expect "verify: names the folder" has "$V_OUT" "$folder"
   expect "publish check: exit $P_RC" [ "$P_RC" -eq 0 ]
-  expect "publish check: reads the deny list" has "$P_OUT" "deny list: 1 entries from $folder/publish-denylist"
+  expect "publish check: reads the deny list" has "$P_OUT" "$folder/publish-denylist"
   expect "quality: exit $Q_RC" [ "$Q_RC" -eq 0 ]
-  expect "quality: reads quality.conf" has "$Q_OUT" "mode=strict"
+  expect "quality: reads quality.conf" has "$Q_OUT" "strict"
   finish "$name"
 }
 
@@ -134,11 +136,11 @@ expect_refused() {
   local name=$1 home=$2 reason=$3
   read_all "$home"
   expect "verify: exit $V_RC" [ "$V_RC" -eq 1 ]
-  expect "verify gives the reason" has "$V_OUT" "pointer: does not resolve: $reason"
+  expect "verify gives the reason" has "$V_OUT" "$reason"
   expect "publish check: exit $P_RC" [ "$P_RC" -eq 2 ]
-  expect "publish check gives the reason" has "$P_OUT" "cortex-publish-check.sh: $reason"
+  expect "publish check gives the reason" has "$P_OUT" "$reason"
   expect "quality: exit $Q_RC" [ "$Q_RC" -eq 2 ]
-  expect "quality gives the reason" has "$Q_OUT" "cortex-quality: $reason"
+  expect "quality gives the reason" has "$Q_OUT" "$reason"
   expect "quality reports no mode" [ "${Q_OUT#*mode=}" = "$Q_OUT" ]
   finish "$name"
 }

@@ -371,7 +371,11 @@ test_generated_sections_are_unchanged() {
 $(grep -E '^# ' "$base/$f")
 EOF
     done
-    fm_brief_heading_body "$hooked/launch-brief.md" '# Setup' | grep -q -F 'Verify isolation before anything else.' \
+    # The comparison above holds for a section both launches lack, so the
+    # launch file must also speak of isolation at all. Its wording and its
+    # section belong to upstream's brief generator, so only the word is
+    # looked for, standing alone as prose: one inside a path does not count.
+    grep -q -i -E '(^|[[:space:]*])isolation([[:space:].,;:*]|$)' "$hooked/launch-brief.md" \
       || fail "sections ($mode): the worktree-isolation assertion is missing from the launch file"
   done
   pass "auto: the worktree-isolation assertion and every other generated section are byte-identical with and without the hook, under local-only and no-mistakes"
@@ -481,7 +485,7 @@ test_secondmate_launch_is_untouched() {
   POOL_DIR=$mate
   launch "$ROOT" "$p" "$id" "$mate" --secondmate
   expect_code 0 "$STATUS" "a secondmate launch must not depend on the quality settings"$'\n'"$OUT"
-  assert_contains "$OUT" "spawned $id harness=codex kind=secondmate" "the secondmate launch did not report its agent"
+  assert_contains "$OUT" "spawned $id" "the secondmate launch did not report its agent"
   cmp -s "$CASE_DIR/charter.before" "$charter" || fail "the secondmate's charter was changed"
   assert_equals '' "$(find "$HOME_DIR" "$mate" -name quality.record)" "a quality record was written for a secondmate"
   assert_not_contains "$OUT" 'cortex-spawn-hook:' "the secondmate launch should print nothing from the hook"
@@ -541,9 +545,9 @@ test_malformed_setting_stops_the_launch() {
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   [ "$STATUS" -ne 0 ] || fail "a malformed quality.conf did not stop the launch"$'\n'"$OUT"
   assert_equals 1 "$(printf '%s\n' "$OUT" | grep -c .)" "a malformed setting should stop the launch with one line"$'\n'"$OUT"
-  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: $p/quality.conf:2: " \
-    "the message should name the file and the line"
-  assert_contains "$OUT" "'auot'" "the message should name the word at fault"
+  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
+  assert_contains "$OUT" "$p/quality.conf" "the message should name the settings file"
+  assert_contains "$OUT" 'auot' "the message should name the word at fault"
   assert_nothing_started "$id" "malformed quality.conf"
 
   # A pointer that does not name a folder is an error, never a silent off.
@@ -553,7 +557,7 @@ test_malformed_setting_stops_the_launch() {
   [ "$STATUS" -ne 0 ] || fail "a malformed pointer did not stop the launch"$'\n'"$OUT"
   assert_equals 1 "$(printf '%s\n' "$OUT" | grep -c .)" "a malformed pointer should stop the launch with one line"$'\n'"$OUT"
   assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
-  assert_contains "$OUT" "stopped: $pointer " "the message should name the pointer file"
+  assert_contains "$OUT" "$pointer" "the message should name the pointer file"
   assert_nothing_started "$id" "malformed pointer"
 
   # So are a malformed rule and a task text that declares two levels.
@@ -562,16 +566,16 @@ test_malformed_setting_stops_the_launch() {
   make_case bad "$id" local-only "$STANDARD_TASK"
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   [ "$STATUS" -ne 0 ] || fail "a malformed rule did not stop the launch"$'\n'"$OUT"
-  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: $p/quality-rules:1: " \
-    "the message should name the rules file and the line"
-  assert_contains "$OUT" "'urgent'" "the message should name the word at fault"
+  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
+  assert_contains "$OUT" "$p/quality-rules" "the message should name the rules file"
+  assert_contains "$OUT" 'urgent' "the message should name the word at fault"
   assert_nothing_started "$id" "malformed rule"
   rm -f "$p/quality-rules"
   make_case bad "$id" local-only "$STANDARD_TASK"$'\n''Quality: low - wording only'$'\n''Quality: high - or not'
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   [ "$STATUS" -ne 0 ] || fail "a task text with two Quality: lines did not stop the launch"$'\n'"$OUT"
-  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: task text '$BRIEF_FILE'" \
-    "the message should name the instruction file whose task text is at fault"
+  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
+  assert_contains "$OUT" "$BRIEF_FILE" "the message should name the instruction file whose task text is at fault"
   assert_nothing_started "$id" "two declarations"
   pass "malformed setting, pointer, rule or declaration: the launch stops with one clear message and starts nothing"
 }

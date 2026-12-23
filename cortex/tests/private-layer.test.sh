@@ -279,7 +279,8 @@ verify_reports_an_unresolved_pointer() {
   "$PRIV" verify mate1 > out
   rc=$?
   [ "$rc" = 1 ] || fail "exit $rc, want 1"
-  grep -q "pointer: does not resolve: .*names $P, which is not a directory" out || fail "pointer line: $(cat out)"
+  # The reason after the colon is cortex-private-lib.sh's; it names the folder.
+  grep -q "pointer: does not resolve: .*$P" out || fail "pointer line: $(cat out)"
   grep -q 'skill alpha: stale' out || fail "dangling links not reported: $(cat out)"
 }
 
