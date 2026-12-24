@@ -12,4 +12,4 @@ A bug fix adds `regression`: the check that failed for the reported reason befor
 Speed or size claims follow `{QUALITY}/benchmark.md`.
 Record each in `{TASK_DATA}/evidence.md` as `<item> | pass | <commit it ran on> | <command>`, or `<item> | n/a: <reason>` if it truly does not apply.
 `pass` means you ran it; reasoning alone is `unproven`.
-Before `done`, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level high --base <base>`, rerun what it calls stale, and report what still fails.
+Before every `done` or `paused` that reports finished work, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level high --base <base>`, rerun what it calls stale, and report what still fails.

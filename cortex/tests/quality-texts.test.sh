@@ -63,7 +63,7 @@ standard.md :: failing case first for a bug fix :: A bug fix adds `regression`: 
 standard.md :: no forced test where none is practical :: or why not and the closest runnable check
 standard.md :: the benchmark pointer :: Speed or size claims follow `{QUALITY}/benchmark.md`
 standard.md :: the required evidence :: Evidence items: verification
-standard.md :: the evidence check before done :: Before `done`, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level standard --base <base>` and report what still fails
+standard.md :: the evidence check before every report of finished work :: Before every `done` or `paused` that reports finished work, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level standard --base <base>` and report what still fails
 standard.md :: the diff floor :: or `{QUALITY_SCRIPT} floor --diff <base>...HEAD` then prints `level=high`,
 high.md :: the required evidence :: Evidence items: blast-radius, safety-fact, verification, twice-run, rollback
 high.md :: blast radius before editing :: `blast-radius`: before editing, list what this can break beyond what a search shows
@@ -84,7 +84,7 @@ high.md :: where evidence goes :: Record each in `{TASK_DATA}/evidence.md`
 high.md :: the evidence line format :: `<item> | pass | <commit it ran on> | <command>`
 high.md :: an item that does not apply :: `<item> | n/a: <reason>` if it truly does not apply
 high.md :: reasoning is not a pass :: `pass` means you ran it; reasoning alone is `unproven`
-high.md :: the evidence check before done :: Before `done`, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level high --base <base>`
+high.md :: the evidence check before every report of finished work :: Before every `done` or `paused` that reports finished work, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level high --base <base>`
 high.md :: stale evidence is rerun :: rerun what it calls stale, and report what still fails
 blast-radius.md :: beyond what a search shows :: The job is the breakage a search will not show
 blast-radius.md :: the safety fact :: Find the safety fact.
@@ -390,6 +390,11 @@ for level in $LEVELS; do
 done
 rejects check_items 'standard.md lacks the item "the benchmark pointer"' "a standard text without the benchmark pointer is rejected" \
   sub standard.md 's|{QUALITY}/benchmark.md|the benchmark file|'
+rejects check_items 'standard.md lacks the item "the evidence check before every report of finished work"' \
+  "a standard text that asks for the check before done alone is rejected" \
+  sub standard.md 's/Before every `done` or `paused` that reports finished work,/Before `done`,/'
+rejects check_items 'high.md lacks the item "the evidence check before every report of finished work"' \
+  "a high text that leaves out a paused report of finished work is rejected" sub high.md 's/ or `paused` that reports/ that reports/'
 rejects check_items 'high.md lacks the item "racing writers"' "a high text without a required item is rejected" \
   sub high.md 's/, race it against another writer//'
 rejects check_items 'benchmark.md lacks the item "repeats and variance"' "a reference file without a required item is rejected" \

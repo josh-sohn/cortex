@@ -4,5 +4,5 @@ Run the changed behavior itself, not a proxy, and record it in `{TASK_DATA}/evid
 A bug fix adds `regression`: the check that failed for the reported reason before the fix, or why not and the closest runnable check.
 Speed or size claims follow `{QUALITY}/benchmark.md`.
 Evidence items: verification
-Before `done`, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level standard --base <base>` and report what still fails.
+Before every `done` or `paused` that reports finished work, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level standard --base <base>` and report what still fails.
 If the code touches sign-in, permissions, secrets, money, schemas, migrations, data deletion, retries, concurrency, caches, shared interfaces, infrastructure or deployment, or `{QUALITY_SCRIPT} floor --diff <base>...HEAD` then prints `level=high`, append `working [at=<epoch>]: quality raised - <reason>` and follow `{QUALITY}/high.md`.

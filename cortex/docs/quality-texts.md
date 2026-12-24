@@ -34,6 +34,8 @@ A limit is a ceiling, not a target: a requirement is never dropped to save words
 - The surfaces the raise rule lists are the high-risk categories of `cortex/quality/rules.default` in plain words, so a worker's reading of the code and the script's rules look for the same things.
 - The low text names one file to read, `high.md`, and the high text names two reference files.
 - The standard and high texts carry the pointer to `benchmark.md`, because a task that claims speed or size is never low.
+- The evidence check is asked for before every `done` or `paused` that reports finished work, not before `done` alone.
+  A worker's first report of finished work is not always `done` and not always its last line: one told to hold a draft for approval reports it with `paused`, and a pipeline worker reports `done` more than once.
 - No text asks for a second reviewer: the validation pipeline is the only reviewer.
 
 ## Where each sentence group comes from
@@ -53,7 +55,7 @@ Upstream paths are relative to the `pstack/` directory recorded in `cortex/prove
 | --- | --- |
 | Run the changed behavior itself, not a proxy; an unrun check is `unproven` | `skills/principle-prove-it-works/SKILL.md`: verify the real thing, and a proxy or a self-report does not count. |
 | A bug fix adds `regression`, or says why not and records the closest runnable check | `skills/tdd/SKILL.md`: the failing-before and passing-after evidence, and its rule against forcing a test where none is practical. |
-| The evidence line with its commit, the required item, the check before `done` | Local: the script's evidence contract, whose idea that evidence covers a patch comes from `skills/poteto-mode/playbooks/shipping.md`. |
+| The evidence line with its commit, the required item, the check before every report of finished work | Local: the script's evidence contract, whose idea that evidence covers a patch comes from `skills/poteto-mode/playbooks/shipping.md`. |
 | The diff floor, as the raise rule's second condition | Local: the script's verdict on the real diff is the third chance to catch risk. |
 | The benchmark pointer and the raise rule | Local. |
 
@@ -71,7 +73,7 @@ Upstream paths are relative to the `pstack/` directory recorded in `cortex/prove
 | `rollback`: show it can be turned off or undone | Local: a way back that was never exercised is a hope, so the text asks for the run, not the statement. |
 | `n/a: <reason>` only when an item truly does not apply | Local: an item is answered, never skipped, and trivial cases stay cheap. |
 | `pass` means you ran it; reasoning alone is `unproven` | `skills/blast-radius/SKILL.md`: its five steps of certainty, reduced to the two results the check can read. |
-| The check before `done`, rerunning stale lines | Local: evidence has to match the revision being delivered. |
+| The check before every report of finished work, rerunning stale lines | Local: evidence has to match the revision being delivered. |
 
 ### blast-radius.md
 
