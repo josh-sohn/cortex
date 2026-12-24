@@ -384,7 +384,8 @@ test_auto_adds_one_section_at_the_declared_level() {
       "auto ($line): the record should keep the level the words alone imply"
     assert_equals "$("$BASH" "$QUALITY" floor --text "$CASE_DIR/brief.scaffolded" | grep '^match=')" "$(grep '^match=' "$RECORD")" \
       "auto ($line): the record should hold the quality script's match lines as printed"
-    assert_no_grep '^note=' "$RECORD" "auto ($line): the record holds a note about an ignored declaration"
+    placed "$(cat "$RECORD")" > "$TMP_ROOT/placed-record"
+    assert_no_grep '^note=' "$TMP_ROOT/placed-record" "auto ($line): the record holds a note about an ignored declaration"
     assert_grep 'delivery=no-mistakes' "$RECORD" "auto ($line): the record lacks the delivery mode"
     assert_grep 'home=main' "$RECORD" "auto ($line): the record lacks the home id"
     assert_not_contains "$(placed "$OUT")" 'notice: cortex-spawn-hook' "auto ($line): a pipeline launch was warned about"

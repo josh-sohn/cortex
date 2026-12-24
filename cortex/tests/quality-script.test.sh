@@ -68,6 +68,14 @@ placed() {
   printf '%s\n' "$text"
 }
 
+# placed_text <text>: the same for a text already in hand, such as a
+# command's output.
+placed_text() {
+  local text=$1
+  text=${text//"$T"/<tmp>}
+  printf '%s\n' "$text"
+}
+
 value() {  # <text> <key> - the value of the first <key>= line
   printf '%s\n' "$1" | sed -n "s/^$2=//p" | sed -n '1p'
 }
@@ -444,7 +452,7 @@ while IFS='|' read -r path level matched; do
   rule_line="match=standard path agent-instructions: $path"
   if ! has_line "$out" "level=$level" \
       || { [ "$matched" = yes ] && ! has_line "$out" "$rule_line"; } \
-      || { [ "$matched" = no ] && has_line "$out" "$rule_line"; }; then
+      || { [ "$matched" = no ] && has_line "$(placed_text "$out")" "$rule_line"; }; then
     ok=0
     detail="$detail
 $path: expected $level, agent-instructions match: $matched
@@ -1486,14 +1494,14 @@ OUT_RAISED=$OUT RC_RAISED=$RC
 } > "$TD/evidence.md"
 check_given "$Q" low
 if [ "$RC_BEFORE" -eq 0 ] && has_line "$OUT_BEFORE" "text=$TD/quality/low.md" \
-    && ! printf '%s\n' "$OUT_BEFORE" | grep -q '^raised=' \
+    && ! grep -q '^raised=' <<<"$(placed_text "$OUT_BEFORE")" \
     && [ "$RC_RAISED" -eq 1 ] && has_line "$OUT_RAISED" "raised=the change rewrites the sign-in redirect" \
     && has_line "$OUT_RAISED" "text=$TD/quality/high.md" && has_line "$OUT_RAISED" "item=safety-fact missing" \
     && has_line "$OUT_RAISED" "item=rollback missing" \
     && [ "$RC" -eq 0 ] && has_line "$OUT" "text=$TD/quality/high.md" \
     && [ "$(printf '%s\n' "$OUT" | sed -n '3p')" = "raised=the change rewrites the sign-in redirect" ] \
     && has_line "$OUT" "verdict=pass: 2 fresh, 1 n/a" \
-    && ! printf '%s\n' "$OUT" | grep -q -e '^item=raised' -e '^line='; then
+    && ! grep -q -e '^item=raised' -e '^line=' <<<"$(placed_text "$OUT")"; then
   pass "check: a raise line in the evidence file makes the file a high task's whatever level is named: the high text's items are required, and the line is printed and is no item"
 else
   fail "check: a raise line in the evidence file makes the file a high task's whatever level is named: the high text's items are required, and the line is printed and is no item" "rc=$RC_BEFORE
@@ -1550,7 +1558,7 @@ if [ "$RC_EMPTY" -eq 1 ] && has_line "$OUT_EMPTY" "raised=first thought" \
     && has_line "$OUT_EMPTY" "line=2 unreadable: a raise needs a reason, as in 'raised | <reason>'" \
     && [ "$RC_NONE" -eq 1 ] && has_line "$OUT_NONE" "raised=(no reason given)" && has_line "$OUT_NONE" "text=$QSABS/high.md" \
     && has_line "$OUT_NONE" "line=1 unreadable: a raise needs a reason, as in 'raised | <reason>'" \
-    && has_line "$OUT" "raised=the retry loop can send twice" && ! printf '%s\n' "$OUT" | grep -q '^line='; then
+    && has_line "$OUT" "raised=the retry loop can send twice" && ! grep -q '^line=' <<<"$(placed_text "$OUT")"; then
   pass "check: a raise line needs a reason, one without is unreadable and still makes the file a high task's, and the last reason given is the one printed"
 else
   fail "check: a raise line needs a reason, one without is unreadable and still makes the file a high task's, and the last reason given is the one printed" "rc=$RC_EMPTY
@@ -1566,7 +1574,7 @@ fi
   echo "raised the level because the retry loop can send twice"
 } > "$TD/evidence.md"
 check_given "$QS" standard
-if [ "$RC" -eq 1 ] && has_line "$OUT" "text=$TD/quality/standard.md" && ! printf '%s\n' "$OUT" | grep -q '^raised=' \
+if [ "$RC" -eq 1 ] && has_line "$OUT" "text=$TD/quality/standard.md" && ! grep -q '^raised=' <<<"$(placed_text "$OUT")" \
     && printf '%s\n' "$OUT" | grep -q '^line=2 unreadable: expected '; then
   pass "check: a sentence that starts with the word is not a raise line: it is unreadable and the level stays"
 else
