@@ -16,8 +16,8 @@
 #     names the quality script by {QUALITY_SCRIPT}, never by a path that
 #     depends on where the quality folder sits;
 #   - the low and standard texts each carry the raise rule once, for the same
-#     list of surfaces, the low text carries nothing else, and the high text
-#     carries no raise rule;
+#     list of surfaces, the low text carries nothing else, the high text
+#     carries no raise rule, and no text asks for a status line;
 #   - every file the provenance record lists as adapted carries its header.
 # A leading HTML comment block, with the blank lines right after it, is not part
 # of a level text, so words are counted and phrases looked for after it;
@@ -55,6 +55,8 @@ word_limit() { # <level>
 # The required items: <file> :: <item> :: <phrase the text must hold on one line>.
 ITEMS=$(cat <<'EOF'
 low.md :: the one file to read when risk is higher :: follow `{QUALITY}/high.md`
+low.md :: where a raise is recorded :: add `raised | <reason>` to `{TASK_DATA}/evidence.md`
+low.md :: the raise is named in the report of finished work :: and name the raise in that report
 low.md :: the diff floor :: or `{QUALITY_SCRIPT} floor --diff <base>...HEAD` prints `level=high` before you report finished work,
 standard.md :: verify the real thing :: Run the changed behavior itself, not a proxy
 standard.md :: where evidence goes :: record it in `{TASK_DATA}/evidence.md`
@@ -66,6 +68,8 @@ standard.md :: the benchmark pointer :: Speed or size claims follow `{QUALITY}/b
 standard.md :: the required evidence :: Evidence items: verification
 standard.md :: the evidence check before every report of finished work :: Before every `done` or `paused` that reports finished work, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level standard --base <base>` and report what still fails
 standard.md :: the diff floor :: or `{QUALITY_SCRIPT} floor --diff <base>...HEAD` then prints `level=high`,
+standard.md :: where a raise is recorded :: add `raised | <reason>` to `{TASK_DATA}/evidence.md`
+standard.md :: the raise is named in the report of finished work :: and name the raise in that report
 high.md :: the required evidence :: Evidence items: blast-radius, safety-fact, verification, twice-run, rollback
 high.md :: blast radius before editing :: `blast-radius`: before editing, list what this can break beyond what a search shows
 high.md :: the blast radius reference :: Method: `{QUALITY}/blast-radius.md`
@@ -217,7 +221,7 @@ check_script() { # <quality-dir>
 }
 
 # What marks the line that is the raise rule: what it tells a worker to record.
-RAISE_MARK='quality raised'
+RAISE_MARK='`raised | <reason>`'
 
 # The raise rule sends a worker to the high text. The low and standard texts
 # each hold it once, for the same list of surfaces, which is the rule's words
@@ -245,6 +249,11 @@ check_raise() { # <quality-dir>
       printf '%s.md: the raise rule lists other surfaces than the one in low.md\n' "$level"
       bad=1
     fi
+  done
+  # A status line wakes the supervising session, so no text asks for one.
+  for level in $LEVELS; do
+    ! level_text "$1/$level.md" | grep -q -F -e 'working [at=' ||
+      { printf '%s.md asks for a status line, which wakes the supervising session\n' "$level"; bad=1; }
   done
   count=$(level_text "$1/low.md" | grep -c -e .)
   [ "$count" -eq 2 ] || { printf 'low.md holds %s lines, not its heading and the raise rule alone\n' "$count"; bad=1; }
@@ -424,6 +433,13 @@ rejects check_raise 'standard.md has 0 raise rule lines' "a standard text withou
   sub standard.md "/$RAISE_MARK/d"
 rejects check_raise 'low.md has 2 raise rule lines' "a second raise rule in a level text is rejected" \
   sub low.md "/$RAISE_MARK/p"
+rejects check_raise 'standard.md asks for a status line, which wakes the supervising session' \
+  "a raise recorded as a status line is rejected" \
+  sub standard.md 's/add `raised | <reason>` to `{TASK_DATA}\/evidence.md`,/add `raised | <reason>` to `{TASK_DATA}\/evidence.md`, append `working [at=<epoch>]: quality raised`,/'
+rejects check_items 'low.md lacks the item "the raise is named in the report of finished work"' \
+  "a low text that does not have the raise named in the report is rejected" sub low.md 's/ and name the raise in that report//'
+rejects check_items 'standard.md lacks the item "where a raise is recorded"' \
+  "a standard text that records the raise somewhere else is rejected" sub standard.md 's|to `{TASK_DATA}/evidence.md`, follow|to your notes, follow|'
 rejects check_raise 'low.md holds 3 lines, not its heading and the raise rule alone' "a second sentence in the low text is rejected" \
   append low.md 'Evidence goes in `{TASK_DATA}/evidence.md`.'
 rejects check_raise 'high.md has 1 raise rule lines, and no level is above it' "a raise rule in the high text is rejected" \

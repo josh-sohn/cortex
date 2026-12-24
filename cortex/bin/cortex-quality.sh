@@ -25,7 +25,9 @@
 #            unreadable items are reported and exit 1; the required items
 #            come from the copy of the level's text in quality/ beside the
 #            evidence file when there is one, and from the stored text
-#            otherwise
+#            otherwise; a line `raised | <reason>` in the evidence file is
+#            a worker's raise of its level, and the file is then judged by
+#            the high text whatever --level names
 #
 # Levels are low, standard and high. Output is one `key=value` line per fact.
 #
@@ -848,6 +850,7 @@ cq_required_items() {  # <level-text-file> <level>
     item=${item%.}
     case $item in
       ''|-*|*[!a-z0-9-]*) set +f; die "level text '$file': evidence item '$item' must be lowercase letters, digits and hyphens" ;;
+      raised) set +f; die "level text '$file': 'raised' is the word of a raise line in the evidence file and cannot name an evidence item" ;;
     esac
     CQ_REQUIRED="$CQ_REQUIRED $item"
   done
@@ -871,6 +874,40 @@ cq_patch_id() {  # <repo> <base-commit> <commit>
   id=$(git -C "$1" diff --no-color --no-ext-diff --no-textconv --no-renames --binary \
         --src-prefix=a/ --dst-prefix=b/ "$mb" "$3" -- | git -C "$1" patch-id --stable | awk '{print $1}') || return 1
   printf '%s\n' "${id:-none}"
+}
+
+# A worker that raises its level says so in its evidence file, in a line
+# `raised | <reason>`: the word read as an item's is, after an optional list
+# marker and in any case. Sets CQ_RAISED to 1 when the file holds such a
+# line, and CQ_RAISED_REASON to the reason of the last one that gives one. A
+# file that is missing or cannot be read holds none; check reports that file
+# itself.
+cq_evidence_raise() {  # <evidence-file>
+  local line t
+  CQ_RAISED=0
+  CQ_RAISED_REASON=
+  [ -f "$1" ] && [ -r "$1" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    cq_trim "$line"
+    t=$CQ_TRIMMED
+    case $t in
+      ''|'#'*) continue ;;
+      '- '*|'* '*) t=${t#??} ;;
+    esac
+    case $t in
+      *'|'*) ;;
+      *) continue ;;
+    esac
+    cq_trim "${t%%|*}"
+    case $CQ_TRIMMED in
+      [rR][aA][iI][sS][eE][dD]) ;;
+      *) continue ;;
+    esac
+    CQ_RAISED=1
+    cq_trim "${t#*|}"
+    [ -z "$CQ_TRIMMED" ] || CQ_RAISED_REASON=$CQ_TRIMMED
+  done < "$1"
 }
 
 cmd_check() {
@@ -898,6 +935,10 @@ cmd_check() {
   [ -n "$base" ] || die_usage "check needs --base <ref>"
   cq_is_level "$level" || die_usage "check: unknown level '$level' (expected low, standard or high)"
   cq_git_repo "$repo"
+
+  # A raise makes the task high, whatever level the caller was told at launch.
+  cq_evidence_raise "$evidence"
+  [ "$CQ_RAISED" -eq 0 ] || level=high
 
   # The text the worker was given: render --references leaves a copy of the
   # level's text in quality/ beside the task's evidence file, and that copy is
@@ -930,7 +971,9 @@ cmd_check() {
     || die "base '$base' is not a commit in '$repo'"
   current=$(cq_patch_id "$repo" "$base_commit" "$head") \
     || die "cannot compute the patch id of HEAD against '$base' (no merge base?)"
-  printf 'head=%s\npatch=%s\ntext=%s\n' "$head" "$current" "$text_file"
+  printf 'head=%s\npatch=%s\n' "$head" "$current"
+  [ "$CQ_RAISED" -eq 0 ] || printf 'raised=%s\n' "${CQ_RAISED_REASON:-(no reason given)}"
+  printf 'text=%s\n' "$text_file"
   [ -z "$note" ] || printf 'note=%s\n' "$note"
 
   if [ ! -e "$evidence" ] && [ -z "$required" ]; then
@@ -959,6 +1002,12 @@ cmd_check() {
       cq_trim "${t%%|*}"
       item=$(cq_lower "$CQ_TRIMMED")
       rest=${t#*|}
+      # A raise line is no item: it set the level above, and needs its reason.
+      if [ "$item" = raised ]; then
+        cq_trim "$rest"
+        [ -n "$CQ_TRIMMED" ] || bad+=("line=$n unreadable: a raise needs a reason, as in 'raised | <reason>'")
+        continue
+      fi
       case $item in
         ''|-*|*[!a-z0-9-]*) bad+=("line=$n unreadable: item '$item' must be lowercase letters, digits and hyphens"); continue ;;
       esac

@@ -334,6 +334,7 @@ The level texts are owned by their own task; this script defines only the contra
 - Any other placeholder of the form `{NAME}`, in capitals, is an error, so a text and the script cannot drift apart silently.
 - A text that asks for evidence names the items on one line, `Evidence items: <id>, <id>, ...` (see `check`).
   It also tells the worker the evidence line format, because the worker never reads this document.
+  No item is named `raised`: that word starts a raise line (see "A raise").
 - The standard and high texts carry the benchmark pointer, `{QUALITY}/benchmark.md`, so a task with `benchmark=yes`, which is never `low`, always receives it.
 
 ## check
@@ -344,6 +345,7 @@ cortex-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <di
 
 Gives a verdict on a worker's evidence file: whether every required item has a passing line for the code being delivered.
 `--level` is the task's level, `--base` the branch the work started from and will land on, and `--repo` the worker's repository folder (default: the current directory).
+A raise line in the evidence file makes the level `high`, whatever `--level` names (see "A raise").
 
 ### Required items
 
@@ -387,9 +389,32 @@ twice-run | fail | 3f2a9c1e0b7d4a65 | bash tests/twice.test.sh
 - `<result>` is `pass`, `fail`, `stale` or `unproven`, read as lowercase.
 - `<commit>` is the full or abbreviated hexadecimal id printed by `git rev-parse HEAD` when the command ran, 7 to 64 characters.
   A symbolic name such as `HEAD` is refused, because it would always look fresh.
+- A raise line is `raised | <reason>`, with a non-empty reason; it is no item (see "A raise").
 - A line may start with `- ` or `* `, and blank lines and lines starting with `#` are ignored.
 - Any other line is unreadable: it is reported and fails the check, so no prose can stand in for evidence.
 - When an item has several lines, the last one counts, so a rerun is recorded by adding a line.
+
+### A raise
+
+A worker whose level text tells it to raise its level records that in its evidence file, in one line:
+
+```
+raised | the change rewrites the sign-in redirect
+```
+
+A file that holds such a line is the evidence of a high task, whatever level `--level` names.
+`check` reads the required items of the high text, found by the rule of "Which text is read", and prints one `raised=` line with the reason.
+A caller that passes the level a task was launched at, as the task's record holds it, therefore still gets the verdict for the level the work is held to.
+
+- The word is read as an item's is: in any case, and after an optional `- ` or `* `.
+- Everything after the first `|` is the reason. When several lines raise, the last reason given is the one printed.
+- A raise line without a reason is unreadable and fails the check, and the file is still judged as `high`.
+- A sentence about a raise, with no `|`, is not a raise line: it is unreadable like any other prose, and the level stays.
+- Because the word is taken, a level text that names `raised` as an evidence item is an error (exit 2).
+
+The raise is a line here and not a status line because every status line wakes the supervising session, and nothing read that line afterwards.
+The evidence file is where `check` and a reader of the task's folder already look.
+Nothing tells the supervising session at the moment of a raise: it learns of one from the worker's report of finished work, which the level texts ask to name the raise, and from this line.
 
 ### Freshness
 
@@ -404,6 +429,7 @@ A commit that does not exist, or an abbreviation that is ambiguous, is stale.
 | --- | --- |
 | `head=<commit>` | The `HEAD` commit checked against. |
 | `patch=<id\|none>` | The patch id at `HEAD`; `none` for an empty branch diff. |
+| `raised=<reason>` | Only when the evidence file holds a raise line: the file is judged as `high`. `(no reason given)` stands for a raise line without a reason. |
 | `text=<path>` | The level text the required items were read from: the copy beside the evidence file, or the stored text. |
 | `note=the stored text for <level> names other evidence items (<ids>) than this copy (<ids>)` | Only when a copy was read and the stored text names a different list; `none` stands for an empty list. |
 | `item=<id> fresh at <commit>` | A passing line for the current patch. |
@@ -432,8 +458,8 @@ The launch hook, the worker and a ready-claim gate use the subcommands together 
    `floor`, `benchmark` and the `match=` lines are kept in the task's record and decide nothing; `level` and `note` are not read.
 3. `render` the instruction file at that level, with `--task-data` set to the task's data folder and `--references` set to `quality` inside it, so every file the section names is one the worker may read, and `check` later finds the copy of the level's text beside the evidence file.
    On a relaunch it prints `render=present <level>` and changes nothing.
-4. Before calling the work ready, the worker runs `floor --diff <base>...HEAD`; a level above the recorded one means the work deserves the higher level's checks.
-5. `check <task-data>/evidence.md --level <level> --base <base>` gives the evidence verdict, by the copy of the level's text that step 3 left in `<task-data>/quality/`.
+4. Before calling the work ready, the worker runs `floor --diff <base>...HEAD`; a level above the recorded one means the work deserves the higher level's checks, and the worker writes a raise line into its evidence file.
+5. `check <task-data>/evidence.md --level <level> --base <base>` gives the evidence verdict, by the copy of the level's text that step 3 left in `<task-data>/quality/`, or by the copy of the high text there when the evidence file holds a raise line.
 
 What is mechanical here: `off` leaves instructions untouched, a launch needs a declared level with a reason, a section is added at most once, the floor from the paths and lines of a diff, and the evidence verdict on presence, results and freshness.
 What stays advisory: whether the declared level fits the task, whether its reason is a good one, and whether the worker ran what its evidence line says, since `check` can only read what was recorded.

@@ -1450,6 +1450,131 @@ $OUT_ALONE
 rc=$RC
 $OUT"
 fi
+
+# --- check: a level the worker raised -----------------------------------------
+
+# A worker that meets riskier code than its level expected writes one line,
+# `raised | <reason>`, into its evidence file. check then judges the file by
+# the high text, whatever level its caller names. The fixture's low text names
+# the high text, so a task launched at low has a copy of it.
+given_task raised low "$Q"
+echo "blast-radius | pass | $C3 | grep -rn lib.txt ." > "$TD/evidence.md"
+check_given "$Q" low
+OUT_BEFORE=$OUT RC_BEFORE=$RC
+{
+  echo "blast-radius | pass | $C3 | grep -rn lib.txt ."
+  echo "raised | the change rewrites the sign-in redirect"
+} > "$TD/evidence.md"
+check_given "$Q" low
+OUT_RAISED=$OUT RC_RAISED=$RC
+{
+  echo "blast-radius | pass | $C3 | grep -rn lib.txt ."
+  echo "- Raised | the change rewrites the sign-in redirect"
+  echo "safety-fact | pass | $C3 | bash tests/lib.test.sh"
+  echo "rollback | n/a: nothing to roll back"
+} > "$TD/evidence.md"
+check_given "$Q" low
+if [ "$RC_BEFORE" -eq 0 ] && has_line "$OUT_BEFORE" "text=$TD/quality/low.md" \
+    && ! printf '%s\n' "$OUT_BEFORE" | grep -q '^raised=' \
+    && [ "$RC_RAISED" -eq 1 ] && has_line "$OUT_RAISED" "raised=the change rewrites the sign-in redirect" \
+    && has_line "$OUT_RAISED" "text=$TD/quality/high.md" && has_line "$OUT_RAISED" "item=safety-fact missing" \
+    && has_line "$OUT_RAISED" "item=rollback missing" \
+    && [ "$RC" -eq 0 ] && has_line "$OUT" "text=$TD/quality/high.md" \
+    && [ "$(printf '%s\n' "$OUT" | sed -n '3p')" = "raised=the change rewrites the sign-in redirect" ] \
+    && has_line "$OUT" "verdict=pass: 2 fresh, 1 n/a" \
+    && ! printf '%s\n' "$OUT" | grep -q -e '^item=raised' -e '^line='; then
+  pass "check: a raise line in the evidence file makes the file a high task's whatever level is named: the high text's items are required, and the line is printed and is no item"
+else
+  fail "check: a raise line in the evidence file makes the file a high task's whatever level is named: the high text's items are required, and the line is printed and is no item" "rc=$RC_BEFORE
+$OUT_BEFORE
+rc=$RC_RAISED
+$OUT_RAISED
+rc=$RC
+$OUT"
+fi
+
+# The fixture's standard text does not name the high text, so a task launched
+# at standard has no copy of it, and after a raise the stored high text is read.
+QSABS=$(cd "$QS" && pwd)
+given_task raised-standard standard "$QS"
+{
+  echo "verification | pass | $C3 | bash tests/lib.test.sh"
+  echo "raised | the retry loop can send twice"
+} > "$TD/evidence.md"
+check_given "$QS" standard
+OUT_STORED=$OUT RC_STORED=$RC
+check_given "$QS" high
+if [ ! -e "$TD/quality/high.md" ] && [ "$RC_STORED" -eq 1 ] \
+    && has_line "$OUT_STORED" "raised=the retry loop can send twice" \
+    && has_line "$OUT_STORED" "text=$QSABS/high.md" && has_line "$OUT_STORED" "item=blast-radius missing" \
+    && has_line "$OUT_STORED" "item=verification fresh at $C3" \
+    && [ "$OUT" = "$OUT_STORED" ]; then
+  pass "check: after a raise with no copy of the high text beside the evidence file the stored high text is read, and naming high gives the same lines"
+else
+  fail "check: after a raise with no copy of the high text beside the evidence file the stored high text is read, and naming high gives the same lines" "rc=$RC_STORED
+$OUT_STORED
+rc=$RC
+$OUT"
+fi
+
+# A raise needs its reason. One without is unreadable, and the file is still
+# judged as high; of several, the last reason given is the one printed.
+{
+  echo "raised | first thought"
+  echo "raised |"
+  echo "verification | pass | $C3 | bash tests/lib.test.sh"
+} > "$TD/evidence.md"
+check_given "$QS" standard
+OUT_EMPTY=$OUT RC_EMPTY=$RC
+echo "raised |   " > "$TD/evidence.md"
+check_given "$QS" standard
+OUT_NONE=$OUT RC_NONE=$RC
+{
+  echo "raised | first thought"
+  echo "verification | pass | $C3 | bash tests/lib.test.sh"
+  echo "raised | the retry loop can send twice"
+} > "$TD/evidence.md"
+check_given "$QS" standard
+if [ "$RC_EMPTY" -eq 1 ] && has_line "$OUT_EMPTY" "raised=first thought" \
+    && has_line "$OUT_EMPTY" "line=2 unreadable: a raise needs a reason, as in 'raised | <reason>'" \
+    && [ "$RC_NONE" -eq 1 ] && has_line "$OUT_NONE" "raised=(no reason given)" && has_line "$OUT_NONE" "text=$QSABS/high.md" \
+    && has_line "$OUT_NONE" "line=1 unreadable: a raise needs a reason, as in 'raised | <reason>'" \
+    && has_line "$OUT" "raised=the retry loop can send twice" && ! printf '%s\n' "$OUT" | grep -q '^line='; then
+  pass "check: a raise line needs a reason, one without is unreadable and still makes the file a high task's, and the last reason given is the one printed"
+else
+  fail "check: a raise line needs a reason, one without is unreadable and still makes the file a high task's, and the last reason given is the one printed" "rc=$RC_EMPTY
+$OUT_EMPTY
+rc=$RC_NONE
+$OUT_NONE
+$OUT"
+fi
+
+# A sentence about a raise is prose like any other: unreadable, and no raise.
+{
+  echo "verification | pass | $C3 | bash tests/lib.test.sh"
+  echo "raised the level because the retry loop can send twice"
+} > "$TD/evidence.md"
+check_given "$QS" standard
+if [ "$RC" -eq 1 ] && has_line "$OUT" "text=$TD/quality/standard.md" && ! printf '%s\n' "$OUT" | grep -q '^raised=' \
+    && printf '%s\n' "$OUT" | grep -q '^line=2 unreadable: expected '; then
+  pass "check: a sentence that starts with the word is not a raise line: it is unreadable and the level stays"
+else
+  fail "check: a sentence that starts with the word is not a raise line: it is unreadable and the level stays" "rc=$RC
+$OUT"
+fi
+
+# The word is the raise line's, so no level text may name an item by it.
+QRV=$T/quality-reserved
+mkdir -p "$QRV"
+cp "$Q/rules.default" "$Q/low.md" "$Q/standard.md" "$Q/benchmark.md" "$QRV/"
+sed 's/^Evidence items: .*/Evidence items: blast-radius, raised/' "$Q/high.md" > "$QRV/high.md"
+check_given "$QRV" high "$E"
+if [ "$RC" -eq 2 ] && printf '%s' "$OUT" | grep -q -F -e "'raised' is the word of a raise line"; then
+  pass "check: a level text that names raised as an evidence item is refused"
+else
+  fail "check: a level text that names raised as an evidence item is refused" "rc=$RC
+$OUT"
+fi
 write_evidence "$C3"
 
 # --- level texts with a leading attribution block ---------------------------

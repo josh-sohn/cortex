@@ -31,6 +31,8 @@ A limit is a ceiling, not a target: a requirement is never dropped to save words
 - The raise rule is one line in the low text and one in the standard text, for the same list of surfaces.
   The high text has none: no level is above it, so the rule could never apply there.
 - The low text is its raise rule and nothing else.
+- A raise is recorded as the line `raised | <reason>` in the evidence file, which the evidence check reads, and named in the report of finished work, which is the only place the supervising session learns of it.
+  No text asks for a status line: each one wakes the supervising session, and a raise asks nothing of it.
 - Both raise rules name the script's reading of the real diff, `floor --diff`, as a second condition, to be run before finished work is reported.
   A verdict of `standard` on a low task's diff asks nothing: the low text has no rule for it.
 - The surfaces the raise rule lists are the high-risk categories of `cortex/quality/rules.default` in plain words, so a worker's reading of the code and the script's rules look for the same things.
@@ -127,8 +129,7 @@ A worker that raises its level reads the high text at the path its own section n
 When the launch hook delivered the section, that path is a copy in the task's data folder with every placeholder filled in, beside copies of the two reference files (`cortex/docs/quality-script.md`, "Reference copies").
 When a section was rendered without reference copies, the path is `high.md` as stored, with `{QUALITY}`, `{QUALITY_SCRIPT}` and `{TASK_DATA}` not filled in.
 `{QUALITY}` is then the folder that file is in, `{QUALITY_SCRIPT}` is the quality script its own section named, and `{TASK_DATA}/evidence.md` is the evidence file its own section named.
-The standard text gives all three rendered paths for that second case.
-The low text gives the first two, so a worker that raises from a low section rendered without reference copies has to find its evidence file itself; the launch hook always renders with them.
+The low and standard texts each give all three rendered paths for that second case.
 
 ## Changing a text
 

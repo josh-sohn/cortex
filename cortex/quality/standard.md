@@ -5,4 +5,4 @@ A bug fix adds `regression`: the check that failed for the reported reason befor
 Speed or size claims follow `{QUALITY}/benchmark.md`.
 Evidence items: verification
 Before every `done` or `paused` that reports finished work, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level standard --base <base>` and report what still fails.
-If the code touches sign-in, permissions, secrets, money, schemas, migrations, data deletion, retries, concurrency, caches, shared interfaces, infrastructure or deployment, or `{QUALITY_SCRIPT} floor --diff <base>...HEAD` then prints `level=high`, append `working [at=<epoch>]: quality raised - <reason>` and follow `{QUALITY}/high.md`.
+If the code touches sign-in, permissions, secrets, money, schemas, migrations, data deletion, retries, concurrency, caches, shared interfaces, infrastructure or deployment, or `{QUALITY_SCRIPT} floor --diff <base>...HEAD` then prints `level=high`, add `raised | <reason>` to `{TASK_DATA}/evidence.md`, follow `{QUALITY}/high.md` and name the raise in that report.
