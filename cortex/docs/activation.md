@@ -220,7 +220,7 @@ The read prints `mode=off` again, from the next launch on.
 ## Step 6. Create a home's switches
 
 A switch is an empty file in a home's `config/` folder; the private folder's `flags` file lists the ones chosen for each home.
-[Private layer](private-layer.md#switches-for-a-home) owns the command and what it refuses, and each switch's own documentation says what it changes: [Firstmate's configuration](../../docs/configuration.md) for Firstmate's, [error pause](error-pause.md) and [update notice](update-notice.md) for the two Cortex adds.
+[Private layer](private-layer.md#switches-for-a-home) owns the command and what it refuses, and each switch's own documentation says what it changes: [Firstmate's configuration](../../docs/configuration.md) for Firstmate's, [error pause](error-pause.md), [update notice](update-notice.md) and [fleet](fleet.md#the-second-level-text) for the three Cortex adds.
 
 Before: the home passed step 2 and step 4, and `flags` has the line for its id.
 Look first; this creates nothing:
@@ -251,7 +251,7 @@ After: the dry run again prints `present` for every switch, and a second `--appl
 
 - One home first: the home whose supervision you watch yourself, then the homes that hold workers, one at a time.
 - Watch before the next home: each switch through the event it is for.
-  For the two Cortex switches that is an update notice that repeats after a failed probe, and a run of turns that end in an API error.
+  For the three Cortex switches that is an update notice that repeats after a failed probe, a run of turns that end in an API error, and a read of the home by `cortex fleet status` from another machine.
   A switch is read where it is used, so creating or removing the file needs no restart unless its own documentation says so.
 
 The way back for one switch is the `rm` line the command printed when it created the file, with `SWITCH` set to its name:

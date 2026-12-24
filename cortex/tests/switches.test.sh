@@ -11,7 +11,11 @@
 # name the code also opens for its content, a name the primary mirrors into a
 # second mate's home, a path that is not an empty regular file, the two
 # switches that need a change the home's code does not carry, code that
-# differs from its commit, and a home outside git.
+# differs from its commit, and a home outside git. A test for a regular file
+# (-f) counts as a test of existence and a negated test for a symbolic link
+# may stand beside one, directly and through a variable; a negated link test
+# alone is no test of existence, and every other test of the path (-s, -d, -r,
+# -w, -x, a link test that is not negated) is refused.
 #
 # Every home is a fake repository under a temporary root, and every private
 # folder is a fake beside it. The last cases copy this checkout's own bin/ and
@@ -86,6 +90,29 @@ echo "prose names config/lab-prose and tests nothing"
 [ -e "$CONFIG/supervision-handoff-ack" ] && echo hand-back
 [ -e "$CONFIG/cortex-error-pause" ] && echo pause
 [ -e "$CONFIG/supervision-host-off" ] && echo "a switch the primary mirrors"
+if [ -f "$CONFIG/lab-regular" ] && [ ! -L "$CONFIG/lab-regular" ]; then echo "a regular file that is no link"; fi
+LAB_REGULAR="$CONFIG/lab-regular-by-variable"
+if [ -f "$LAB_REGULAR" ] && [ ! -L "$LAB_REGULAR" ]; then echo "the same through a variable"; fi
+[ ! -f "$CONFIG/lab-regular-negated" ] || echo "a negated test for a regular file"
+[ -e "$CONFIG/lab-not-h" ] && [ ! -h "$CONFIG/lab-not-h" ] && echo "the other spelling of the link test"
+[ -e "$CONFIG/lab-apart" ] || exit 0
+test ! -L "$CONFIG/lab-apart" || exit 1
+[ -s "$CONFIG/lab-sized" ] && echo "an empty file does not pass this"
+LAB_SIZED="$CONFIG/lab-sized-by-variable"
+[ -f "$LAB_SIZED" ] && [ -s "$LAB_SIZED" ] && echo "the same through a variable"
+[ -d "$CONFIG/lab-op-d" ] && echo "a folder"
+[ -r "$CONFIG/lab-op-r" ] && echo "a readable file"
+[ -w "$CONFIG/lab-op-w" ] && echo "a writable file"
+[ -x "$CONFIG/lab-op-x" ] && echo "a program"
+[ -f "$CONFIG/lab-link" ] && [ -L "$CONFIG/lab-link" ] && echo "a link is wanted here"
+[ -e "$CONFIG/lab-link-h" ] && [ -h "$CONFIG/lab-link-h" ] && echo "and here"
+LAB_LINK="$CONFIG/lab-link-by-variable"
+[ -f "$LAB_LINK" ] && [ -L "$LAB_LINK" ] && echo "the same through a variable"
+[ ! -L "$CONFIG/lab-no-link-only" ] && echo "nothing here asks whether the file exists"
+[ ! -h "$CONFIG/lab-no-h-only" ] && echo "nor here"
+LAB_NO_LINK="$CONFIG/lab-no-link-by-variable"
+[ ! -L "$LAB_NO_LINK" ] && echo "nor through a variable"
+[[ -f "$CONFIG/lab-compound" && ! -L "$CONFIG/lab-compound" ]] && echo "two tests in one compound test"
 EOF
 }
 
@@ -141,6 +168,10 @@ names_in() {
 
 # refused_whole <home> <expected reason>: a run with --apply exits 1, names
 # the reason, says nothing was created and changes nothing.
+# The words of the refusal for a line that uses the path in a way the rule
+# does not accept, between the name and the place.
+OTHER_USE='in another way than a test for existence (-e, -f), a negated test for a symbolic link or a comparison of file ages'
+
 refused_whole() {
   local before rc
   before=$(snapshot main mate1 mate2 private)
@@ -289,11 +320,63 @@ switch_the_code_does_not_read_is_refused() {
 setting_that_holds_content_is_refused() {
   make_fleet
   flags 'main lab-content'
-  refused_whole main "switch lab-content: refused: this home's code uses config/lab-content for more than a test of its existence (bin/lab-reader.sh line 13)"
+  refused_whole main "switch lab-content: refused: this home's code uses config/lab-content $OTHER_USE (bin/lab-reader.sh line 13)"
   flags 'main lab-tested-and-read'
-  refused_whole main "switch lab-tested-and-read: refused: this home's code uses config/lab-tested-and-read for more than a test of its existence (bin/lab-reader.sh line 14)"
+  refused_whole main "switch lab-tested-and-read: refused: this home's code uses config/lab-tested-and-read $OTHER_USE (bin/lab-reader.sh line 14)"
   flags 'main lab-variable-read'
-  refused_whole main "switch lab-variable-read: refused: this home's code uses config/lab-variable-read for more than a test of its existence (bin/lab-reader.sh line 15)"
+  refused_whole main "switch lab-variable-read: refused: this home's code uses config/lab-variable-read $OTHER_USE (bin/lab-reader.sh line 15)"
+  grep -q 'so an empty file is not shown to be a switch there$' out || fail "the reason does not say what follows: $(cat out)"
+}
+
+regular_file_test_counts_as_a_test_of_existence() {
+  make_fleet
+  # The test for a regular file with a negated link test beside it, directly
+  # and through a variable; the same negated; -h for -L; the two on two lines.
+  flags 'main lab-regular lab-regular-by-variable lab-regular-negated lab-not-h lab-apart'
+  before=$(snapshot main mate1 mate2 private)
+  "$PRIV" switches main > out 2> err || fail "the dry run: exit $?: $(cat out err)"
+  for name in lab-regular lab-regular-by-variable lab-regular-negated lab-not-h lab-apart; do
+    grep -qx "cortex-private.sh: switch $name: would create $PWD/main/config/$name" out || fail "$name: $(cat out)"
+  done
+  grep -q 'dry run: nothing was created; --apply would create 5 of 5 switches' out || fail "closing line: $(cat out)"
+  [ "$before" = "$(snapshot main mate1 mate2 private)" ] || fail "the dry run changed something"
+  "$PRIV" switches main --apply > out 2> err || fail "apply: exit $?: $(cat out err)"
+  # What it creates passes the two tests the accepted lines make.
+  for name in lab-regular lab-regular-by-variable lab-regular-negated lab-not-h lab-apart; do
+    [ -f "main/config/$name" ] && [ ! -L "main/config/$name" ] && [ ! -s "main/config/$name" ] ||
+      fail "$name is not an empty regular file that is no link"
+  done
+}
+
+test_an_empty_file_does_not_answer_is_refused() {
+  make_fleet
+  # A test for a file with content, for a folder, for a permission and for a
+  # symbolic link is each more than the file this command creates is known to
+  # answer, alone or beside a test of existence, directly or through a variable.
+  for pair in lab-sized:29 lab-sized-by-variable:30 lab-op-d:32 lab-op-r:33 lab-op-w:34 lab-op-x:35 \
+    lab-link:36 lab-link-h:37 lab-link-by-variable:38; do
+    name=${pair%%:*}
+    flags "main lab-direct $name"
+    refused_whole main "switch $name: refused: this home's code uses config/$name $OTHER_USE (bin/lab-reader.sh line ${pair##*:})"
+    grep -q 'refused: 1 of 2 switches' out || fail "$name: the count line: $(cat out)"
+    [ ! -e main/config/lab-direct ] || fail "$name: the good switch was created beside a refusal"
+  done
+  # A limit the private layer page states: the search does not take a compound
+  # test apart, so a real switch tested that way is refused too.
+  flags 'main lab-compound'
+  refused_whole main "switch lab-compound: refused: this home's code uses config/lab-compound $OTHER_USE (bin/lab-reader.sh line 44)"
+}
+
+negated_link_test_alone_is_not_a_test_of_existence() {
+  make_fleet
+  for name in lab-no-link-only lab-no-h-only; do
+    flags "main lab-direct $name"
+    refused_whole main "switch $name: refused: this home's code does not test config/$name for existence, so a file there switches nothing"
+    [ ! -e main/config/lab-direct ] || fail "$name: the good switch was created beside a refusal"
+  done
+  # Through a variable the same lone test leaves the variable untested.
+  flags 'main lab-no-link-by-variable'
+  refused_whole main "switch lab-no-link-by-variable: refused: this home's code uses config/lab-no-link-by-variable $OTHER_USE (bin/lab-reader.sh line 42)"
 }
 
 switch_the_primary_mirrors_is_refused_in_a_second_mate() {
@@ -434,11 +517,29 @@ make_real_home() {
 real_code_reads_the_cortex_switches() {
   make_real_home real
   # Each alone, so the pairing rule does not enter.
-  for name in cortex-error-pause cortex-update-notice-dedupe supervision-handoff-ack; do
+  for name in cortex-error-pause cortex-update-notice-dedupe supervision-handoff-ack cortex-fleet-text; do
     flags "main $name"
     "$PRIV" switches real > out 2> err || fail "$name: exit $?: $(cat out err)"
     grep -q "switch $name: would create" out || fail "$name is not read as a switch by this checkout's code: $(cat out)"
   done
+}
+
+# The four switches this checkout's code reads by a test of existence, in one
+# home's line: the fleet text switch, which its gate tests as a regular file
+# that is no link, no longer stops the other three, and the error pause may
+# share the home with the hand-back acknowledgement because this checkout's
+# code carries the change the pair needs.
+real_code_dry_run_names_all_four_switches() {
+  make_real_home real
+  flags 'main cortex-update-notice-dedupe cortex-error-pause supervision-handoff-ack cortex-fleet-text'
+  before=$(snapshot real private)
+  "$PRIV" switches real > out 2> err || fail "exit $?: $(cat out err)"
+  for name in cortex-update-notice-dedupe cortex-error-pause supervision-handoff-ack cortex-fleet-text; do
+    grep -qx "cortex-private.sh: switch $name: would create $PWD/real/config/$name" out || fail "$name: $(cat out)"
+  done
+  grep -q 'dry run: nothing was created; --apply would create 4 of 4 switches' out || fail "closing line: $(cat out)"
+  ! grep -q 'refused\|warning' out || fail "a refusal or a warning among the four: $(cat out)"
+  [ "$before" = "$(snapshot real private)" ] || fail "the dry run changed something"
 }
 
 real_code_refuses_settings_that_hold_content() {
@@ -467,6 +568,9 @@ for c in \
   name_that_is_not_one_file_name_is_refused \
   switch_the_code_does_not_read_is_refused \
   setting_that_holds_content_is_refused \
+  regular_file_test_counts_as_a_test_of_existence \
+  test_an_empty_file_does_not_answer_is_refused \
+  negated_link_test_alone_is_not_a_test_of_existence \
   switch_the_primary_mirrors_is_refused_in_a_second_mate \
   path_that_is_not_an_empty_file_is_refused \
   paired_switches_are_refused_without_the_change \
@@ -474,6 +578,7 @@ for c in \
   code_that_is_not_its_commit_is_refused \
   usage_errors \
   real_code_reads_the_cortex_switches \
+  real_code_dry_run_names_all_four_switches \
   real_code_refuses_settings_that_hold_content; do
   run_case "$c"
 done
