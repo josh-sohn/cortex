@@ -37,7 +37,7 @@ A limit is a ceiling, not a target: a requirement is never dropped to save words
   A verdict of `standard` on a low task's diff asks nothing: the low text has no rule for it.
 - The surfaces the raise rule lists are the high-risk categories of `cortex/quality/rules.default` in plain words, so a worker's reading of the code and the script's rules look for the same things.
 - The low text names one file to read, `high.md`, and the high text names two reference files.
-- The standard and high texts carry the pointer to `benchmark.md`, because a task that claims speed or size is never low.
+- The standard and high texts carry the pointer to `benchmark.md`, because those are the levels a task that claims speed or size belongs at; a task declared low gets no pointer, whatever its text claims.
 - The evidence check is asked for before every `done` or `paused` that reports finished work, not before `done` alone.
   A worker's first report of finished work is not always `done` and not always its last line: one told to hold a draft for approval reports it with `paused`, and a pipeline worker reports `done` more than once.
 - No text asks for a second reviewer: the validation pipeline is the only reviewer.

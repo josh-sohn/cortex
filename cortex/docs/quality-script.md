@@ -264,6 +264,7 @@ Its comments say which category each rule covers.
 
 A prompt, a skill or an instruction file reads as prose and changes behavior.
 The default path rule `agent-instructions` therefore rates a change to one `standard`, where the `documentation` rule alone would call it `low`.
+That changes the printed level only: the level texts tell a worker to act on `level=high` and on nothing lower, so to protect such paths, add a private rule at `high`.
 It knows such a text by a name that says what it is:
 
 - the instruction files the harnesses read, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `SKILL.md`, and anything under `.agents/`, `.claude/`, `.codex/` or `.cursor/`;
@@ -336,7 +337,7 @@ The level texts are owned by their own task; this script defines only the contra
 - A text that asks for evidence names the items on one line, `Evidence items: <id>, <id>, ...` (see `check`).
   It also tells the worker the evidence line format, because the worker never reads this document.
   No item is named `raised`: that word starts a raise line (see "A raise").
-- The standard and high texts carry the benchmark pointer, `{QUALITY}/benchmark.md`, so a task with `benchmark=yes`, which is never `low`, always receives it.
+- The standard and high texts carry the benchmark pointer, `{QUALITY}/benchmark.md`; a task declared `low` gets none, even when its text claims speed or size.
 
 ## check
 
