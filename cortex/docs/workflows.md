@@ -57,6 +57,8 @@ The firstmate job has no permission to push at all, which is why it reports thro
 - `tests` runs `bash cortex/tests/run.sh`, the one owner of running every `cortex/tests/*.test.sh`: it continues after a failure, and the job fails when any test failed or none was found.
   The runner's report goes to the log and the job summary, and each failed test file is an error annotation.
   It sets `CORTEX_TEST_REQUIRE_TOOLS=1`, so a test that would skip a case for a missing linter fails instead.
+  One case does not run there: the rehearsal's case that takes a worker copy from the pool needs the pool tool, `treehouse`, which the job does not install, so that case is skipped.
+  The runner counts a skipped case apart from the cases that ran, so the report says `1 skipped` beside that file and in the total; this is read from the files at this head and, like the rest, untested on GitHub.
 - `publish-check` runs the publish check with its public rules over the commits the change adds.
   It fetches the original's branch first and leaves that history out, because upstream's own commits are already public.
   Without that, a sync pull request would be refused for upstream's own test fixtures.

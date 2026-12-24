@@ -71,6 +71,23 @@ EOF
     silent)
       printf '#!/usr/bin/env bash\necho "nothing that looks like a case"\nexit 0\n'
       ;;
+    skipping)
+      # Two cases that ran, one of which only says the word, and two that did
+      # not: the directive in capitals and in small letters.
+      cat <<'EOF'
+#!/usr/bin/env bash
+echo "ok - skipping ran"
+echo "ok - skipping ran and says SKIP in its title"
+echo "ok - skipping needs a tool # SKIP the tool is not installed"
+echo "ok - skipping needs another # skip"
+EOF
+      ;;
+    only-skips)
+      printf '#!/usr/bin/env bash\necho "ok - only-skips needs a tool # SKIP not installed"\nexit 0\n'
+      ;;
+    failing-skip)
+      printf '#!/usr/bin/env bash\necho "ok - failing-skip first"\necho "not ok - failing-skip second"\necho "ok - failing-skip third # SKIP not installed"\nexit 1\n'
+      ;;
     sleeping)
       cat <<'EOF'
 #!/usr/bin/env bash
@@ -137,6 +154,45 @@ case $ERR in
     ;;
   *) not_ok "the output of each failed file, and only those, follows on stderr" "stderr: $ERR" ;;
 esac
+
+# --- skipped cases ----------------------------------------------------------------
+
+# A case line that carries the directive did not run, so it is no case that
+# passed: the runner counts it by itself, in the file's line and in the total.
+# The two expectations above hold the other half: a run without a skip prints
+# no word about skips.
+dir=$(fixture_root skips alpha skipping)
+run_fixture "$dir"
+expected='ok - alpha: 2 cases in Ns
+ok - skipping: 2 cases and 2 skipped in Ns
+total: 2 of 2 test files passed, 4 cases and 2 skipped, Ns'
+if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | without_seconds)" = "$expected" ] && [ -z "$ERR" ]; then
+  ok "a skipped case is counted apart from the cases that ran, in its file's line and in the total"
+else
+  not_ok "a skipped case is counted apart from the cases that ran, in its file's line and in the total" \
+    "exit $RC, stdout: $OUT, stderr: $ERR"
+fi
+
+dir=$(fixture_root only-skips only-skips)
+run_fixture "$dir"
+expected='ok - only-skips: 0 cases and 1 skipped in Ns
+total: 1 of 1 test files passed, 0 cases and 1 skipped, Ns'
+if [ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | without_seconds)" = "$expected" ]; then
+  ok "a file whose only case was skipped passes, and is reported as no case run and one skipped"
+else
+  not_ok "a file whose only case was skipped passes, and is reported as no case run and one skipped" "exit $RC, stdout: $OUT"
+fi
+
+dir=$(fixture_root failing-skip failing-skip lying)
+run_fixture "$dir"
+expected='not ok - failing-skip: exit 1, 1 of 2 cases failed and 1 skipped, in Ns
+not ok - lying: exit 0 but 1 of 2 cases failed, in Ns
+total: 0 of 2 test files passed, 4 cases and 1 skipped, Ns'
+if [ "$RC" -eq 1 ] && [ "$(printf '%s\n' "$OUT" | without_seconds)" = "$expected" ]; then
+  ok "a failed file says how many of its cases were skipped, and a file with none says nothing of skips"
+else
+  not_ok "a failed file says how many of its cases were skipped, and a file with none says nothing of skips" "exit $RC, stdout: $OUT"
+fi
 
 # --- the environment each test file gets ----------------------------------------
 

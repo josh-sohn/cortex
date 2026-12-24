@@ -23,8 +23,12 @@
 # with /bin/bash to run every test under the stock macOS bash 3.2.
 #
 # A test file passes when it exits 0, prints at least one "ok" case line and
-# prints no "not ok" line. Output: one line per test file, then a total, on
-# stdout; the output of each failed test file follows on stderr.
+# prints no "not ok" line. An "ok" line that carries the directive "# SKIP"
+# is a case that did not run: it is counted apart from the cases, never as
+# one that passed, and a file's line and the total say how many were skipped
+# whenever any was. A run without a skip prints no word about skips. Output:
+# one line per test file, then a total, on stdout; the output of each failed
+# test file follows on stderr.
 #
 # Exit status: 0 every test file passed; 1 one failed, or none was found;
 # 2 usage error.
@@ -163,22 +167,27 @@ start_one() {  # <index>
 
 # report_one <index>: prints the test file's line; returns 1 when it failed.
 report_one() {
-  local i=$1 topic rc secs passed failed
+  local i=$1 topic rc secs passed failed skipped skips=''
   topic=$(topic_of "${TESTS[i]}")
   read -r rc secs <"$RUN/$i.result" || { rc=1 secs=0; }
-  passed=$(grep -c '^ok ' "$RUN/$i.log")
+  # A case line that carries the directive "# SKIP", in either case, did not
+  # run. It is taken out of the cases that passed and counted by itself.
+  skipped=$(grep -c -E '^ok .*# [Ss][Kk][Ii][Pp]( |$)' "$RUN/$i.log")
+  passed=$(($(grep -c '^ok ' "$RUN/$i.log") - skipped))
   failed=$(grep -c '^not ok ' "$RUN/$i.log")
   CASES=$((CASES + passed + failed))
-  if [ "$rc" -eq 0 ] && [ "$failed" -eq 0 ] && [ "$passed" -gt 0 ]; then
-    printf 'ok - %s: %s cases in %ss\n' "$topic" "$passed" "$secs"
+  SKIPPED=$((SKIPPED + skipped))
+  [ "$skipped" -eq 0 ] || skips=" and $skipped skipped"
+  if [ "$rc" -eq 0 ] && [ "$failed" -eq 0 ] && [ "$((passed + skipped))" -gt 0 ]; then
+    printf 'ok - %s: %s cases%s in %ss\n' "$topic" "$passed" "$skips" "$secs"
     return 0
   fi
   if [ "$rc" -ne 0 ]; then
-    printf 'not ok - %s: exit %s, %s of %s cases failed, in %ss\n' \
-      "$topic" "$rc" "$failed" "$((passed + failed))" "$secs"
+    printf 'not ok - %s: exit %s, %s of %s cases failed%s, in %ss\n' \
+      "$topic" "$rc" "$failed" "$((passed + failed))" "$skips" "$secs"
   elif [ "$failed" -gt 0 ]; then
-    printf 'not ok - %s: exit 0 but %s of %s cases failed, in %ss\n' \
-      "$topic" "$failed" "$((passed + failed))" "$secs"
+    printf 'not ok - %s: exit 0 but %s of %s cases failed%s, in %ss\n' \
+      "$topic" "$failed" "$((passed + failed))" "$skips" "$secs"
   else
     printf 'not ok - %s: exit 0 but no case line was printed, in %ss\n' "$topic" "$secs"
   fi
@@ -186,6 +195,7 @@ report_one() {
 }
 
 CASES=0
+SKIPPED=0
 FAILED=()
 began=$SECONDS
 next=0
@@ -205,8 +215,10 @@ while [ "$i" -lt "$COUNT" ]; do
   i=$((i + 1))
 done
 
-printf 'total: %s of %s test files passed, %s cases, %ss\n' \
-  "$((COUNT - ${#FAILED[@]}))" "$COUNT" "$CASES" "$((SECONDS - began))"
+TOTAL_SKIPS=''
+[ "$SKIPPED" -eq 0 ] || TOTAL_SKIPS=" and $SKIPPED skipped"
+printf 'total: %s of %s test files passed, %s cases%s, %ss\n' \
+  "$((COUNT - ${#FAILED[@]}))" "$COUNT" "$CASES" "$TOTAL_SKIPS" "$((SECONDS - began))"
 for i in ${FAILED[@]+"${FAILED[@]}"}; do
   {
     printf -- '--- output of %s ---\n' "${TESTS[i]#"$ROOT"/}"
