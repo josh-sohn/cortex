@@ -11,7 +11,10 @@
 # cortex/docs/cutover.md and the pages in PAGES below. Each step is read out
 # of its page and run as written, in the primary home's folder unless the
 # page says otherwise, by that home's own scripts: the updater a step runs is
-# the installed home's bin/fm-update.sh, not this checkout's. The steps of
+# the installed home's bin/fm-update.sh, not this checkout's. A page that
+# tells the operator to type its commands with FM_HOME set has every one of
+# its blocks run that way, naming the home that page says (FM_HOME_PAGES
+# below); every other block runs with the variable unset. The steps of
 # the maintenance and upstream review pages run in a development copy of the
 # Cortex stand-in instead, where a block that runs cortex/tests/run.sh runs
 # the named tests of that copy. The last case fails when a page holds a
@@ -112,6 +115,29 @@ OUT=
 RC=
 RAN=' '
 
+# The pages that tell the operator to type every command with FM_HOME set, as
+# a worker's shell has it exported, and each names the home: the primary's
+# folder on the cutover and second-mate pages; on the activation page the
+# home the command is meant for, which is the home a block is handed as
+# ONE_HOME, the home a block is run in, and the primary otherwise. step and
+# its callers pass the variable, and RAN_WITHOUT_FM_HOME lists every block of
+# such a page that ran without it.
+FM_HOME_PAGES='cutover activation second-mates'
+RAN_WITHOUT_FM_HOME=
+
+page_asks_for_fm_home() {  # [<page>]
+  case " $FM_HOME_PAGES " in *" ${1:-$PAGE} "*) return 0 ;; esac
+  return 1
+}
+
+# A page asks when it tells the operator to type its commands, all of them,
+# with the variable set. One command's own note, as the maintenance page has
+# for the status report, is not such a sentence.
+page_text_asks_for_fm_home() {  # <page>
+  # shellcheck disable=SC2016  # backticks are Markdown here
+  grep -q -E 'commands? of this page.*`FM_HOME` set' "$ROOT/cortex/docs/$1.md"
+}
+
 # The command block directly under the marker <!-- rehearsed: <name> --> in the runbook.
 runbook_block() {  # <name>
   awk -v marker="<!-- rehearsed: $1 -->" '
@@ -147,7 +173,7 @@ block_at() {  # <line>
 
 # Run one runbook block as written, in a folder.
 step_in() {  # <folder> <block> [NAME=value...]
-  local block
+  local block arg named=0
   block=$(runbook_block "$2")
   if [ -z "$block" ]; then
     OUT="the runbook has no block named $2"
@@ -155,13 +181,32 @@ step_in() {  # <folder> <block> [NAME=value...]
     return 0
   fi
   RAN="$RAN$PAGE/$2 "
+  for arg in "${@:3}"; do
+    case $arg in FM_HOME=?*) named=1 ;; esac
+  done
+  if page_asks_for_fm_home && [ "$named" -eq 0 ]; then
+    RAN_WITHOUT_FM_HOME="$RAN_WITHOUT_FM_HOME $PAGE/$2"
+  fi
   OUT=$(cd "$1" && env "${@:3}" bash -euo pipefail -c "$block" 2>&1)
   RC=$?
 }
 
-# Run one runbook block as written, in an installation's primary home.
+# Run one runbook block as written, in an installation's primary home, with
+# FM_HOME naming the home its page says when the page asks for one.
 step() {  # <installation> <block> [NAME=value...]
-  step_in "$(primary_of "$1")" "${@:2}"
+  local primary meant arg
+  primary=$(primary_of "$1")
+  if ! page_asks_for_fm_home; then
+    step_in "$primary" "${@:2}"
+    return 0
+  fi
+  meant=$primary
+  if [ "$PAGE" = activation ]; then
+    for arg in "${@:3}"; do
+      case $arg in ONE_HOME=?*) meant=${arg#ONE_HOME=} ;; esac
+    done
+  fi
+  step_in "$primary" "$2" "FM_HOME=$meant" "${@:3}"
 }
 
 # A command typed by hand in a folder.
@@ -712,7 +757,7 @@ test_activation_launcher_link() {
   step main launcher-link "LINK_DIR=$links" LINK_NAME=cortex-home
   expect "the link: exit $RC" [ "$RC" -eq 0 ]
   expect "it is a link to the primary's launcher" [ "$(readlink "$links/cortex-home")" = "$primary/cortex/bin/cortex" ]
-  step_in "$WORLD" launcher-check "LINK_DIR=$links" LINK_NAME=cortex-home
+  step_in "$WORLD" launcher-check "FM_HOME=$primary" "LINK_DIR=$links" LINK_NAME=cortex-home
   expect "from another folder the link finds its home (exit $RC)" has "$OUT" "home: $primary"
   step main launcher-unlink "LINK_DIR=$links" LINK_NAME=cortex-home
   expect "the way back removes the link" absent "$links/cortex-home"
@@ -779,18 +824,18 @@ test_activation_quality_mode_home_by_home() {
 
   step main quality-on "PRIVATE_DIR=$private" HOME_ID=linked
   expect "one home on: exit $RC" [ "$RC" -eq 0 ]
-  step_in "$linked" quality-read HOME_ID=linked
+  step_in "$linked" quality-read "FM_HOME=$linked" HOME_ID=linked
   expect "that home, asked in its own folder, reads auto" has "$OUT" "mode=auto"
   expect "from its own line" has "$OUT" "source=home linked"
   step main quality-read HOME_ID=main
   expect "the main home still reads off" has "$OUT" "mode=off"
-  step_in "$(mate_home main clone)" quality-read HOME_ID=clone
+  step_in "$(mate_home main clone)" quality-read "FM_HOME=$(mate_home main clone)" HOME_ID=clone
   expect "another second mate still reads off" has "$OUT" "mode=off"
 
   step main quality-back "PRIVATE_DIR=$private" HOME_ID=linked
   expect "the way back: exit $RC" [ "$RC" -eq 0 ]
   expect "the file is the one line again" [ "$(cat "$private/quality.conf")" = "default off" ]
-  step_in "$linked" quality-read HOME_ID=linked
+  step_in "$linked" quality-read "FM_HOME=$linked" HOME_ID=linked
   expect "that home reads off again" has "$OUT" "mode=off"
   expect "no home's private folders changed with the mode" \
     [ "$(changed_paths "$ACTIVATION_AT_START" "$(snapshot_installation main)" | grep -c -v ' config/cortex-private$')" -eq 0 ]
@@ -1501,6 +1546,20 @@ test_runbook_and_rehearsal_agree() {
   finish "every command block of the runbook pages ($PAGES) was run by this rehearsal, exactly as written, except $unrehearsed that only the hosted repository or the validation pipeline can run"
 }
 
+test_blocks_run_with_fm_home_where_their_page_asks() {
+  local page
+  for page in $PAGES; do
+    if page_asks_for_fm_home "$page"; then
+      expect "$page is run with FM_HOME set, and its text does not ask for that" page_text_asks_for_fm_home "$page"
+    else
+      expect "$page tells the operator to set FM_HOME for its commands, and its blocks ran without it" \
+        fails page_text_asks_for_fm_home "$page"
+    fi
+  done
+  expect "these blocks of a page that asks for FM_HOME ran without it:$RAN_WITHOUT_FM_HOME" [ -z "$RAN_WITHOUT_FM_HOME" ]
+  finish "every block of a page that tells the operator to type its commands with FM_HOME set ($FM_HOME_PAGES) ran with it set to the home that page names, and no other page asks"
+}
+
 if ! rehearsal_choose_commits; then
   fail "the rehearsal cannot start: this checkout's history does not supply the commits it needs"
   exit 1
@@ -1571,6 +1630,7 @@ test_catch_up_past_the_base_blocks_the_cutover
 test_leaving_cortex_by_hand
 test_a_third_remote_changes_nothing
 test_nothing_reached_for_a_live_session
+test_blocks_run_with_fm_home_where_their_page_asks
 test_runbook_and_rehearsal_agree
 
 if [ "$FAILURES" -ne 0 ]; then
