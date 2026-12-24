@@ -6,7 +6,8 @@
 # Offline. Prints one line per case and exits non-zero when any case fails.
 #
 # The repository cases check this copy: the landing page and the compatibility
-# table exist, LICENSE is byte-identical to upstream's, the IP2 marker line is in
+# table exist, the landing page's list names the launcher and every command the
+# index reaches through it, LICENSE is byte-identical to upstream's, the IP2 marker line is in
 # AGENTS.md exactly once and opens its last section, and everything above it is
 # upstream's AGENTS.md unchanged, followed by the one blank line that separates
 # the Cortex section.
@@ -120,6 +121,48 @@ case_landing_page() {
     not_ok "$name" ".github/README.md does not link to cortex/README.md"
   elif ! grep -qF 'https://github.com/kunchenguid/firstmate' "$page"; then
     not_ok "$name" ".github/README.md does not name upstream's repository"
+  else
+    ok "$name"
+  fi
+}
+
+# index_commands <index>: the launcher, and each script the index reaches as a
+# command of its own, whose cell is `cortex <name>` and nothing more. A script
+# something else runs or sources is not listed.
+index_commands() {
+  printf 'launcher\n'
+  # shellcheck disable=SC2016  # backticks are Markdown in the index's rows
+  sed -n 's/^| \[`bin\/cortex-[a-z-]*\.sh`\]([^)]*) | `cortex \([a-z-]*\)` |$/\1/p' "$1"
+}
+
+# check_landing_list <landing page> <index>: print each of those the landing
+# page's section "What Cortex adds" does not name. That list is a summary in
+# prose, and this is the one thing the index states that a summary can be
+# held to. A name is looked for as a word, in any case, a hyphen read as a
+# blank.
+check_landing_list() {
+  local page=$1 index=$2 section name
+  section=$(awk '/^## / { inside = ($0 == "## What Cortex adds") } inside' "$page" \
+    | tr '[:upper:]' '[:lower:]' | tr -- '-' ' ')
+  index_commands "$index" | while IFS= read -r name; do
+    printf '%s\n' "$section" | grep -q -w -e "$(printf '%s' "$name" | tr -- '-' ' ')" || printf '%s\n' "$name"
+  done
+}
+
+case_landing_list() {
+  local name="the landing page's list names the launcher and every command the index reaches as cortex <name>"
+  local page=$ROOT/.github/README.md index=$ROOT/cortex/README.md missing broken
+  missing=$(check_landing_list "$page" "$index" | tr '\n' ' ')
+  # The same check on a copy of the page without the sentence that names the
+  # doctor, to show that it rejects a list that leaves a command out.
+  broken=$TMP_ROOT/landing-without-one-sentence.md
+  grep -v -w -F 'doctor' "$page" > "$broken"
+  if [ "$(index_commands "$index" | wc -l)" -lt 2 ]; then
+    not_ok "$name" "cortex/README.md reaches no script as cortex <name>, so nothing was checked"
+  elif [ -n "$missing" ]; then
+    not_ok "$name" ".github/README.md does not name: $missing"
+  elif ! check_landing_list "$broken" "$index" | grep -q -x doctor; then
+    not_ok "$name" "the check passed a copy of the page from which the line naming the doctor was removed"
   else
     ok "$name"
   fi
@@ -348,6 +391,7 @@ case_fixture_shallow() {
 }
 
 case_landing_page
+case_landing_list
 case_compatibility_table
 case_upstream_reference
 case_license

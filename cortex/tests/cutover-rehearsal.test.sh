@@ -1042,8 +1042,8 @@ add_sample_part() {  # <development copy>
   chmod +x "$1/cortex/bin/cortex-sample.sh"
 }
 
-# The lines the page's table asks for, each written in the form of a
-# neighbour's line and placed next to it.
+# The lines the page's table asks for and the registry tests of its block
+# hold, each written in the form of a neighbour's line and placed next to it.
 register_sample_part() {  # <development copy>
   local file
   file=$1/cortex/README.md

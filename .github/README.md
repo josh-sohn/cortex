@@ -5,11 +5,13 @@ It keeps Firstmate's orchestration as it is and adds a few things of its own on 
 
 ## What Cortex adds
 
-Cortex adds three things, and [`cortex/README.md`](../cortex/README.md) indexes the files of each that this copy holds:
+Cortex's three largest additions come first, and [`cortex/README.md`](../cortex/README.md) indexes the files of every part this copy holds:
 
 - an identity layer that calls the product Cortex in chat while every internal Firstmate name keeps working;
-- a quality layer that adds risk-scaled engineering guidance to worker instructions, chosen by a script rather than a model call;
+- a quality layer that adds engineering guidance to a worker's instructions at the risk level its task declares, by a script and with no model call of its own;
 - an upstream sync that proposes each Firstmate change for review and never merges one on its own.
+
+Beside them it adds two opt-in reliability changes, a private layer with its publish check, a launcher with a doctor and a status report, and a read-only fleet view of several machines.
 
 Cortex keeps its files under `cortex/` wherever GitHub and the agent harnesses allow, and marks each of its few edits to upstream files.
 
