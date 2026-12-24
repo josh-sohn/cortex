@@ -31,12 +31,12 @@ It is advice when it is text in a worker's instructions: a worker can skip it, a
 | The review, tests and lint of a change handed to the pipeline | Code, the pipeline's own | The pipeline |
 | With the quality layer off, a worker's instructions are byte for byte Firstmate's | Code: the [launch hook](spawn-hook.md) | Cortex |
 | The quality section is added once, at a ship worker's first launch | Code: the launch hook and the [quality script](quality-script.md) | Cortex |
-| The level comes from the configured minimum, the rules matched against the task text and a level the task may declare; a declared level lowers the rules' level only with a stated reason, and never below the minimum | Code computes it; whether the words describe the real risk, and whether a stated reason is a good one, nothing checks | Cortex |
+| The level is the one the task text declares in its `Quality:` line, which must give a reason, raised to the configured minimum; a ship launch without such a line is stopped, and what the rules match in the task text is recorded and decides nothing | Code requires the line and applies the minimum; whether the declared level fits the task, and whether its reason is a good one, nothing checks | Cortex |
 | Under `strict`, a high-level task in a delivery mode that does not run the pipeline is refused at launch | Code: the launch hook | Cortex |
 | Under `auto`, the same task is launched with a notice | Advice, to whoever launches it | Cortex |
-| A worker raises its level when the code touches a listed surface | Advice | The quality practices |
+| A worker raises its level when the code touches a listed surface or the script rates its diff high, records the raise as a line in its evidence file and names it in its report | Advice | The quality practices |
 | Blast radius, the safety fact, two shapes, the run-twice check, the rollback and the benchmark check | Advice | The quality practices |
-| The verdict on an evidence file: each required item has a passing line that still covers the current patch, or a reasoned `n/a` | Code, when someone runs `cortex-quality.sh check`; the required items are read from the copy of the level's text in the task's data folder when there is one, a file a worker can change, and the check prints which text it read | Cortex |
+| The verdict on an evidence file: each required item has a passing line that still covers the current patch, or a reasoned `n/a` | Code, when someone runs `cortex-quality.sh check`; the required items are read from the copy of the level's text in the task's data folder when there is one, a file a worker can change, and the check prints which text it read; a raise line in the evidence file makes that level high, whatever level the caller names | Cortex |
 | A worker runs the diff floor and the evidence check before it reports ready | Advice | The quality practices |
 | A worker ran what its evidence line says | Not checked: the check reads what was recorded | Nobody |
 | An unchanged patch is not reviewed a second time | Not enforced by anything: see [below](#an-unchanged-patch-can-be-reviewed-again) | The operator |
@@ -46,7 +46,7 @@ It is advice when it is text in a worker's instructions: a worker can skip it, a
 The launch hook copies the level's text and the files it names into the task's data folder, appends a `# Quality: <level>` section that names the copied files to the end of a worker's instructions, and writes the quality record; that is where the code stops.
 What the section asks for, a worker may do, do badly or skip.
 No Firstmate gate reads the quality record, the evidence file or the check's verdict: a ready claim is accepted or refused by Firstmate's own rule alone, with the quality layer on or off.
-`strict` adds one refusal, at launch, and nothing after it.
+The layer stops a launch in two cases, a task text that declares no level with a reason and, under `strict`, a high-level task outside the pipeline's delivery mode, and it stops nothing after the launch.
 So the layer raises what a careful worker does and leaves behind something a person can check.
 It is not a gate.
 A change that must not land without a check belongs in the pipeline's delivery mode, where the check is enforced.
@@ -96,7 +96,7 @@ What the gate lets cross to the machine that asked, and what each machine's SSH 
 Both layers can treat a change differently because of the paths it touches, and they do not agree on which paths those are.
 
 The quality script's path rules are regular expressions, matched without regard to case anywhere in a changed path, and its line rules read the changed lines themselves; [quality script](quality-script.md#rule-files) owns the format.
-At launch the `high` and `standard` path rules are also matched against the paths the task text names, so a named path can only raise the level.
+At launch the `high` and `standard` path rules are also matched against the paths the task text names; what they match is recorded with the task and does not set its level.
 A rule can therefore name a folder at any depth, or a word between separators inside a file name.
 The default rules use that for several classes of sensitive path, among them migrations, sign-in and permissions, secret files, money, caches, public contracts, CI and deployment.
 
@@ -125,7 +125,7 @@ What follows from it:
 - Which entries exist is the operator's choice, made in the pipeline's settings.
   Cortex ships none and applies none.
 - The two layers judge at different moments.
-  The level a worker is launched with comes from the task text, its words and the paths it names, before any diff exists, while the pipeline sees the diff.
+  The level a worker is launched with is the one its task text declares, before any diff exists, while the pipeline sees the diff.
   The quality script's own reading of the diff, `floor --diff`, is advice to run.
 
 These are the matcher's rules in pipeline version 1.106.

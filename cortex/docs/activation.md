@@ -197,6 +197,9 @@ cortex/bin/cortex-quality.sh resolve --home-id "$HOME_ID"
 
 It prints `mode=off` and `source=default`.
 
+Before a home leaves `off`, each project it works on that keeps behavior in text, such as prompts or reply templates, gets its text paths into the private folder's `quality-rules`.
+The default rules know such a file only by a generic name and rate any other text file as documentation; [quality script](quality-script.md#text-an-agent-is-told) owns the rule and the form of the line.
+
 Turn one home on:
 
 <!-- rehearsed: quality-on -->
@@ -206,9 +209,12 @@ printf 'home %s auto\n' "$HOME_ID" >> "$PRIVATE_DIR/quality.conf"
 
 After: the same read prints `mode=auto` and `source=home <id>` for that home, and still `mode=off` for every other home.
 The file is read at each launch, so nothing needs a restart, and a task that is already running keeps the instructions it has.
+From this step on, every ship launch under `auto` or `strict`, which is now every ship launch from that home, needs one line in its task text, `Quality: <low|standard|high> - <reason>`, and stops without it before anything is started.
+The one line the stop prints gives the format and says what each level is for, and [launch hook](spawn-hook.md#the-level-line) owns the rule.
+Instructions written before this step have no such line, so their first launch stops until one is added.
 
 - One home first: a home that launches ship workers often enough to show all three levels within days.
-- Watch before the next home: the line each launch prints, which names the level and the rule that chose it, and the `quality.record` in each task's data folder.
+- Watch before the next home: the line each launch prints, which names the level and the reason its line gave, and the `quality.record` in each task's data folder, which also keeps the level the task's words alone imply.
   Go on when the levels are the ones you would have chosen, and when a worker's evidence file shows the text was acted on.
 - A `project <name>` line does the same for one project in every home, and `strict` refuses a high-risk task outside the pipeline's delivery mode; try `strict` on one project only after `auto` has run there.
 
