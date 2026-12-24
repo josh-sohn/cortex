@@ -357,7 +357,7 @@ cortex_error_pause_turn_end() {
       # Text on stderr reaches the session only with the exit-2 continuation
       # this firing ends in, so a firing that ends silently has said nothing
       # and the next one prints the line again.
-      printf 'firstmate needs a person - the last automatic continuation ended in %s. A retry alone cannot repair that, so from now on one is made only every %s seconds until one is answered; supervision then resumes by itself, and queued wakes stay durable until then. Somebody has to look: %s\n' "$kind" "$pause" "$CORTEX_ERROR_PAUSE_HINT" >&2
+      printf 'Cortex needs a person - the last automatic continuation ended in %s. A retry alone cannot repair that, so from now on one is made only every %s seconds until one is answered; supervision then resumes by itself, and queued wakes stay durable until then. Somebody has to look: %s\n' "$kind" "$pause" "$CORTEX_ERROR_PAUSE_HINT" >&2
     fi
   fi
 

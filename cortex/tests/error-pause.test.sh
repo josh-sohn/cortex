@@ -439,7 +439,7 @@ test_a_stop_that_defers_to_a_parked_firing_still_resets() {
 # How many times the hook's output holds the one line for an error that needs
 # a person.
 person_lines() {  # <hook output>
-  printf '%s\n' "$1" | grep -c '^firstmate needs a person - ' || true
+  printf '%s\n' "$1" | grep -c '^Cortex needs a person - ' || true
 }
 
 # A sign-in failure is never given up on: supervision has to come back by
