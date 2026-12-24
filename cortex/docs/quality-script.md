@@ -260,6 +260,26 @@ An unknown class or kind, a bad label, an empty pattern, an invalid regular expr
 `rules.default` is generic and publishable: it names categories, never a project.
 Its comments say which category each rule covers.
 
+### Text an agent is told
+
+A prompt, a skill or an instruction file reads as prose and changes behavior.
+The default path rule `agent-instructions` therefore rates a change to one `standard`, where the `documentation` rule alone would call it `low`.
+It knows such a text by a name that says what it is:
+
+- the instruction files the harnesses read, `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` and `SKILL.md`, and anything under `.agents/`, `.claude/`, `.codex/` or `.cursor/`;
+- anything under a folder named `prompts`, `instructions`, `skills` or `agents`, in the singular or the plural, as in `instructions/session.md`;
+- a file ending in `.md`, `.mdx` or `.txt` whose name holds `prompt` or `instruction`, as in `config/system-prompt.md`.
+
+The price is that documentation kept under such a name, as in `docs/agents/overview.md`, is rated `standard` too.
+
+No default rule can know a text by a name only one project uses: a folder of reply templates, or a page an agent reads as its contract.
+Such a file ends in `.md`, so a change to it is rated `low`, as documentation.
+A project that keeps behavior in text names its text paths in `quality-rules` in the private layer, at `standard`, or at `high` where the text governs something consequential:
+
+```
+high path product-text (^|/)playbooks/
+```
+
 ## render
 
 ```

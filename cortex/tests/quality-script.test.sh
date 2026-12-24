@@ -414,6 +414,70 @@ else
   fail "B4: rules.default path rules classify one-line changes by path, not size" "$detail"
 fi
 
+# Text a running agent is told changes behavior, so the default rules do not
+# call it documentation where its folder or its file name says what it is. A
+# name that only resembles one, and a text folder with a name of a project's
+# own, stay documentation. Every name here is made up.
+ok=1 detail=
+n=0
+while IFS='|' read -r path level matched; do
+  n=$((n + 1))
+  repo=$T/agent-text-$n
+  new_repo "$repo"
+  mkdir -p "$(dirname "$repo/$path")"
+  printf 'Answer in one line.\n' > "$repo/$path"
+  commit_all "$repo" base
+  printf 'Answer in two lines.\n' > "$repo/$path"
+  commit_all "$repo" change
+  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$repo" 2>&1)
+  rule_line="match=standard path agent-instructions: $path"
+  if ! has_line "$out" "level=$level" \
+      || { [ "$matched" = yes ] && ! has_line "$out" "$rule_line"; } \
+      || { [ "$matched" = no ] && has_line "$out" "$rule_line"; }; then
+    ok=0
+    detail="$detail
+$path: expected $level, agent-instructions match: $matched
+$out"
+  fi
+done <<'EOF'
+instructions/session.md|standard|yes
+instruction/greeting.md|standard|yes
+skills/triage/steps.md|standard|yes
+skill/reply/outline.mdx|standard|yes
+agents/mail/outline.md|standard|yes
+agent/notes.md|standard|yes
+prompts/system.md|standard|yes
+prompt/assistant.md|standard|yes
+config/system-prompt.md|standard|yes
+notes/review_instructions.mdx|standard|yes
+texts/reply-prompts.txt|standard|yes
+src/app/view.py|standard|no
+docs/guide.md|low|no
+README.md|low|no
+guides/skillset/steps.md|low|no
+archive-of-prompts/readme.md|low|no
+playbooks/renewal.md|low|no
+EOF
+if [ "$ok" -eq 1 ]; then
+  pass "rules.default: a change to text an agent is told, known by its folder or its file name, is standard and never documentation"
+else
+  fail "rules.default: a change to text an agent is told, known by its folder or its file name, is standard and never documentation" "$detail"
+fi
+
+# The last row above is a text folder with a name of one project's own: no
+# default rule can know it, and a private path rule names it.
+mkdir -p "$T/private-text-rules"
+printf 'high path product-text (^|/)playbooks/\n' > "$T/private-text-rules/quality-rules"
+OUT_WITH=$(CORTEX_QUALITY_DIR=$QR CORTEX_PRIVATE_DIR=$T/private-text-rules "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/agent-text-$n" 2>&1)
+OUT_WITHOUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/agent-text-$n" 2>&1)
+if has_line "$OUT_WITHOUT" "level=low" && has_line "$OUT_WITH" "level=high" \
+    && has_line "$OUT_WITH" "match=high path product-text: playbooks/renewal.md"; then
+  pass "rules.default: a text folder with a project's own name is documentation until a private path rule names it"
+else
+  fail "rules.default: a text folder with a project's own name is documentation until a private path rule names it" "$OUT_WITHOUT
+$OUT_WITH"
+fi
+
 text "$T/speed.txt" "Make the docs search faster; cut its latency in half."
 run floor --text "$T/speed.txt"
 LEVEL=$(value "$OUT" level)

@@ -64,7 +64,12 @@ high path deployment (^|/)(Dockerfile|Containerfile)([.-][^/]*)?$|(^|/)(docker-)
 
 # --- standard: changed paths that read as prose but change behavior ---------
 
-standard path agent-instructions (^|/)(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|(^|/)\.(agents|claude|codex|cursor)/|(^|/)prompts?/
+# Text a running agent is told, known by a name that says so: the instruction
+# files and folders of the harnesses, a folder named for prompts,
+# instructions, skills or agents, and a text file whose name holds "prompt"
+# or "instruction". A text folder with a name of one project's own is not
+# here and reads as documentation: that project lists it in its private rules.
+standard path agent-instructions (^|/)(AGENTS|CLAUDE|GEMINI|SKILL)\.md$|(^|/)\.(agents|claude|codex|cursor)/|(^|/)(prompts?|instructions?|skills?|agents?)/|(prompt|instruction)[^/]*\.(md|mdx|txt)$
 
 # --- low: changed paths -----------------------------------------------------
 
