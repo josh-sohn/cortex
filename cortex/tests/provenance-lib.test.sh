@@ -124,10 +124,10 @@ printf '{"schema": 1, "original": ' >"$W/cortex/provenance/firstmate.json"
 firstmate_fault "is not JSON" "cortex/provenance/firstmate.json is not valid JSON"
 firstmate_record 'del(.cortex.branch)'
 firstmate_fault "lacks a field" \
-  "cortex/provenance/firstmate.json must name original.repository, original.branch, cortex.repository and cortex.branch"
+  "cortex/provenance/firstmate.json must name original.repository, original.branch, cortex.repository and cortex.branch, each a non-empty string without spaces"
 firstmate_record '.original.branch = "ma in"'
 firstmate_fault "holds a space in a field" \
-  "cortex/provenance/firstmate.json must name original.repository, original.branch, cortex.repository and cortex.branch"
+  "cortex/provenance/firstmate.json must name original.repository, original.branch, cortex.repository and cortex.branch, each a non-empty string without spaces"
 firstmate_record '.cortex.branch = "-main"'
 firstmate_fault "names an option as a branch" "cortex/provenance/firstmate.json names '-main', which is not a branch name"
 firstmate_record '.original.branch = "a..b"'

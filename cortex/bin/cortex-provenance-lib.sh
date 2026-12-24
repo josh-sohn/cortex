@@ -136,7 +136,7 @@ cortex_provenance_firstmate() {  # <file> <shown>
       [.original.repository, .original.branch, .cortex.repository, .cortex.branch]
       | map(select(type == "string" and length > 0 and (explode | all(. > 32))))
       | if length == 4 then .[] else error("incomplete") end' "$file" 2>/dev/null); then
-    CORTEX_PROVENANCE_REASON="$shown must name original.repository, original.branch, cortex.repository and cortex.branch"
+    CORTEX_PROVENANCE_REASON="$shown must name original.repository, original.branch, cortex.repository and cortex.branch, each a non-empty string without spaces"
     return 1
   fi
   {
