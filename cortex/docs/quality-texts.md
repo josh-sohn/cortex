@@ -13,15 +13,16 @@ What is mechanical is the script's side: which level a task gets, that the secti
 
 | File | How it reaches a worker | Word limit |
 | --- | --- | --- |
-| `low.md` | appended to the instructions of a low-risk task | 45 |
-| `standard.md` | appended to the instructions of a standard task | 125 |
-| `high.md` | appended to the instructions of a high-risk task, or read by path after a raise | 255 |
+| `low.md` | appended to the instructions of a low-risk task | 50 |
+| `standard.md` | appended to the instructions of a standard task | 130 |
+| `high.md` | appended to the instructions of a high-risk task, or read by path after a raise | 250 |
 | `blast-radius.md` | read by path from the high text | none |
 | `benchmark.md` | read by path from the standard and high texts | none |
 
 `cortex/tests/quality-texts.test.sh` enforces the limits and every rule below that a script can check.
 A limit counts the appended text, so a leading comment header costs a worker nothing.
 A new sentence has to fit under the limit or displace an old one.
+A limit is a ceiling, not a target: a requirement is never dropped to save words, and a text is not padded to reach its limit.
 
 ## Rules the texts follow
 
@@ -51,7 +52,7 @@ Upstream paths are relative to the `pstack/` directory recorded in `cortex/prove
 | Sentence group | Source |
 | --- | --- |
 | Run the changed behavior itself, not a proxy; an unrun check is `unproven` | `skills/principle-prove-it-works/SKILL.md`: verify the real thing, and a proxy or a self-report does not count. |
-| A bug fix adds `regression`, or says why no failing check is practical and records the closest runnable one | `skills/tdd/SKILL.md`: the failing-before and passing-after evidence, and its rule against forcing a test where none is practical. |
+| A bug fix adds `regression`, or says why not and records the closest runnable check | `skills/tdd/SKILL.md`: the failing-before and passing-after evidence, and its rule against forcing a test where none is practical. |
 | The evidence line with its commit, the required item, the check before `done` | Local: the script's evidence contract, whose idea that evidence covers a patch comes from `skills/poteto-mode/playbooks/shipping.md`. |
 | The diff floor, as the raise rule's second condition | Local: the script's verdict on the real diff is the third chance to catch risk. |
 | The benchmark pointer and the raise rule | Local. |

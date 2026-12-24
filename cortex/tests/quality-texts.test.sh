@@ -46,9 +46,9 @@ LEVELS='low standard high'
 
 word_limit() { # <level>
   case $1 in
-    low) echo 45 ;;
-    standard) echo 125 ;;
-    high) echo 255 ;;
+    low) echo 50 ;;
+    standard) echo 130 ;;
+    high) echo 250 ;;
   esac
 }
 
@@ -60,7 +60,7 @@ standard.md :: where evidence goes :: record it in `{TASK_DATA}/evidence.md`
 standard.md :: the evidence line format :: `verification | pass | <commit it ran on> | <command>`
 standard.md :: an unrun check is not a pass :: an unrun check is `unproven`
 standard.md :: failing case first for a bug fix :: A bug fix adds `regression`: the check that failed for the reported reason before the fix
-standard.md :: no forced test where none is practical :: or why none is practical and the closest runnable check
+standard.md :: no forced test where none is practical :: or why not and the closest runnable check
 standard.md :: the benchmark pointer :: Speed or size claims follow `{QUALITY}/benchmark.md`
 standard.md :: the required evidence :: Evidence items: verification
 standard.md :: the evidence check before done :: Before `done`, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level standard --base <base>` and report what still fails
@@ -75,7 +75,7 @@ high.md :: how to pick the shape :: each piece of state has one owner and caller
 high.md :: existing callers :: existing callers keep working unless the task says otherwise
 high.md :: verify the real thing :: `verification`: run the changed behavior itself, not a proxy
 high.md :: failing case first for a bug fix :: A bug fix adds `regression`: the check that failed for the reported reason before the fix
-high.md :: no forced test where none is practical :: or why none is practical and the closest runnable check
+high.md :: no forced test where none is practical :: or why not and the closest runnable check
 high.md :: run twice and stop halfway :: `twice-run`: run it twice, stop it halfway and rerun
 high.md :: racing writers :: race it against another writer
 high.md :: the way back :: `rollback`: show it can be turned off or undone

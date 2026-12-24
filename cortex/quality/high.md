@@ -6,7 +6,7 @@ Method: `{QUALITY}/blast-radius.md`.
 `safety-fact`: name the one fact that makes this change safe and prove it by running real code that fails loudly if you are wrong.
 For an interface, schema or type others use, sketch two shapes and pick the one where each piece of state has one owner and callers need to know least; existing callers keep working unless the task says otherwise.
 `verification`: run the changed behavior itself, not a proxy.
-A bug fix adds `regression`: the check that failed for the reported reason before the fix, or why none is practical and the closest runnable check.
+A bug fix adds `regression`: the check that failed for the reported reason before the fix, or why not and the closest runnable check.
 `twice-run`: run it twice, stop it halfway and rerun, race it against another writer.
 `rollback`: show it can be turned off or undone.
 Speed or size claims follow `{QUALITY}/benchmark.md`.
