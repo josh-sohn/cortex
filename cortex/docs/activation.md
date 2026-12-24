@@ -212,6 +212,7 @@ The file is read at each launch, so nothing needs a restart, and a task that is 
 From this step on, every ship launch under `auto` or `strict`, which is now every ship launch from that home, needs one line in its task text, `Quality: <low|standard|high> - <reason>`, and stops without it before anything is started.
 The one line the stop prints gives the format and says what each level is for, and [launch hook](spawn-hook.md#the-level-line) owns the rule.
 Instructions written before this step have no such line, so their first launch stops until one is added.
+A scout promoted to a ship task is outside the layer, because promotion starts no launch: it gets no quality section, needs no line and meets no `strict` refusal, so launch high-risk work as a ship task.
 
 - One home first: a home that launches ship workers often enough to show all three levels within days.
 - Watch before the next home: the line each launch prints, which names the level and the reason its line gave, and the `quality.record` in each task's data folder, which also keeps the level the task's words alone imply.

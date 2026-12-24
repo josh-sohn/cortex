@@ -41,6 +41,8 @@ It is advice when it is text in a worker's instructions: a worker can skip it, a
 | A worker ran what its evidence line says | Not checked: the check reads what was recorded | Nobody |
 | An unchanged patch is not reviewed a second time | Not enforced by anything: see [below](#an-unchanged-patch-can-be-reviewed-again) | The operator |
 
+The rows that act at a launch do not reach a scout that is promoted to a ship task, because promotion starts no launch: such a task gets no quality section, needs no `Quality:` line and meets no `strict` refusal, so launch high-risk work as a ship task.
+
 ## The quality section is advice
 
 The launch hook copies the level's text and the files it names into the task's data folder, appends a `# Quality: <level>` section that names the copied files to the end of a worker's instructions, and writes the quality record; that is where the code stops.
