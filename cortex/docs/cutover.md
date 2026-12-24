@@ -30,6 +30,7 @@ It does not cover:
 
 - Work in a plain terminal, in the primary home's folder.
   If the shell has `FM_HOME` set, it must name this home.
+  A worker's shell has it set, to the home that launched the worker, and the updater and the doctor take their home from it, so type each command of this page with `FM_HOME` set to this folder.
 - Set `CORTEX_URL` to the address of the Cortex repository.
 - The steps need `git` and `jq`.
 - Run the blocks in order.

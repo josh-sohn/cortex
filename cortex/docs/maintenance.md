@@ -17,6 +17,7 @@ cortex/bin/cortex status
 
 [Status](status.md) owns what each line means and where its value comes from.
 Read it at the start of a working day and after every merge on the Cortex repository.
+Type it in the home's folder with `FM_HOME` set to that folder: a worker's shell has `FM_HOME` exported, naming the home that launched the worker, and the report reads the home it names.
 
 | The report says | Do |
 | --- | --- |
