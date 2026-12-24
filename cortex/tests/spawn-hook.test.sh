@@ -745,15 +745,20 @@ test_every_named_path_is_inside_the_task_data() {
     assert_equals "$( { cat "$REACHED_FILE"; printf '%s\n' "$UNIT_DATA/quality/$level.md"; } | sort -u)" \
       "$(find "$UNIT_DATA/quality" -type f | sort)" \
       "level $level: the copies in the task data folder are not exactly the level's text and the files the section leads to"
-    # A worker that raises its level follows the high text, so one of the
-    # copies the section leads to must be it.
+    # A worker that raises its level follows the high text, so below high one
+    # of the copies the section leads to must be it. The high text sends its
+    # worker to no other level.
     high_text=''
     while IFS= read -r path; do
       if fm_brief_heading_present "$path" '# Quality: high'; then
         high_text=$path
       fi
     done < "$REACHED_FILE"
-    [ -n "$high_text" ] || fail "level $level: the section leads to no copy of the high text, so a raise would leave the task data folder"
+    if [ "$level" = high ]; then
+      [ -z "$high_text" ] || fail "level high: the section leads to another copy of the high text, and no level is above it"
+    else
+      [ -n "$high_text" ] || fail "level $level: the section leads to no copy of the high text, so a raise would leave the task data folder"
+    fi
   done
   assert_equals 'low standard high ' "$levels" "the three lines should have covered all three levels"
   pass "every path a section names, at every level and in the high text a raise leads to, is inside the task data folder or is the quality script"

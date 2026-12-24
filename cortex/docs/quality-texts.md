@@ -21,13 +21,15 @@ What is mechanical is the script's side: which level a task gets, that the secti
 
 `cortex/tests/quality-texts.test.sh` enforces the limits and every rule below that a script can check.
 A limit counts the appended text, so a leading comment header costs a worker nothing.
-Each level text sits at its limit, so a new sentence has to displace an old one.
+A new sentence has to fit under the limit or displace an old one.
 
 ## Rules the texts follow
 
 - A text says what to do and what evidence to leave, in imperative sentences a worker can act on with the task and the repository alone.
 - A level text names an evidence item by the id the worker writes in the evidence file, so the instruction and the checked line share one word.
-- The raise rule is one line, identical in all three level texts, and it starts with "Below high" so that it asks nothing of a worker already at that level.
+- The raise rule is one line in the low text and one in the standard text, for the same list of surfaces.
+  The high text has none: no level is above it, so the rule could never apply there.
+- The low text is its raise rule and nothing else.
 - The surfaces the raise rule lists are the high-risk categories of `cortex/quality/rules.default` in plain words, so a worker's reading of the code and the script's rules look for the same things.
 - The low text names one file to read, `high.md`, and the high text names two reference files.
 - The standard and high texts carry the pointer to `benchmark.md`, because a task that claims speed or size is never low.
@@ -42,8 +44,7 @@ Upstream paths are relative to the `pstack/` directory recorded in `cortex/prove
 
 | Sentence group | Source |
 | --- | --- |
-| The raise rule | Local: the worker's own reading of the code is the second chance to catch risk the task words did not show. |
-| Where evidence goes and which script verifies it | Local: a worker that raises may read `high.md` unrendered, so its own section has to give both paths. |
+| The raise rule | Local: the worker's own reading of the code is the second chance to catch risk the task's line did not show. |
 
 ### standard.md
 
@@ -52,7 +53,7 @@ Upstream paths are relative to the `pstack/` directory recorded in `cortex/prove
 | Run the changed behavior itself, not a proxy; an unrun check is `unproven` | `skills/principle-prove-it-works/SKILL.md`: verify the real thing, and a proxy or a self-report does not count. |
 | A bug fix adds `regression`, or says why no failing check is practical and records the closest runnable one | `skills/tdd/SKILL.md`: the failing-before and passing-after evidence, and its rule against forcing a test where none is practical. |
 | The evidence line with its commit, the required item, the check before `done` | Local: the script's evidence contract, whose idea that evidence covers a patch comes from `skills/poteto-mode/playbooks/shipping.md`. |
-| The diff floor before `done` | Local: the script's verdict on the real diff is the third chance to catch risk. |
+| The diff floor, as the raise rule's second condition | Local: the script's verdict on the real diff is the third chance to catch risk. |
 | The benchmark pointer and the raise rule | Local. |
 
 ### high.md
@@ -121,12 +122,13 @@ A worker that raises its level reads the high text at the path its own section n
 When the launch hook delivered the section, that path is a copy in the task's data folder with every placeholder filled in, beside copies of the two reference files (`cortex/docs/quality-script.md`, "Reference copies").
 When a section was rendered without reference copies, the path is `high.md` as stored, with `{QUALITY}`, `{QUALITY_SCRIPT}` and `{TASK_DATA}` not filled in.
 `{QUALITY}` is then the folder that file is in, `{QUALITY_SCRIPT}` is the quality script its own section named, and `{TASK_DATA}/evidence.md` is the evidence file its own section named.
-The low and standard texts each give all three rendered paths for that second case.
+The standard text gives all three rendered paths for that second case.
+The low text gives the first alone, so a worker that raises from a low section rendered without reference copies has to find the script and its evidence file itself; the launch hook always renders with them.
 
 ## Changing a text
 
 1. Edit the text, one sentence per line.
 2. Update the item table in `cortex/tests/quality-texts.test.sh` when a required phrase changes.
-3. Keep the raise rule identical in the three level texts.
+3. Keep the raise rule's list of surfaces the same in the low and the standard text, and keep the rule out of the high text.
 4. Update the header and `cortex/provenance/pstack.json` together when an upstream source is added or dropped.
 5. Run `bash cortex/tests/quality-texts.test.sh`.

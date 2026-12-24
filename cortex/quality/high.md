@@ -13,4 +13,3 @@ Speed or size claims follow `{QUALITY}/benchmark.md`.
 Record each in `{TASK_DATA}/evidence.md` as `<item> | pass | <commit it ran on> | <command>`, or `<item> | n/a: <reason>` if it truly does not apply.
 `pass` means you ran it; reasoning alone is `unproven`.
 Before `done`, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level high --base <base>`, rerun what it calls stale, and report what still fails.
-Below high, if the code touches sign-in, permissions, secrets, money, schemas, migrations, data deletion, retries, concurrency, caches, shared interfaces, infrastructure or deployment, append `working [at=<epoch>]: quality raised - <reason>` and follow `{QUALITY}/high.md`.

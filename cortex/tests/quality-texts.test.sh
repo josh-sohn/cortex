@@ -12,10 +12,12 @@
 #   - each level text is within its word limit;
 #   - each text carries its required items (the table below);
 #   - each level text names only quality files that exist, the low text names
-#     one file to read, the high text at most two reference files, and each
-#     names the quality script by {QUALITY_SCRIPT}, never by a path that
-#     depends on where the quality folder sits;
-#   - the same raise rule is in all three level texts;
+#     one file to read, the high text at most two reference files, and none
+#     names the quality script by a path that depends on where the quality
+#     folder sits: the standard and high texts name it by {QUALITY_SCRIPT};
+#   - the low and standard texts each carry the raise rule once, for the same
+#     list of surfaces, the low text carries nothing else, and the high text
+#     carries no raise rule;
 #   - every file the provenance record lists as adapted carries its header.
 # A leading HTML comment block, with the blank lines right after it, is not part
 # of a level text, so words are counted and phrases looked for after it;
@@ -53,8 +55,6 @@ word_limit() { # <level>
 # The required items: <file> :: <item> :: <phrase the text must hold on one line>.
 ITEMS=$(cat <<'EOF'
 low.md :: the one file to read when risk is higher :: follow `{QUALITY}/high.md`
-low.md :: where evidence goes :: evidence goes in `{TASK_DATA}/evidence.md`
-low.md :: the evidence check script :: `{QUALITY_SCRIPT} check` verifies it
 standard.md :: verify the real thing :: Run the changed behavior itself, not a proxy
 standard.md :: where evidence goes :: record it in `{TASK_DATA}/evidence.md`
 standard.md :: the evidence line format :: `verification | pass | <commit it ran on> | <command>`
@@ -64,7 +64,7 @@ standard.md :: no forced test where none is practical :: or why none is practica
 standard.md :: the benchmark pointer :: Speed or size claims follow `{QUALITY}/benchmark.md`
 standard.md :: the required evidence :: Evidence items: verification
 standard.md :: the evidence check before done :: Before `done`, run `{QUALITY_SCRIPT} check {TASK_DATA}/evidence.md --level standard --base <base>` and report what still fails
-standard.md :: the diff floor :: if `{QUALITY_SCRIPT} floor --diff <base>...HEAD` prints `level=high`, the rule below applies
+standard.md :: the diff floor :: or `{QUALITY_SCRIPT} floor --diff <base>...HEAD` then prints `level=high`,
 high.md :: the required evidence :: Evidence items: blast-radius, safety-fact, verification, twice-run, rollback
 high.md :: blast radius before editing :: `blast-radius`: before editing, list what this can break beyond what a search shows
 high.md :: the blast radius reference :: Method: `{QUALITY}/blast-radius.md`
@@ -205,29 +205,50 @@ EOF
 check_script() { # <quality-dir>
   local level bad=0
   for level in $LEVELS; do
+    ! level_text "$1/$level.md" | grep -q -F -e 'cortex-quality' ||
+      { printf '%s.md names the quality script by a path, not as {QUALITY_SCRIPT}\n' "$level"; bad=1; }
+  done
+  for level in standard high; do
     level_text "$1/$level.md" | grep -q -F -e '{QUALITY_SCRIPT}' ||
       { printf '%s.md does not name the quality script as {QUALITY_SCRIPT}\n' "$level"; bad=1; }
   done
   return "$bad"
 }
 
+# What marks the line that is the raise rule: what it tells a worker to record.
+RAISE_MARK='quality raised'
+
+# The raise rule sends a worker to the high text. The low and standard texts
+# each hold it once, for the same list of surfaces, which is the rule's words
+# up to the last comma before the first command or line it quotes. The high
+# text holds none: nothing is above it.
 check_raise() { # <quality-dir>
-  local level rule first='' count bad=0
-  for level in $LEVELS; do
-    count=$(level_text "$1/$level.md" | grep -c -F -e 'quality raised')
+  local level rule list first='' count bad=0
+  for level in low standard; do
+    count=$(level_text "$1/$level.md" | grep -c -F -e "$RAISE_MARK")
     [ "$count" -eq 1 ] || { printf '%s.md has %s raise rule lines, not one\n' "$level" "$count"; bad=1; continue; }
-    rule=$(level_text "$1/$level.md" | grep -F -e 'quality raised')
+    rule=$(level_text "$1/$level.md" | grep -F -e "$RAISE_MARK")
     case $rule in
       *'follow `{QUALITY}/high.md`'*) ;;
       *) printf '%s.md: the raise rule does not send the worker to {QUALITY}/high.md\n' "$level"; bad=1 ;;
     esac
+    list=${rule%%\`*}
+    list=${list%,*}
+    case $list in
+      'If the code touches '*) ;;
+      *) printf '%s.md: the raise rule does not start with the surfaces it is for\n' "$level"; bad=1; continue ;;
+    esac
     if [ "$level" = low ]; then
-      first=$rule
-    elif [ "$rule" != "$first" ]; then
-      printf '%s.md: the raise rule differs from the one in low.md\n' "$level"
+      first=$list
+    elif [ "$list" != "$first" ]; then
+      printf '%s.md: the raise rule lists other surfaces than the one in low.md\n' "$level"
       bad=1
     fi
   done
+  count=$(level_text "$1/low.md" | grep -c -e .)
+  [ "$count" -eq 2 ] || { printf 'low.md holds %s lines, not its heading and the raise rule alone\n' "$count"; bad=1; }
+  count=$(level_text "$1/high.md" | grep -c -F -e "$RAISE_MARK" -e 'follow `{QUALITY}/high.md`')
+  [ "$count" -eq 0 ] || { printf 'high.md has %s raise rule lines, and no level is above it\n' "$count"; bad=1; }
   return "$bad"
 }
 
@@ -290,6 +311,18 @@ append() {
   printf '%s\n' "$2" >> "$TMP/quality/$1"
 }
 
+# pad_to <file> <n>: add words to the end of one level text of the copy until it is <n> over its limit.
+pad_to() {
+  local level=${1%.md} words limit pad=''
+  words=$(level_text "$TMP/quality/$1" | wc -w | tr -d ' ')
+  limit=$(word_limit "$level")
+  while [ "$words" -lt $((limit + $2)) ]; do
+    pad="$pad extra"
+    words=$((words + 1))
+  done
+  sub "$1" "\$s/\$/$pad/"
+}
+
 # changed_copy <change> <file> <argument>: make a fresh copy of the texts and apply one change to it.
 changed_copy() {
   rm -rf "$TMP/quality"
@@ -333,7 +366,7 @@ accepts check_words "each level text is within its word limit"
 accepts check_items "each text carries its required items"
 accepts check_files "each level text names only quality files that exist"
 accepts check_script "each level text names the quality script by its placeholder"
-accepts check_raise "the same raise rule is in all three level texts"
+accepts check_raise "the low and standard texts carry the raise rule for the same surfaces, the low text nothing else, and the high text no raise rule"
 accepts check_headers "every adapted file carries its header"
 
 accepts check_words "words in the header are not counted" \
@@ -349,12 +382,12 @@ rejects check_contract 'unknown placeholder {ROOT}' "an unknown placeholder is r
   sub low.md 's|{QUALITY}/high.md|{ROOT}/quality/high.md|'
 rejects check_contract 'more than one' "a second evidence items line is rejected" \
   append high.md 'Evidence items: rollback'
-rejects check_words 'low.md has 46 words, over its limit of 45' "a low text over 45 words is rejected" \
-  sub low.md '$s/$/ extra/'
-rejects check_words 'standard.md has 126 words, over its limit of 125' "a standard text over 125 words is rejected" \
-  sub standard.md '$s/$/ extra/'
-rejects check_words 'high.md has 256 words, over its limit of 255' "a high text over 255 words is rejected" \
-  sub high.md '$s/$/ extra/'
+for level in $LEVELS; do
+  limit=$(word_limit "$level")
+  accepts check_words "a $level text of $limit words is accepted" pad_to "$level.md" 0
+  rejects check_words "$level.md has $((limit + 1)) words, over its limit of $limit" "a $level text over $limit words is rejected" \
+    pad_to "$level.md" 1
+done
 rejects check_items 'standard.md lacks the item "the benchmark pointer"' "a standard text without the benchmark pointer is rejected" \
   sub standard.md 's|{QUALITY}/benchmark.md|the benchmark file|'
 rejects check_items 'high.md lacks the item "racing writers"' "a high text without a required item is rejected" \
@@ -363,20 +396,30 @@ rejects check_items 'benchmark.md lacks the item "repeats and variance"' "a refe
   sub benchmark.md 's/at least 5 times/a few times/'
 rejects check_files 'high.md names {QUALITY}/radius.md, which does not exist' "a named file that does not exist is rejected" \
   sub high.md 's|{QUALITY}/blast-radius.md|{QUALITY}/radius.md|'
-rejects check_files 'low.md names {QUALITY}/../bin/cortex-quality.sh, which is not a file in the quality folder' \
-  "a path that leaves the quality folder is rejected" sub low.md 's|{QUALITY_SCRIPT}|{QUALITY}/../bin/cortex-quality.sh|'
-rejects check_script 'low.md does not name the quality script as {QUALITY_SCRIPT}' \
-  "a level text that names the script by a path is rejected" sub low.md 's|{QUALITY_SCRIPT}|cortex/bin/cortex-quality.sh|'
+rejects check_files 'low.md names {QUALITY}/../quality/high.md, which is not a file in the quality folder' \
+  "a path that leaves the quality folder is rejected" sub low.md 's|{QUALITY}/high.md|{QUALITY}/../quality/high.md|'
+rejects check_script 'standard.md names the quality script by a path, not as {QUALITY_SCRIPT}' \
+  "a level text that names the script by a path is rejected" sub standard.md 's|{QUALITY_SCRIPT}|cortex/bin/cortex-quality.sh|'
+rejects check_script 'high.md does not name the quality script as {QUALITY_SCRIPT}' \
+  "a high text that does not name the script is rejected" sub high.md 's|`{QUALITY_SCRIPT} check |`check |'
 rejects check_files 'low.md must name one file to read' "a second file to read in the low text is rejected" \
   append low.md 'See `{QUALITY}/benchmark.md`.'
 rejects check_files 'high.md names 3 reference files, more than two' "a third reference file in the high text is rejected" \
   append high.md 'See `{QUALITY}/standard.md`.'
-rejects check_raise 'standard.md: the raise rule differs' "a raise rule that differs between levels is rejected" \
-  sub standard.md '/quality raised/s/caches, //'
-rejects check_raise 'high.md has 0 raise rule lines' "a level text without the raise rule is rejected" \
-  sub high.md '/quality raised/d'
+rejects check_raise 'standard.md: the raise rule lists other surfaces than the one in low.md' \
+  "a raise rule whose surfaces differ between the two levels is rejected" sub standard.md "/$RAISE_MARK/s/caches, //"
+rejects check_raise 'standard.md has 0 raise rule lines' "a standard text without the raise rule is rejected" \
+  sub standard.md "/$RAISE_MARK/d"
+rejects check_raise 'low.md has 2 raise rule lines' "a second raise rule in a level text is rejected" \
+  sub low.md "/$RAISE_MARK/p"
+rejects check_raise 'low.md holds 3 lines, not its heading and the raise rule alone' "a second sentence in the low text is rejected" \
+  append low.md 'Evidence goes in `{TASK_DATA}/evidence.md`.'
+rejects check_raise 'high.md has 1 raise rule lines, and no level is above it' "a raise rule in the high text is rejected" \
+  append high.md 'If the code touches secrets, follow `{QUALITY}/high.md`.'
 rejects check_raise 'does not send the worker to {QUALITY}/high.md' "a raise rule that names no high text is rejected" \
-  sub low.md '/quality raised/s|follow `{QUALITY}/high.md`|raise the level|'
+  sub low.md "/$RAISE_MARK/"'s|follow `{QUALITY}/high.md`|raise the level|'
+rejects check_raise 'low.md: the raise rule does not start with the surfaces it is for' \
+  "a raise rule that does not start with its surfaces is rejected" sub low.md "/$RAISE_MARK/s/^If the code touches/When the change reaches/"
 rejects check_headers 'cortex/quality/high.md has no leading comment header' "an adapted file without a header is rejected" \
   sub high.md '1d'
 rejects check_headers 'cortex/quality/standard.md: the header does not name skills/tdd/SKILL.md' \
