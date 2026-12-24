@@ -77,11 +77,16 @@
 #       file made there is overwritten or removed, so it belongs in the primary;
 #     - the home's code does not treat config/<name> as a switch. It does when
 #       a tracked script under bin/ or cortex/bin/ tests that file for
-#       existence, as in [ -e "$CONFIG/<name>" ], directly or through a variable
-#       the same script gives that path, and no line that is not a comment
-#       uses the path in any other way than such a test or a comparison of
-#       file ages (-ot, -nt). A name no script tests is a file nobody reads,
-#       and a name a script also opens holds content an empty file lacks;
+#       existence with -e or -f, as in [ -e "$CONFIG/<name>" ], directly or
+#       through a variable the same script gives that path, and no line that
+#       is not a comment uses the path in any other way than such a test, a
+#       negated test for a symbolic link ([ ! -L ... ] or [ ! -h ... ]) or a
+#       comparison of file ages (-ot, -nt). Those are the uses the empty
+#       regular file this command creates is known to answer as a switch. A
+#       negated link test is not a test for existence, and a name no script
+#       tests for existence is a file that switches nothing. Any other test
+#       (-s, -d, -r, -w, -x, and -L or -h without the negation) and any line
+#       that opens the path may ask for more than an empty regular file;
 #     - <home>/config/<name> exists and is not an empty regular file;
 #     - the home would hold both supervision-handoff-ack and cortex-error-pause
 #       while its cortex/bin/cortex-error-pause-lib.sh sets no
@@ -502,8 +507,10 @@ PAIR_CHANGE_RE='^[^#]*FM_SUPERVISION_HANDOFF_RETRY_SECONDS='
 # "$home/config/x" read this way; prose such as config/x does not.
 SQ="'"
 CONFIG_DIR_RE="[\$][^[:space:]\"$SQ]*[Cc][Oo][Nn][Ff][Ii][Gg][^/[:space:]\"$SQ]*/"
-# A test for existence and a comparison of ages, up to the path they take.
-EXISTS_RE="(\\[|test)[[:space:]]+(![[:space:]]+)?-e[[:space:]]+\"?"
+# A test for existence, a negated test for a symbolic link and a comparison of
+# ages, each up to the path it takes.
+EXISTS_RE="(\\[|test)[[:space:]]+(![[:space:]]+)?-[ef][[:space:]]+\"?"
+NOLINK_RE="(\\[|test)[[:space:]]+![[:space:]]+-[Lh][[:space:]]+\"?"
 AGE_RE="[[:space:]]-(ot|nt)[[:space:]]+\"?"
 NAME_END_RE="([^A-Za-z0-9._-]|\$)"
 
@@ -522,17 +529,17 @@ count_matches() {
 }
 
 # only_tested <text> <operand>: every place the line names the operand is the
-# path of an existence test or of an age comparison. Sets TESTED=1 when one of
-# them is an existence test.
+# path of an existence test, of a negated link test or of an age comparison.
+# Sets TESTED=1 when one of them is an existence test.
 only_tested() {
   local text=$1 operand=$2
-  [ "$(count_matches "$text" "$operand")" = "$(count_matches "$text" "($EXISTS_RE|$AGE_RE)$operand")" ] || return 1
+  [ "$(count_matches "$text" "$operand")" = "$(count_matches "$text" "($EXISTS_RE|$NOLINK_RE|$AGE_RE)$operand")" ] || return 1
   [ "$(count_matches "$text" "$EXISTS_RE$operand")" = 0 ] || TESTED=1
 }
 
 # variable_is_switch <home> <file> <variable>: every use of the variable in
-# the file is an existence test or an age comparison, and one is an existence
-# test.
+# the file is an existence test, a negated link test or an age comparison, and
+# one is an existence test.
 variable_is_switch() {
   local home=$1 file=$2 var=$3 use='' text=''
   local ref="[\$][{]?${var}[}]?\"?([^A-Za-z0-9_]|\$)"
@@ -566,14 +573,14 @@ switch_read() {
     elif [[ $text =~ $assign ]] && variable_is_switch "$home" "$file" "${BASH_REMATCH[3]}"; then
       tested=1
     else
-      SWITCH_REASON="this home's code uses config/$name for more than a test of its existence ($file line ${rest%%:*}), so an empty file is not a switch there"
+      SWITCH_REASON="this home's code uses config/$name in another way than a test for existence (-e, -f), a negated test for a symbolic link or a comparison of file ages ($file line ${rest%%:*}), so an empty file is not shown to be a switch there"
       return 1
     fi
   done <<EOF
 $(code_lines "$home" "$path$NAME_END_RE" bin cortex/bin)
 EOF
   if [ "$tested" = 0 ]; then
-    SWITCH_REASON="this home's code does not test config/$name for existence, so nothing there reads the file"
+    SWITCH_REASON="this home's code does not test config/$name for existence, so a file there switches nothing"
     return 1
   fi
 }

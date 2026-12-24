@@ -7,6 +7,17 @@ The rehearsal has no live session, so everything this page says about a running 
 A second mate keeps its name, its home, its charter and its work when the installation moves to Cortex.
 This page says what moves its home, what has to be done in each home, what never changes, how to check a home, and what to do with one that is behind, has diverged, is in the middle of a task or lives on another machine.
 
+It covers the time from the cutover on.
+A second mate whose home runs Cortex code while the primary still runs the original is not covered, and three things about it are read from Firstmate's code, `bin/fm-ff-lib.sh` and `bin/fm-home-seed.sh`, and not from a run:
+
+- The primary compares that home with its own commit before each launch of the second mate and, while it holds the second mate's launch record, at each session start and in each update; it finds the home diverged, moves nothing, and writes a record under `state/.secondmate-update-reconcile/` in the primary.
+- Nothing removes that record when the second mate is retired: only a later comparison that finds the home on the primary's commit clears it.
+- Firstmate's seed script clones the primary's code into a home folder that does not exist yet and clones each project into that home the same way, and it registers a project it cloned itself with the validation pipeline when that project is delivered through the pipeline.
+  A home folder and a project folder made first are used as they are; such a project must then already hold the pipeline's remote, or the seed stops.
+
+Run the commands of this page in the primary home's folder, with `FM_HOME` set to that folder.
+A worker's shell has `FM_HOME` exported, naming the home that launched the worker, and the doctor and the updater take their home from it and not from the folder they are run in.
+
 ## What moves a second-mate home
 
 One thing: the update, run in the primary home, as [`updatecortex`](launcher.md#the-update-command-updatecortex) or its legacy name.
@@ -145,3 +156,11 @@ It is read from the updater's own description of a remote home.
 
 Create it as a clone of the primary at a path you name, never from the worker pool, which cuts copies from the original's head; [cutover](cutover.md#after-the-cutover) has the reason.
 Then give it its lines in the private folder's files and do steps 4 and 6 of activation in its home.
+
+## A second home that is not a second mate
+
+Never run a second home that has no parent against a project the main home also holds, unless every command of that home runs with `TREEHOUSE_ROOT` set to a pool folder of its own, as Firstmate's lab script `bin/fm-live-lab.sh` does.
+Such a home is a root home, as the main home is, and a root home keeps the worker pool's default folder, where a project's pool is named from the repository's name and its origin address alone: two clones of one origin share one pool.
+Each root home takes the lock that guards the pool's slots in its own `state/` folder, so the two homes do not wait for each other.
+A root home's terminal workspace is labelled `firstmate`, and its tmux session is named `firstmate` unless Firstmate itself runs inside tmux, so the two homes' workers stand under one name as well.
+This is read from Firstmate's code, `bin/fm-wake-lib.sh` and the two files under `bin/backends/`, and not from a run.

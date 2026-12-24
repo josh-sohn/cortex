@@ -205,10 +205,21 @@ script_value() {  # <key> [private-dir]
     | sed -n "s/^$1=//p"
 }
 
+# placed <text>: the text with the path of this run's temporary folder
+# written as <tmp>. A check that a word is not in a launch's output, or that a
+# copy holds no unfilled placeholder, reads this text: both name paths under
+# that folder, and a word in the name of a folder the run was given is not a
+# word of the hook's.
+placed() {
+  local text=$1
+  text=${text//"$TMP_ROOT"/<tmp>}
+  printf '%s\n' "$text"
+}
+
 # Asserts that a refused launch started nothing and changed nothing.
 assert_nothing_started() {  # <id> <label>
   local id=$1 label=$2
-  assert_not_contains "$OUT" "spawned $id" "$label: the launch reported a worker"
+  assert_not_contains "$(placed "$OUT")" "spawned $id" "$label: the launch reported a worker"
   assert_absent "$HOME_DIR/state/$id.meta" "$label: a task record was published"
   assert_absent "$LAUNCH_FILE" "$label: a launch file was rendered"
   assert_absent "$RECORD" "$label: a quality record was written"
@@ -376,7 +387,7 @@ test_auto_adds_one_section_at_the_declared_level() {
     assert_no_grep '^note=' "$RECORD" "auto ($line): the record holds a note about an ignored declaration"
     assert_grep 'delivery=no-mistakes' "$RECORD" "auto ($line): the record lacks the delivery mode"
     assert_grep 'home=main' "$RECORD" "auto ($line): the record lacks the home id"
-    assert_not_contains "$OUT" 'notice: cortex-spawn-hook' "auto ($line): a pipeline launch was warned about"
+    assert_not_contains "$(placed "$OUT")" 'notice: cortex-spawn-hook' "auto ($line): a pipeline launch was warned about"
   done
   assert_equals 'high low standard ' "$floors" \
     "the words of the three task texts should imply high, low and standard, each another level than its line declares"
@@ -412,7 +423,7 @@ test_words_and_named_paths_are_recorded_and_decide_nothing() {
   assert_grep 'declared=standard' "$RECORD" "the record should keep the declared level"
   assert_contains "$OUT" "quality level standard added to the instructions of $id (mode auto from default): its task text declares standard - a rename, and its callers are in one file" \
     "the launch did not give the declaration as its reason"
-  assert_not_contains "$OUT" 'notice: cortex-spawn-hook' "a task declared standard was warned about as high risk"
+  assert_not_contains "$(placed "$OUT")" 'notice: cortex-spawn-hook' "a task declared standard was warned about as high risk"
 
   # A task declared high whose words say nothing risky is the one auto warns
   # about outside the pipeline.
@@ -570,7 +581,7 @@ test_relaunch_adds_nothing() {
   cmp -s "$CASE_DIR/record.launched" "$RECORD" || fail "the relaunch rewrote the quality record"
   diff -r "$CASE_DIR/references.before-relaunch" "$TASK_DIR/quality" >/dev/null \
     || fail "the relaunch rewrote the reference copies"
-  assert_not_contains "$OUT" 'cortex-spawn-hook:' "the relaunch should print nothing from the hook"
+  assert_not_contains "$(placed "$OUT")" 'cortex-spawn-hook:' "the relaunch should print nothing from the hook"
 
   # A relaunch reads no quality setting, so one that would stop a first launch
   # does not reach a task that is under way.
@@ -636,7 +647,7 @@ test_secondmate_launch_is_untouched() {
   assert_contains "$OUT" "spawned $id" "the secondmate launch did not report its agent"
   cmp -s "$CASE_DIR/charter.before" "$charter" || fail "the secondmate's charter was changed"
   assert_equals '' "$(find "$HOME_DIR" "$mate" -name quality.record)" "a quality record was written for a secondmate"
-  assert_not_contains "$OUT" 'cortex-spawn-hook:' "the secondmate launch should print nothing from the hook"
+  assert_not_contains "$(placed "$OUT")" 'cortex-spawn-hook:' "the secondmate launch should print nothing from the hook"
   pass "secondmate: the launch reads no quality setting, and the charter stays as it was"
 }
 
@@ -717,7 +728,8 @@ check_named_paths() {  # <level> <file>
     ! grep -q -x -F -e "$path" "$REACHED_FILE" || continue
     printf '%s\n' "$path" >> "$REACHED_FILE"
     [ -f "$path" ] || fail "level $level: $file names the reference $path, which was not copied"
-    assert_no_regex '[{][A-Z][A-Z_]*[}]' "$path" "level $level: the copy $path holds a placeholder that was not filled in"
+    placed "$(cat "$path")" > "$TMP_ROOT/placed-copy"
+    assert_no_regex '[{][A-Z][A-Z_]*[}]' "$TMP_ROOT/placed-copy" "level $level: the copy $path holds a placeholder that was not filled in"
     check_named_paths "$level" "$path"
   done <<EOF
 $(absolute_paths "$file")

@@ -855,8 +855,14 @@ expect "new commits, request accepted: the summary holds the script's result lin
   grep -q '^cortex-sync firstmate: .*https://github.com/example/cortex/pull/1' "$S/summary.md"
 expect "new commits, request accepted: GitHub was asked for the list, then to open one" \
   equal "$(wc -l <"$S/gh-calls" | tr -d ' ')" 2
+# A call line names the request file, which the script makes in the temporary
+# folder this run was given, so that folder's path is taken out before the
+# lines are searched: a word in its name is not a word of the call.
+GIVEN_TMP=${TMPDIR:-/tmp}
+GH_CALLS=$(cat "$S/gh-calls")
+GH_CALLS=${GH_CALLS//"$GIVEN_TMP"/<tmp>}
 expect "new commits, request accepted: the pull request is asked of the Cortex repository only" \
-  equal "$(grep -c -v 'repos/example/cortex/pulls' "$S/gh-calls" || true)" 0
+  equal "$(grep -c -v 'repos/example/cortex/pulls' <<<"$GH_CALLS" || true)" 0
 expect "new commits, request accepted: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
 expect "new commits, request accepted: the report is in the pull request, not the summary" \
   lacks "$S/summary.md" "<!-- cortex-sync firstmate "

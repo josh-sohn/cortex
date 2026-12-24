@@ -83,14 +83,14 @@ The home must have the pointer, be the top level of a git working copy, and hold
 
 | Refused | How it is established |
 | --- | --- |
-| A switch the home's code does not read | A file nobody reads is a false comfort. A switch counts as read when a tracked script under the home's `bin/` or `cortex/bin/` tests that file for existence, as in `[ -e "$CONFIG/<name>" ]`, directly or through a variable the same script gives that path. A mention in a comment or in a message does not count. |
-| A setting whose file holds content | The same lines are read: one that opens the path, or uses it in any way other than an existence test or a comparison of file ages, shows that the code expects more than an empty file. |
+| A switch the home's code does not read | A file nobody reads is a false comfort. A switch counts as read when a tracked script under the home's `bin/` or `cortex/bin/` tests that file for existence with `-e` or `-f`, as in `[ -e "$CONFIG/<name>" ]`, directly or through a variable the same script gives that path. A mention in a comment or in a message does not count, and neither does a negated test for a symbolic link (`! -L`, `! -h`) that stands alone. |
+| A setting whose file holds content | The same lines are read: one that opens the path, or uses it in any way other than an existence test, a negated test for a symbolic link or a comparison of file ages, may ask for more than the empty regular file the command creates. Every other test is such a use: `-s`, `-d`, `-r`, `-w`, `-x`, and `-L` or `-h` without the negation. |
 | A switch the primary mirrors into a second mate's home | Firstmate copies a declared list of settings from the primary into every second mate's home, and removes there what the primary does not set. The list is asked of the home's own `bin/fm-config-inherit-lib.sh` and never restated. Such a switch belongs in the primary's line. |
 | A path that exists and is not an empty regular file | Read from the file system; nothing is overwritten. |
 | `supervision-handoff-ack` together with `cortex-error-pause` in one home | Allowed only when the home's `cortex/bin/cortex-error-pause-lib.sh` sets `FM_SUPERVISION_HANDOFF_RETRY_SECONDS` on a line that is not a comment. Without that line the retry of the first switch starts a failing turn in every gap of the [pause](error-pause.md) the second one grows, so the pause saves nothing. |
 
 The search reads text, and its limits follow from that.
-A real switch that a script tests only through a helper function, or writes into a command it generates, is refused; create that one by hand, as its own documentation says.
+A real switch that a script tests only through a helper function or inside a compound test such as `[[ -f "$file" && ! -L "$file" ]]`, or writes into a command it generates, is refused; create that one by hand, as its own documentation says.
 A setting whose content a script reads through some other expression than a path in its config folder is not recognized as one, so keep `flags` to switches and read the dry run before applying.
 
 ## Four layers that keep private material out of public history

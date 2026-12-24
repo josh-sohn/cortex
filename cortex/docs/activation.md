@@ -28,6 +28,8 @@ After step 2 every home runs Cortex's code with every Cortex feature off, and su
 Each later step turns one thing on in one home, so "one home first" always means: do the step in one home, watch that home through the work named in the step, and only then do the next home.
 
 Work in a plain terminal, in the primary home's folder, unless a step says otherwise.
+A worker's shell has `FM_HOME` exported, naming the home that launched the worker, and the doctor, the status report and the quality script take their home from it and not from the folder they are run in.
+Type each command of this page with `FM_HOME` set to the folder of the home the command is meant for.
 The steps need `git` and `jq`.
 A block's variables are named in the text above it; set them before running the block.
 
@@ -66,6 +68,8 @@ cortex/bin/cortex status --offline
 
 The doctor passes every `secondmate` line, and the status report's `homes` line counts no home on another commit than the primary; [status](status.md) says what each line means.
 The same block is the check after every later step.
+It checks a home that has been through the cutover.
+In a clone that has not, the doctor prints one `not adopted:` line and exits 3 whatever the step did, so there each step's own read-back is the check; the status report reads such a clone all the same.
 
 - One home first: not possible for this step, as said above.
   What stands in for it is the rehearsal, which runs this cutover from an installed commit you can name, and the fact that the new code is inert until steps 4 to 6.
@@ -135,6 +139,7 @@ rm "$LINK_DIR/$LINK_NAME"
 Set `PRIVATE_DIR` to the private folder and `ONE_HOME` to the home's folder.
 
 Before: the private folder exists outside every working copy, and its `skills.map` has the line for this home's id.
+It also holds a `skills/` folder, which `link` asks for before it reads the map: a private folder without one is refused, even when the map gives this home no skill.
 
 <!-- rehearsed: private-link -->
 ```sh
@@ -220,7 +225,7 @@ The read prints `mode=off` again, from the next launch on.
 ## Step 6. Create a home's switches
 
 A switch is an empty file in a home's `config/` folder; the private folder's `flags` file lists the ones chosen for each home.
-[Private layer](private-layer.md#switches-for-a-home) owns the command and what it refuses, and each switch's own documentation says what it changes: [Firstmate's configuration](../../docs/configuration.md) for Firstmate's, [error pause](error-pause.md) and [update notice](update-notice.md) for the two Cortex adds.
+[Private layer](private-layer.md#switches-for-a-home) owns the command and what it refuses, and each switch's own documentation says what it changes: [Firstmate's configuration](../../docs/configuration.md) for Firstmate's, [error pause](error-pause.md), [update notice](update-notice.md) and [fleet](fleet.md#the-second-level-text) for the three Cortex adds.
 
 Before: the home passed step 2 and step 4, and `flags` has the line for its id.
 Look first; this creates nothing:
@@ -251,7 +256,7 @@ After: the dry run again prints `present` for every switch, and a second `--appl
 
 - One home first: the home whose supervision you watch yourself, then the homes that hold workers, one at a time.
 - Watch before the next home: each switch through the event it is for.
-  For the two Cortex switches that is an update notice that repeats after a failed probe, and a run of turns that end in an API error.
+  For the three Cortex switches that is an update notice that repeats after a failed probe, a run of turns that end in an API error, and a read of the home by `cortex fleet status` from another machine.
   A switch is read where it is used, so creating or removing the file needs no restart unless its own documentation says so.
 
 The way back for one switch is the `rm` line the command printed when it created the file, with `SWITCH` set to its name:

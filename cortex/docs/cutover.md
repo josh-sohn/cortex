@@ -13,6 +13,8 @@ The cutover itself writes nothing under `data/`, `state/` or `projects/` of any 
 
 The rehearsal builds a primary home and one second-mate home of each kind: a linked copy of the primary's repository, a separate clone whose origin is the primary's path, and a linked copy in a worker pool slot.
 It then runs the steps below and checks that every home ends on the Cortex commit with its private folders unchanged byte for byte.
+Two more installations go through the cutover, the doctor, a later update and the way back side by side, one of them with a third remote on its primary, named `no-mistakes` as the validation pipeline names the one it adds.
+Every step prints and does the same in both, and none fetches from that remote, pushes to it or changes its settings.
 
 It does not cover:
 
@@ -28,6 +30,7 @@ It does not cover:
 
 - Work in a plain terminal, in the primary home's folder.
   If the shell has `FM_HOME` set, it must name this home.
+  A worker's shell has it set, to the home that launched the worker, and the updater and the doctor take their home from it, so type each command of this page with `FM_HOME` set to this folder.
 - Set `CORTEX_URL` to the address of the Cortex repository.
 - The steps need `git` and `jq`.
 - Run the blocks in order.

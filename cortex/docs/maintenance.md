@@ -17,6 +17,7 @@ cortex/bin/cortex status
 
 [Status](status.md) owns what each line means and where its value comes from.
 Read it at the start of a working day and after every merge on the Cortex repository.
+Type it in the home's folder with `FM_HOME` set to that folder: a worker's shell has `FM_HOME` exported, naming the home that launched the worker, and the report reads the home it names.
 
 | The report says | Do |
 | --- | --- |
@@ -37,12 +38,12 @@ The doctor is the other routine reading and needs no network; `updatecortex` run
 
 ## Adding a part
 
-Cortex's index, upstream's documentation inventory and the integration point records are held complete by tests, so a new part lands together with its lines.
+Cortex's index, upstream's documentation inventory, the integration point records and the harness page's table of parts are held complete by tests, so a new part lands together with its lines.
 
 | Adding | Goes in | With it, in the same change |
 | --- | --- | --- |
-| An edit to an upstream file | The fewest lines that load and call a Cortex file, marked `cortex:<ID>`; with the Cortex file absent the upstream file must behave as upstream's. | A record `cortex/integration-points/<ID>`, one tab-separated line: the file, the marker, the purpose, the owning test. A line under "Integration points" in the [index](../README.md#integration-points). The owning test. |
-| A script | `cortex/bin/cortex-<name>.sh`, or `cortex-<name>-lib.sh` for a file that is only sourced. Line 2 is its one-sentence summary; its header says what it owns, and it answers `--help`. | A row under "Scripts" in the index. |
+| An edit to an upstream file | The fewest lines that load and call a Cortex file, marked `cortex:<ID>`; with the Cortex file absent the upstream file must behave as upstream's. | A record `cortex/integration-points/<ID>`, one tab-separated line: the file, the marker, the purpose, the owning test. A line under "Integration points" in the [index](../README.md#integration-points). The owning test. A row in [harnesses](harnesses.md#the-parts) whose Parts cell links the record, or the record added to the row of the part it belongs to. |
+| A script | `cortex/bin/cortex-<name>.sh`, or `cortex-<name>-lib.sh` for a file that is only sourced. Line 2 is its one-sentence summary; its header says what it owns, and it answers `--help`. | A row under "Scripts" in the index. A row in [harnesses](harnesses.md#the-parts) whose Parts cell links the script, with one label for each harness, or the script added to the row of the part it belongs to. |
 | A document | `cortex/docs/<name>.md`, one sentence per line. | A line under "Documentation" in the index, and one line in Cortex's block of `docs/documentation-audiences.json`, in path order, with the marker `cortex:IP7`. |
 | A setting | A file named `cortex-<name>` in a home's `config/`, or a variable named `CORTEX_<NAME>`. Without it a home must behave as a Firstmate home does. | A row in [configuration](configuration.md). |
 | A risk rule | `cortex/quality/rules.default` for a rule any project could use, naming a category and never a project; the private folder's `quality-rules` for the rest. | Nothing to register; [quality script](quality-script.md) owns the format. A new high-risk category also belongs in the raise rule of the level texts, as [quality texts](quality-texts.md) explains. |
@@ -54,7 +55,7 @@ Then run the registry tests, in the copy that holds the change:
 
 <!-- rehearsed: registries -->
 ```sh
-bash cortex/tests/run.sh readme-index documentation-inventory integration-points script-summaries configuration
+bash cortex/tests/run.sh readme-index documentation-inventory integration-points script-summaries configuration harnesses
 ```
 
 Each names what is missing.
@@ -69,7 +70,7 @@ When the tool moves, check the statement again and correct the page that makes i
 | --- | --- | --- | --- |
 | The validation pipeline | How its path patterns match, its limits of 32 entries and 16,384 bytes, and that an approval is carried only by its own CI step; all read at version 1.106. | [Responsibilities](responsibilities.md#where-the-quality-layer-and-the-pipeline-do-not-line-up), [activation step 8](activation.md#step-8-optional-review-instructions-for-the-validation-pipeline) | Reading the pipeline's own reference for the two settings, then loading the kept review block in a throwaway instance, as step 8 does. |
 | ShellCheck or the workflow linter, at the versions upstream pins | Cortex's scripts and workflows are clean under them. An upstream change to the pin arrives in a sync pull request. | [Workflows](workflows.md#what-cortex-ci-checks) | Cortex's CI on that pull request, which installs the pinned versions; locally `bash cortex/tests/run.sh workflows` with `CORTEX_TEST_REQUIRE_TOOLS=1`, with both linters installed. |
-| Claude Code | The value `authentication_failed` in the hook's input, that an error-ended turn is given another turn, and the time a hook may run; the wording of a real sign-in failure was recorded at 2.1.317. | [Error pause](error-pause.md) | Reading the release's hook documentation; `bash cortex/tests/run.sh error-pause`, which simulates the hook and does not start Claude Code; and the first real error episode in a home that has the switch. |
+| Claude Code | The value `authentication_failed` in the hook's input, that an error-ended turn is given another turn, and the time a hook may run; the wording of a real sign-in failure was recorded at 2.1.317. The three further values that need a person, `oauth_org_not_allowed`, `account_on_hold` and `cloud_credential_error`, were read from the hook documentation and the error reference, and what `authentication_failed` covers from the text of 2.1.353; none of the four was seen in a real hook input. | [Error pause](error-pause.md) | Reading the release's hook documentation and error reference; `bash cortex/tests/run.sh error-pause`, which simulates the hook and does not start Claude Code; and the first real error episode in a home that has the switch. |
 | The hosted repository's rules | Every rule quoted from its documentation as read in December 2026, and three behaviors that only a live run shows. | [Workflows](workflows.md#what-githubs-rules-mean-here) | Reading the quoted pages again when a run behaves otherwise; the first runs by hand. |
 | The checkout action | It is pinned to a full commit id. | The three workflow files | Changing the pin on purpose, in one change, and letting `cortex/tests/workflows.test.sh` check its inputs. |
 | git | The sync needs 2.38 or newer. | `cortex/bin/cortex-sync.sh` | `bash cortex/tests/run.sh sync`. |

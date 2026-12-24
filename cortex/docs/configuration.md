@@ -24,7 +24,6 @@ Every home has its own folder, and Firstmate copies none of these from the prima
 | `config/watched-tools.json` | Firstmate's update notice; the [cutover](cutover.md) sets one field of this home's own entry | The cutover has nothing to change there and skips that step. | Firstmate's format; the cutover changes only `git.remote` of the entry for the home's own repository, to `cortex`. | Firstmate's behavior without the file. With the entry left on `origin`, the notice announces the original's commits. |
 
 A switch is created by hand with `touch`, or from the private folder's `flags` file by [`cortex private switches`](private-layer.md#switches-for-a-home).
-`config/cortex-fleet-text` is created by hand only: that command refuses it, because the gate asks for a regular file that is not a link, which the command's rule reads as more than a test of existence, and one refused switch stops it from creating any for that home.
 That command also reads whether a home holds Firstmate's `config/supervision-handoff-ack`, for the one pairing rule its page describes.
 
 ### Git settings of the primary's repository
