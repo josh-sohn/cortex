@@ -61,13 +61,15 @@ The evidence is `cortex/tests/workflows.test.sh` (simulated and static inspectio
 
 This is the check that does not depend on the hosted repository: the same merge, made in your own copy, with Cortex's tests run on the result.
 Leave `TESTS` unset to run every test, which takes ten to twenty minutes on a laptop, or set it to the topics to run.
+The block keeps the original's commit it merges in `TESTED`, and step 5 merges that commit and no other, so run both steps in one shell.
 
 <!-- rehearsed: merge-locally -->
 ```sh
 git fetch origin
 git switch --detach origin/main
 git fetch --no-tags "$ORIGINAL_URL" main
-git merge --no-ff --no-edit FETCH_HEAD
+TESTED=$(git rev-parse FETCH_HEAD)
+git merge --no-ff --no-edit "$TESTED"
 bash cortex/tests/run.sh ${TESTS:-}
 ```
 
@@ -82,13 +84,15 @@ git switch main
 ### 5. Merge with a merge commit
 
 Never a squash and never a rebase: either would give upstream's commits new ids, and the next check would report all of them as new again.
+The pull request's head is the original's own branch and moves whenever the original does, so the merge names the commit step 4 tested.
 
 <!-- not rehearsed: github -->
 ```sh
-gh pr merge "$PR_URL" --merge
+gh pr merge "$PR_URL" --merge --match-head-commit "${TESTED:?run step 4 in this shell first}"
 ```
 
-Not rehearsed, for the same reason as the label; that the tracking pull request then empties or closes is the third of the [behaviors only a live run can show](workflows.md#three-behaviors-only-a-live-run-can-show).
+When the original has moved since step 4, GitHub refuses the merge because the head is no longer that commit: run step 4 again, which tests the new head, and then this step.
+Not rehearsed, for the same reason as the label; that GitHub refuses a head that moved is what its client documents for this option and is untested here, and that the tracking pull request then empties or closes is the third of the [behaviors only a live run can show](workflows.md#three-behaviors-only-a-live-run-can-show).
 
 ### 6. Bring the homes along
 
@@ -185,7 +189,7 @@ Record the review in the same pull request, as [provenance](provenance.md#record
 bash cortex/tests/run.sh provenance quality-texts
 ```
 
-Merge with a merge commit, as in step 5 above.
+Merge with a merge commit, as in step 5 above, with `TESTED` set to the proposal commit those tests ran on, `git rev-parse HEAD`.
 To drop a proposal instead, close its pull request and delete the branch; the next detection starts again from Cortex's branch.
 
 A pstack review changes what a home does only when it changed a quality text, and then the homes get it by the same update as any other change.

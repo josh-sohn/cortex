@@ -1055,6 +1055,8 @@ test_a_clean_update_from_the_original_is_merged_locally_and_tested() {
   step_in "$copy" merge-locally "ORIGINAL_URL=$WORLD/review-original.git" "TESTS=identity integration-points"
   expect "the merge and the tests: exit $RC" [ "$RC" -eq 0 ]
   merged=$(head_of "$copy")
+  # The block merges the commit it kept in TESTED, so the second parent is
+  # that commit: this is what holds TESTED to the original's fetched head.
   expect "the result merges Cortex's branch with the original's" \
     [ "$(head_of "$copy" 'HEAD^1'):$(head_of "$copy" 'HEAD^2')" = "$cortex_before:$ORIGINAL_LATER" ]
   expect "the merge commit is on no branch" fails git -C "$copy" symbolic-ref -q HEAD
@@ -1066,6 +1068,27 @@ test_a_clean_update_from_the_original_is_merged_locally_and_tested() {
   expect "no branch holds the merge" [ -z "$(git -C "$copy" branch --all --contains "$merged")" ]
   expect "Cortex's branch did not move" [ "$(head_of "$WORLD/review-cortex.git" main)" = "$cortex_before" ]
   finish "upstream review: the original's new commits merge into a detached copy of Cortex's branch, the named tests run on the result, and leaving it moves no branch"
+}
+
+# The hosted merge of step 5 cannot run here, so its block is read: a merge
+# that does not name the commit the local merge kept would take whatever the
+# pull request holds by then, and one that runs with the name unset would too.
+test_the_hosted_merge_names_the_commit_that_was_tested() {
+  local block line merges=0
+  on_page upstream-review
+  block=$(runbook_block merge-locally)
+  # shellcheck disable=SC2016  # the page's own text, which the operator's shell expands
+  expect "the local merge keeps the commit it fetched" has "$block" 'TESTED=$(git rev-parse FETCH_HEAD)'
+  # shellcheck disable=SC2016
+  expect "the local merge merges the commit it kept" has "$block" 'git merge --no-ff --no-edit "$TESTED"'
+  while IFS= read -r line; do
+    merges=$((merges + 1))
+    # shellcheck disable=SC2016
+    expect "the merge at line ${line%%:*} does not name the tested commit, or runs without one" \
+      has "$line" ' --match-head-commit "${TESTED:?'
+  done < <(awk '/^```/ { inside = !inside; next } inside && /gh pr merge/ { print NR ": " $0 }' "$RUNBOOK")
+  expect "the page has a hosted merge to hold" [ "$merges" -gt 0 ]
+  finish "upstream review: the page's hosted merge names the commit its local merge block kept, merged and tested, and stops when that name is unset (the page is read; the hosted merge is not run)"
 }
 
 review_original_adds_a_section_at_the_end() {
@@ -1538,6 +1561,7 @@ test_second_mate_home_with_an_uncommitted_edit_is_left_alone
 rehearsal_build_review
 test_a_new_part_is_held_to_its_lines_by_the_registry_tests
 test_a_clean_update_from_the_original_is_merged_locally_and_tested
+test_the_hosted_merge_names_the_commit_that_was_tested
 test_a_conflicting_update_is_resolved_on_a_branch_of_its_own
 test_a_pstack_proposal_is_read_and_checked_on_its_branch
 test_the_pre_push_hook_is_installed_once_and_never_overwritten
