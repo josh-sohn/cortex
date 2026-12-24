@@ -171,6 +171,6 @@ To drop a proposal, close its pull request and delete the branch; the next detec
 
 ## Tests
 
-`bash cortex/tests/sync.test.sh` runs the fourteen sync cases E1 to E14 on disposable repositories that stand in for the original, the Cortex repository and the pstack parent, with `gh` replaced by a recorder.
+`bash cortex/tests/sync.test.sh` runs the sync cases on disposable repositories that stand in for the original, the Cortex repository and the pstack parent, with `gh` replaced by a recorder.
 Each case is labelled automated or simulated in its output line.
 Whether GitHub accepts these requests from the fork's workflow token is checked only by a live run after publication.

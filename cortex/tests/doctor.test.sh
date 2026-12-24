@@ -427,7 +427,7 @@ test_doctor_usage() {
   finish "cortex doctor --help prints its header and an unknown argument exits 2"
 }
 
-# Specification F3 and F4: updatecortex is the doctor followed by the
+# updatecortex is the doctor followed by the
 # updatefirstmate procedure, whose mechanical step is bin/fm-update.sh.
 test_both_update_commands_end_at_cortex() {
   local w original_new

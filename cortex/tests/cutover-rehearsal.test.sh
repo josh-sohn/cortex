@@ -423,7 +423,7 @@ test_doctor_passes_after_cutover() {
   finish "cortex doctor passes after the cutover, and names each git setting an installation left out"
 }
 
-# --- update routes after the cutover (architecture decision 4.1) -----------
+# --- update routes after the cutover -----------------------------------------
 
 test_update_notice_follows_cortex_and_only_reads() {
   local primary before

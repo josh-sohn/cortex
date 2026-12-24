@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# cortex/tests/status.test.sh - cortex status: every item of specification
-# 14 D online and offline, homes on another commit, no remote, malformed
+# cortex/tests/status.test.sh - cortex status: every line of the report
+# online and offline, homes on another commit, no remote, malformed
 # provenance records, a run that changes nothing, and the sync's real report.
 #
 # Run from the repository root: bash cortex/tests/status.test.sh
@@ -402,7 +402,7 @@ expect "only GET requests" only_gets
 expect "every request on the Cortex repository" all_on_cortex
 expect "the inventory read at the proposal's head" has "$(calls)" "contents/cortex/provenance/pstack-inventory.json?ref=$(hash_of 7)"
 expect "the sync pull request found by its head and base" has "$(calls)" "pulls?state=open&base=main&head=example:main"
-finish simulated "online: every item of specification 14 D, detected apart from integrated, all from GET requests on the Cortex repository"
+finish simulated "online: every line of the report, a detected revision apart from the integrated one, all from GET requests on the Cortex repository"
 
 # 2. Offline: GitHub unreachable. Every local line is read, every GitHub line says why not.
 new_world offline

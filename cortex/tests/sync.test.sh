@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cortex/tests/sync.test.sh - the upstream sync cases E1 to E14 for
+# cortex/tests/sync.test.sh - the upstream sync cases for
 # cortex/bin/cortex-sync.sh, on disposable repositories.
 #
 # Usage: bash cortex/tests/sync.test.sh
@@ -14,7 +14,7 @@
 # unmapped fails instead of reaching the network. gh is replaced by a recorder
 # that logs every request and serves pull requests from a JSON file.
 #
-# Labels follow the work plan. "automated": every assertion is about real git
+# Each case carries a label. "automated": every assertion is about real git
 # behavior on real repositories, or about whether gh was run at all.
 # "simulated": the outcome rests on the recorder's stand-in for GitHub, or on
 # a failure the test stages (a refused transport, a refusing hook, a refused
@@ -346,8 +346,8 @@ pstack_change() {  # <message> <shell snippet run in the pstack stand-in's work 
   ( cd "$W/up-plugins" && eval "$2" ) && commit_all "$W/up-plugins" "$1"
 }
 
-# E1. No upstream change: both subcommands stop early, ask GitHub nothing and change nothing.
-world e1
+# No upstream change: both subcommands stop early, ask GitHub nothing and change nothing.
+world no-change
 before=$(state)
 run_sync firstmate
 expect "firstmate exits 0" status_is 0
@@ -358,11 +358,11 @@ expect "pstack says nothing new" contains "$W/pstack.out" "pstack: nothing new"
 expect "no GitHub request" equal "$(n_calls)" 0
 expect "nothing changed" equal "$(state)" "$before"
 expect "no temporary ref left" no_temp_refs
-finish automated "E1 no upstream change: both stop early, ask GitHub nothing and change nothing"
+finish automated "no upstream change: both stop early, ask GitHub nothing and change nothing"
 
-# E2. Several upstream commits: one range and one pull request on the Cortex
+# Several upstream commits: one range and one pull request on the Cortex
 # repository, even with the checkout's remotes pointing elsewhere.
-world e2
+world several-commits
 firstmate_commits 3
 gitc "$W/clone" remote set-url origin "$W/firstmate.git"
 gitc "$W/clone" remote add upstream "$W/firstmate.git"
@@ -380,11 +380,11 @@ expect "the body carries the range" contains <(body_of example:main) "${base:0:1
 expect "the body is keyed to the upstream commit" contains <(body_of example:main) "<!-- cortex-sync firstmate $tip -->"
 expect "nothing pushed" equal "$(git -C "$W/cortex.git" for-each-ref)" "$cortex_before"
 expect "no temporary ref left" no_temp_refs
-finish simulated "E2 several upstream commits: one range, one pull request on Cortex whatever the remotes say"
+finish simulated "several upstream commits: one range, one pull request on Cortex whatever the remotes say"
 
-# E3. Clean integration: the report says the merge is clean and keeps the
+# Clean integration: the report says the merge is clean and keeps the
 # integration point; the person's merge commit keeps both histories.
-world e3
+world clean
 firstmate_commits 2
 run_sync firstmate
 tip=$(upstream_tip)
@@ -402,11 +402,11 @@ expect "the merge keeps upstream's commit as an ancestor" git -C "$W/clone" merg
 expect "the merge keeps Cortex's previous main as its first parent" \
   equal "$(git -C "$W/clone" rev-parse main^1)" "$old_main"
 expect "the merge keeps the hook" contains <(git -C "$W/clone" show main:bin/tool.sh) "cortex:IP9"
-finish "automated git, simulated GitHub" "E3 clean integration: reported clean and ready, and a merge commit keeps both histories"
+finish "automated git, simulated GitHub" "clean integration: reported clean and ready, and a merge commit keeps both histories"
 
-# E4. Conflicting upstream changes: each conflicting file is named with its
+# Conflicting upstream changes: each conflicting file is named with its
 # integration point, the behavior at stake and a resolution; main is untouched.
-world e4
+world conflict
 firstmate_conflict
 cortex_before=$(git -C "$W/cortex.git" for-each-ref)
 run_sync firstmate
@@ -424,11 +424,11 @@ expect "says main is unchanged" contains <(printf '%s' "$body") "Cortex \`main\`
 expect "verdict: not ready" contains <(printf '%s' "$body") "**not ready**: the merge conflicts."
 expect "nothing pushed, main untouched" equal "$(git -C "$W/cortex.git" for-each-ref)" "$cortex_before"
 expect "checkout clean" empty "$(git -C "$W/clone" status --porcelain)"
-finish "automated git, simulated GitHub" "E4 conflicting changes: each file, its integration point, the behavior at stake and a resolution; main untouched"
+finish "automated git, simulated GitHub" "conflicting changes: each file, its integration point, the behavior at stake and a resolution; main untouched"
 
-# E5. Renamed pstack skill: the same content at a new path is one rename, with
+# Renamed pstack skill: the same content at a new path is one rename, with
 # its old classification.
-world e5
+world renamed-skill
 pstack_change "rename interrogate" "git mv pstack/skills/interrogate pstack/skills/interrogate-panel"
 run_sync pstack
 inv=$(inventory)
@@ -438,11 +438,11 @@ expect "one renamed skill and nothing added or removed" json "$inv" \
 expect "the proposal body says so" contains <(body_of example:sync/pstack) \
   "- \`interrogate-panel\` (skill; previously excluded, class defer): renamed from \`interrogate\`."
 expect "one proposal pull request" equal "$(open_prs)" 1
-finish "automated git, simulated GitHub" "E5 renamed pstack skill: one rename with its old classification"
+finish "automated git, simulated GitHub" "renamed pstack skill: one rename with its old classification"
 
-# E6. New pstack skills: a new skill and a new principle are marked new, and
+# New pstack skills: a new skill and a new principle are marked new, and
 # the changed manifest is a changed dependency.
-world e6
+world new-skills
 pstack_change "add two" '
   mkdir -p pstack/skills/verify-ui pstack/skills/principle-measure-twice
   echo "# verify-ui" >pstack/skills/verify-ui/SKILL.md
@@ -459,11 +459,11 @@ expect "package.json is a changed dependency, and only that" json "$inv" \
 expect "the record's last detected fields move to the new commit" json \
   "$(git -C "$W/cortex.git" show sync/pstack:cortex/provenance/pstack.json)" \
   ".last_detected == {commit: \"$(plugins_tip)\", tree: \"$(git -C "$W/plugins.git" rev-parse main:pstack)\"}"
-finish automated "E6 new pstack skills: a new skill and a new principle marked new, the manifest a changed dependency"
+finish automated "new pstack skills: a new skill and a new principle marked new, the manifest a changed dependency"
 
-# E7. Removed pstack skill: an adopted skill removed, and a change inside an
+# Removed pstack skill: an adopted skill removed, and a change inside an
 # excluded skill to a file Cortex adopts; each adopted file names its local file.
-world e7
+world removed-skill
 pstack_change "remove tdd, edit the shipping playbook" '
   git rm -q -r pstack/skills/tdd
   echo "Ship it carefully." >pstack/skills/poteto-mode/playbooks/shipping.md'
@@ -483,10 +483,10 @@ expect "last reviewed and last integrated are unchanged" equal \
   "$(git -C "$W/cortex.git" show sync/pstack:cortex/provenance/pstack.json | jq -c '[.last_reviewed, .last_integrated]')" \
   "$(git -C "$W/cortex.git" show main:cortex/provenance/pstack.json | jq -c '[.last_reviewed, .last_integrated]')"
 expect "Cortex main is untouched" equal "$(git -C "$W/cortex.git" rev-parse main)" "$(git -C "$W/clone" rev-parse main)"
-finish automated "E7 removed pstack skill: adopted removal and excluded change, each adopted file with its local file"
+finish automated "removed pstack skill: adopted removal and excluded change, each adopted file with its local file"
 
-# E8. A change in the parent repository outside pstack/ is not a change.
-world e8
+# A change in the parent repository outside pstack/ is not a change.
+world unrelated
 pstack_change "other plugin" 'echo more >>other-plugin/README.md'
 before=$(state)
 run_sync pstack
@@ -494,20 +494,20 @@ expect "exits 0" status_is 0
 expect "nothing new" contains "$W/pstack.out" "pstack: nothing new"
 expect "no GitHub request" equal "$(n_calls)" 0
 expect "nothing changed or pushed" equal "$(state)" "$before"
-finish automated "E8 unrelated change in the parent repository: no change, nothing pushed, nothing asked"
+finish automated "unrelated change in the parent repository: no change, nothing pushed, nothing asked"
 
-# E9. Both upstreams change at once: two runs side by side give two independent
+# Both upstreams change at once: two runs side by side give two independent
 # results, and a failure of either leaves the other's result whole.
-world e9
+world both
 firstmate_commits 1
 pstack_change "add skill" 'mkdir -p pstack/skills/new-one && echo "# new" >pstack/skills/new-one/SKILL.md'
 run_sync firstmate & run_sync pstack & wait
 expect "firstmate succeeded" contains "$W/firstmate.out" "sync pull request https://github.com/example/cortex/pull/"
 expect "pstack succeeded" contains "$W/pstack.out" "proposal pull request https://github.com/example/cortex/pull/"
 expect "two pull requests, one each" equal "$(jq -c '[.[].head.label] | sort' "$W/gh/prs.json")" '["example:main","example:sync/pstack"]'
-finish simulated "E9a both upstreams at once: two side-by-side runs, two independent pull requests"
+finish simulated "both upstreams at once: two side-by-side runs, two independent pull requests"
 
-world e9b
+world one-fails
 firstmate_commits 1
 pstack_change "add skill" 'mkdir -p pstack/skills/new-one && echo "# new" >pstack/skills/new-one/SKILL.md'
 map_addresses firstmate
@@ -523,11 +523,11 @@ expect "pstack fails" status_is 1
 run_sync firstmate
 expect "firstmate still succeeds" status_is 0
 expect "both pull requests now" equal "$(open_prs)" 2
-finish simulated "E9b one upstream failing does not stop the other, either way round"
+finish simulated "one upstream failing does not stop the other, either way round"
 
-# E10. Duplicate runs change nothing and open nothing; a later upstream change
+# Duplicate runs change nothing and open nothing; a later upstream change
 # updates the same pull requests.
-world e10
+world duplicate
 firstmate_commits 1
 pstack_change "add skill" 'mkdir -p pstack/skills/new-one && echo "# new" >pstack/skills/new-one/SKILL.md'
 run_sync firstmate
@@ -549,11 +549,11 @@ expect "a new pstack change updates the same proposal" contains "$W/pstack.out" 
 expect "still exactly two pull requests" equal "$(open_prs)" 2
 expect "the proposal now lists both new skills" json "$(inventory)" '[.skills[].name] == ["new-one", "new-two"]'
 expect "the proposal branch grew by one commit" equal "$(git -C "$W/cortex.git" rev-list --count main..sync/pstack)" 2
-finish simulated "E10 duplicate runs change nothing and open nothing; a new change updates the same pull requests"
+finish simulated "duplicate runs change nothing and open nothing; a new change updates the same pull requests"
 
-# E11. Network failure: an unreachable upstream, Cortex repository or GitHub
+# Network failure: an unreachable upstream, Cortex repository or GitHub
 # stops the run with one line and changes nothing.
-world e11
+world network
 firstmate_commits 1
 pstack_change "add skill" 'mkdir -p pstack/skills/new-one && echo "# new" >pstack/skills/new-one/SKILL.md'
 before=$(state)
@@ -579,11 +579,11 @@ run_sync pstack
 expect "unreachable GitHub before the push: exit 1" status_is 1
 expect "nothing changed by any of them" equal "$(state)" "$before"
 expect "no temporary ref left" no_temp_refs
-finish simulated "E11 network failure: one line, exit 1, nothing changed, for each address"
+finish simulated "network failure: one line, exit 1, nothing changed, for each address"
 
-# E12. Permission failure: a refused request or push stops the run with one
+# Permission failure: a refused request or push stops the run with one
 # line and leaves nothing half done.
-world e12
+world permission
 firstmate_commits 1
 pstack_change "add skill" 'mkdir -p pstack/skills/new-one && echo "# new" >pstack/skills/new-one/SKILL.md'
 before=$(state)
@@ -614,12 +614,12 @@ run_sync pstack
 expect "refused update: exit 1" status_is 1
 expect "refused update: the branch is back at the previous proposal" \
   equal "$(git -C "$W/cortex.git" rev-parse sync/pstack)" "$proposal"
-finish simulated "E12 permission failure: refused request or push, one line, nothing half done"
+finish simulated "permission failure: refused request or push, one line, nothing half done"
 
-# E13. Failed validation: a clean merge that would lose an integration point
+# Failed validation: a clean merge that would lose an integration point
 # (upstream renamed the hooked file) is reported as not ready, and nothing is
 # merged.
-world e13
+world lost-point
 gitc "$W/up-firstmate" mv bin/tool.sh bin/tool-main.sh
 commit_all "$W/up-firstmate" "upstream: rename the tool"
 run_sync firstmate
@@ -633,10 +633,10 @@ expect "body: points at where the marker went" \
 expect "body: not ready" contains <(printf '%s' "$body") "**not ready**: the merge is clean but would not keep every integration point."
 expect "nothing merged: no merge request was made" not_contains "$W/gh/calls" "/merge"
 expect "Cortex main untouched" equal "$(git -C "$W/cortex.git" rev-parse main)" "$(git -C "$W/clone" rev-parse main)"
-finish "automated git, simulated GitHub" "E13 failed validation: a clean merge that loses an integration point is not ready, and nothing is merged"
+finish "automated git, simulated GitHub" "failed validation: a clean merge that loses an integration point is not ready, and nothing is merged"
 
-# E14. After a successful integration, the next run of each is a no-op.
-world e14
+# After a successful integration, the next run of each is a no-op.
+world after-integration
 firstmate_commits 1
 pstack_change "add skill" 'mkdir -p pstack/skills/new-one && echo "# new" >pstack/skills/new-one/SKILL.md'
 run_sync firstmate
@@ -660,9 +660,9 @@ run_sync pstack
 expect "pstack: nothing new" contains "$W/pstack.out" "pstack: nothing new"
 expect "no GitHub request" empty "$(calls_since "$calls")"
 expect "nothing changed" equal "$(state)" "$before"
-finish automated "E14 after a successful integration, the next run of each is a no-op"
+finish automated "after a successful integration, the next run of each is a no-op"
 
-# Beyond the fourteen: a reviewer's work on the proposal branch is built on,
+# A reviewer's work on the proposal branch is built on,
 # never overwritten, even when it lands while a run is under way.
 review_commit() {  # <message>: a reviewer's commit on sync/pstack, pushed to the Cortex repository
   gitc "$W/up-cortex" fetch -q origin sync/pstack &&
@@ -715,7 +715,7 @@ run_sync pstack
 expect "the next run builds on it" equal "$(git -C "$W/cortex.git" rev-parse sync/pstack^)" "$raced"
 finish simulated "a push to the proposal branch during a run is never overwritten"
 
-# Beyond the fourteen: an integration point whose marker is not in its file is
+# An integration point whose marker is not in its file is
 # reported lost, so a stale record cannot pass as kept.
 world lost
 printf 'bin/tool.sh\tcortex:IP9-renamed\tRuns the Cortex hook after the tool\n' >"$W/up-cortex/cortex/integration-points/IP9"
@@ -729,7 +729,7 @@ expect "the point is lost" contains <(body_of example:main) \
   "IP9 \`bin/tool.sh\`: the merged file no longer contains its marker \`cortex:IP9-renamed\`."
 finish "automated git, simulated GitHub" "an integration point whose marker is missing is reported lost, not kept"
 
-# Beyond the fourteen: the record can never point the script at an upstream.
+# The record can never point the script at an upstream.
 world guard
 firstmate_commits 1
 jq '.cortex.repository = "https://github.com/Example/Firstmate.git"' "$W/clone/cortex/provenance/firstmate.json" >"$W/bad.json"
@@ -743,7 +743,7 @@ expect "refused: names the repository it gives twice" contains "$W/firstmate.err
 expect "nothing asked, nothing changed" equal "$(n_calls):$(state)" "0:$before"
 finish automated "a record naming the original as Cortex is refused before anything is fetched or asked"
 
-# Beyond the fourteen: the report file. With CORTEX_SYNC_REPORT set, each
+# The report file. With CORTEX_SYNC_REPORT set, each
 # subcommand writes the report it computed there before any GitHub request or
 # push. A refused pull request still leaves the whole report, which is the
 # pull request's body once a request is accepted; a run with nothing new
