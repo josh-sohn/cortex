@@ -19,7 +19,7 @@ It is one command, run by hand on one machine, that asks other machines of the s
 Each machine keeps its own home, its own primary session, its own backlog and its own workers.
 
 - It is not a hierarchy. No machine supervises another, launches work on another or owns another's backlog: there are not three levels here, and nothing in these scripts builds one. (Static inspection.)
-- Nothing is sent down. The only words that leave the reading machine are the fixed request `cortex-fleet-status-1 <home>`; no note, instruction, task or wake reaches another machine, and `status` and `--help` are the command's only words. (Automated test for the words and the request; simulated test for the call.)
+- Nothing is sent down. The only words that leave the reading machine are the fixed request `cortex-fleet-status-1 <home>`; no note, instruction, task or wake reaches another machine, and `status` and `--help` are the command's only words. (Automated test for the two words; simulated test for the request and the call.)
 - It is not upstream's remote second mate. That feature, described in [`docs/remote-secondmates.md`](../../docs/remote-secondmates.md), runs a second mate on another host under one home's supervision, with its own route, services and recovery. This command uses none of it and changes none of it: it calls three of upstream's read-only views and reads their output. (Static inspection.)
 - It runs no model, starts no session and no background job, and leaves nothing running. (Static inspection by the no-start scan in [`cortex/tests/responsibilities.test.sh`](../tests/responsibilities.test.sh), which lets `cortex-fleet.sh` run `ssh` and nothing else of that kind; simulated test that a call that never answers is ended.)
 

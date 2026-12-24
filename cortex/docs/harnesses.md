@@ -48,7 +48,7 @@ A cell may add one word after its label.
 | `update-skill` | [`updatecortex`](../../.agents/skills/updatecortex/SKILL.md) | The harness lists the skill beside upstream's, and what it tells the agent to run is two scripts | static inspection, advisory | static inspection, advisory | static inspection, advisory | [Skill discovery](#skill-discovery), [`tests/doctor.test.sh`](../tests/doctor.test.sh) |
 | `documentation-inventory` | [`integration-points/IP7`](../integration-points/IP7) | The lines Cortex adds to upstream's documentation inventory are read by upstream's check and by no harness | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/documentation-inventory.test.sh`](../tests/documentation-inventory.test.sh) |
 
-Five things to know when reading it.
+Six things to know when reading it.
 
 - A row labelled `automated test` in all three columns is a part that never meets a harness: a person, a workflow, another script or, for the fleet gate, an SSH server runs it.
   [`tests/responsibilities.test.sh`](../tests/responsibilities.test.sh) is the standing check that no Cortex script, hook line or workflow runs a harness command, the launcher's one start apart.
@@ -58,6 +58,8 @@ Five things to know when reading it.
   A template only builds the command that a fake terminal is handed, so no harness runs, and the hook is not told which harness is launching; what each harness then does with the file is under [Worker instruction delivery](#worker-instruction-delivery).
 - The two fleet rows are tested against a stand-in for `ssh` and for the server on the far machine, so no machine was reached for them.
   [Fleet](fleet.md#what-a-real-two-machine-trial-has-to-show) lists what a real connection still has to show, and none of it depends on a harness.
+- The `status`, `sync` and `workflows` rows are tested against a stand-in for the hosting service, and nothing of them has run there.
+  [Status](status.md#tests), [sync](sync.md#tests) and [workflows](workflows.md#what-is-checked-and-how) say which of their cases are simulated or only read from the files.
 - The error pause's hand-back cases run upstream's real supervision host and hand-back owner at a reduced time scale, against a stand-in session and pane, which is why they count as a `simulated test`.
 
 ## The ten points

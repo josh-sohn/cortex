@@ -55,7 +55,7 @@ Neither the cutover, nor an update, nor any activation step writes these:
 - its project clones under `projects/`, with their branches and uncommitted files;
 - its identity markers, its home's path and the name of the worker pool.
 
-The rehearsal is the evidence, as an automated test on disposable homes: it records every file under `config/`, `data/`, `state/` and `projects/` of every home, with the markers, before and after, and compares them byte for byte.
+The rehearsal is the evidence, on a disposable installation (simulated test): it records every file under `config/`, `data/`, `state/` and `projects/` of every home, with the markers, before and after, and compares them byte for byte.
 Across the cutover only the two files the cutover writes in the primary differ.
 Across the activation steps only the files those steps name differ, and with each step undone nothing differs.
 What it cannot show is the size and content of a real home, or a live session.

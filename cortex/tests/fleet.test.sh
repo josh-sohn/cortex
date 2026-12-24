@@ -982,12 +982,17 @@ fleet status
 expect "a bound that is not a number: exit 2" status_is 2
 TOTAL=''
 expect "no usage error contacted anything" equal "$(n_calls)" 0
+finish automated "status and --help are the only words, a later stage's word or a bad bound gets the plain usage with exit 2, and no usage error contacts anything"
+
+# 15, continued: the launcher reaches the command. The machine listed above
+# answers through the stand-in, which is what makes this half simulated.
 RC=0
 OUT=$(env "FM_HOME=$CALLER" "FAKE_SSH_DIR=$W/ssh" "TMPDIR=$W/tmp" "$LAUNCHER" fleet status 2> "$W/stderr") || RC=$?
+ERR=$(cat "$W/stderr")
 expect "cortex fleet status, through the launcher: exit 0" status_is 0
 expect "cortex fleet status, through the launcher: the digest" equal "$(digest_of ok-1)" "$(healthy_lines ok-1)"
 expect "cortex --help lists the command" grep -q -E '^ *fleet +read-only digest of every listed machine' <<< "$("$LAUNCHER" --help)"
-finish simulated "status and --help are the only words, a later stage's word gets the plain usage, and the launcher reaches the command"
+finish simulated "the launcher reaches the command: cortex fleet status prints the listed machine's digest, and cortex --help lists it"
 
 # 16. This machine is read without ssh.
 new_world local
