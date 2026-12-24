@@ -14,7 +14,7 @@ ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 LAUNCHER=$ROOT/cortex/bin/cortex
 
 # Nothing from the shell that started the suite may point a case at a real home.
-unset FM_HOME FM_ROOT FM_ROOT_OVERRIDE FM_STATE_OVERRIDE FM_TASK_ID FM_TASK_INBOX FM_BACKEND
+unset FM_HOME FM_ROOT FM_ROOT_OVERRIDE FM_STATE_OVERRIDE FM_TASK_ID FM_TASK_INBOX FM_BACKEND FM_PI_HARNESS
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-launcher-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
@@ -24,7 +24,7 @@ STUBS=$TMP_ROOT/stubs
 SAFE_PATH=$STUBS:/usr/bin:/bin
 ELSEWHERE=$TMP_ROOT/elsewhere
 mkdir -p "$STUBS" "$ELSEWHERE"
-for harness in claude codex pi; do
+for harness in claude codex pi pi-signed; do
   cat > "$STUBS/$harness" <<'SH'
 #!/bin/sh
 {
@@ -167,6 +167,33 @@ test_missing_harness_exits_127() {
   expect "exit $RC" [ "$RC" -eq 127 ]
   expect "names the harness" has "$OUT" "nosuchharness"
   finish "a primary harness that is not on the PATH exits 127 with its name"
+}
+
+# Upstream tells a session of the signed Pi wrapper from one of plain Pi by
+# FM_PI_HARNESS alone, and config/cortex-primary holds a command name and
+# nothing else. Started without the variable, such a session would be
+# supervised as plain Pi, so the launcher refuses the name until the caller
+# sets it.
+test_signed_pi_needs_its_marker() {
+  local home
+  home=$(make_home h14)
+  printf 'pi-signed\n' > "$home/config/cortex-primary"
+  run "$home/cortex/bin/cortex" start one
+  expect "no marker: exit $RC" [ "$RC" -eq 1 ]
+  expect "no marker: one line" [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" -eq 1 ]
+  expect "no marker: names the file" has "$OUT" "$home/config/cortex-primary names pi-signed"
+  expect "no marker: says why" has "$OUT" "takes the session for plain pi"
+  expect "no marker: says what to do" has "$OUT" "start it as 'FM_PI_HARNESS=pi-signed cortex', or name pi in that file"
+  expect "no marker: nothing started" [ ! -f "$RECORD" ]
+  run FM_PI_HARNESS=pi "$home/cortex/bin/cortex" start one
+  expect "another value: exit $RC" [ "$RC" -eq 1 ]
+  expect "another value: nothing started" [ ! -f "$RECORD" ]
+  run FM_PI_HARNESS=pi-signed "$home/cortex/bin/cortex" start one
+  expect "marker set: exit $RC" [ "$RC" -eq 0 ]
+  expect "marker set: the signed wrapper is started" has "$(recorded)" "name=pi-signed"
+  expect "marker set: started in the home" has "$(recorded)" "cwd=$home"
+  expect "marker set: argument passed" has "$(recorded)" "arg=one"
+  finish "a primary named pi-signed is refused in one line, with the reason and what to do, unless FM_PI_HARNESS=pi-signed is in the environment"
 }
 
 test_fm_home_must_match() {
@@ -362,6 +389,7 @@ test_link_on_path_finds_home
 test_relative_link_chain_and_linked_folder_find_home
 test_unusable_primary_file_refuses
 test_missing_harness_exits_127
+test_signed_pi_needs_its_marker
 test_fm_home_must_match
 test_subcommands_dispatch_by_file_name
 test_help_lists_what_exists

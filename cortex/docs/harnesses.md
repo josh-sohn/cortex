@@ -263,6 +263,7 @@ A worker runs in a project's worktree, which has its own skills folder, and noth
   Upstream's Codex hooks find the home from the working directory, which the launcher has set, and the choice of the native park is read when the session starts.
 - The file holds a command name and nothing else.
   A harness that upstream starts with a marker in the environment, such as the signed Pi wrapper, needs that marker set by the caller, as in `FM_PI_HARNESS=pi-signed cortex`.
+  With `pi-signed` in the file and no such marker, the launcher refuses to start and says so in one line: the session would be taken for plain Pi.
   Without `start` nothing is passed on, and an option the launcher does not know is refused.
 
 Upstream also supports a worker runtime named `cortex`, and that does not depend on which harness the primary is.

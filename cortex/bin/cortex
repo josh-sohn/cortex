@@ -21,7 +21,10 @@
 # command name stops the launch; it never falls back to the default. The
 # environment is passed through untouched, except that an FM_HOME naming a
 # different home stops the launch, because the session would then run in one
-# home while its scripts act on another.
+# home while its scripts act on another. The name pi-signed is refused unless
+# FM_PI_HARNESS=pi-signed is in the environment: upstream tells the signed Pi
+# wrapper from plain Pi by that variable alone, the file cannot carry it, and
+# the launcher sets no variable.
 #
 # Subcommands. Any other first word <name> (lowercase letters, digits and
 # dashes) runs cortex/bin/cortex-<name>.sh next to this file with the remaining
@@ -161,6 +164,13 @@ start() {
     fi
   fi
   harness=$(primary_harness) || exit 1
+  # bin/fm-harness.sh reports a Pi session as pi-signed only when this
+  # variable says so. Without it a session started from the signed wrapper
+  # would be supervised as plain Pi.
+  if [ "$harness" = pi-signed ] && [ "${FM_PI_HARNESS:-}" != pi-signed ]; then
+    echo "cortex: $HOME_DIR/config/cortex-primary names pi-signed, but FM_PI_HARNESS is not pi-signed in the environment, and without it Firstmate takes the session for plain pi; start it as 'FM_PI_HARNESS=pi-signed cortex', or name pi in that file" >&2
+    exit 1
+  fi
   if ! command -v -- "$harness" >/dev/null 2>&1; then
     echo "cortex: the primary harness '$harness' is not on the PATH" >&2
     exit 127

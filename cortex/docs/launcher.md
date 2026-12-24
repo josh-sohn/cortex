@@ -12,6 +12,7 @@ It is the same as typing `cd <home> && claude` by hand, with the home found from
 The primary harness is the command named in the home's `config/cortex-primary`, one line such as `claude`, `codex` or `pi`.
 Without that file the launcher starts `claude`.
 A file that is not one plain command name stops the launch rather than falling back to the default.
+So does the name `pi-signed` without `FM_PI_HARNESS=pi-signed` in the environment, as [harnesses](harnesses.md#the-launcher-and-the-other-cortex) explains.
 
 Any other first word runs the subcommand of that name: `cortex <name>` runs `cortex/bin/cortex-<name>.sh`.
 A new subcommand is added by adding that file; `cortex --help` lists the ones present.
