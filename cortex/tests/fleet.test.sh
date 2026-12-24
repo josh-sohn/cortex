@@ -42,9 +42,23 @@ unset FM_HOME FM_ROOT FM_ROOT_OVERRIDE FM_STATE_OVERRIDE FM_DATA_OVERRIDE FM_CON
   CORTEX_FLEET_CONNECT_SECONDS CORTEX_FLEET_TOTAL_SECONDS
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
-TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-fleet-test.XXXXXX")
+# The gate is installed as a forced command, `<gate> <home>`, which the server
+# hands to a shell as it is, and the gate takes a home that is one plain
+# absolute path. So this test's homes, and the path it reaches the gate by,
+# hold only letters, digits, '.', '_', '-' and '/': when the given temporary
+# folder or the repository does not, the folder is made under /tmp and the
+# gate is reached through a link from it.
+TMP_BASE=${TMPDIR:-/tmp}
+case $TMP_BASE in *[!A-Za-z0-9._/-]*) TMP_BASE=/tmp ;; esac
+TMP_ROOT=$(mktemp -d "$TMP_BASE/cortex-fleet-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
+case $GATE in
+  *[!A-Za-z0-9._/-]*)
+    ln -s "$ROOT/cortex/bin" "$TMP_ROOT/cortex-bin"
+    GATE=$TMP_ROOT/cortex-bin/cortex-fleet-gate.sh
+    ;;
+esac
 
 export HOME=$TMP_ROOT/user
 mkdir -p "$HOME"
@@ -987,7 +1001,7 @@ finish automated "status and --help are the only words, a later stage's word or 
 # 15, continued: the launcher reaches the command. The machine listed above
 # answers through the stand-in, which is what makes this half simulated.
 RC=0
-OUT=$(env "FM_HOME=$CALLER" "FAKE_SSH_DIR=$W/ssh" "TMPDIR=$W/tmp" "$LAUNCHER" fleet status 2> "$W/stderr") || RC=$?
+OUT=$(env "FM_HOME=$CALLER" "FAKE_SSH_DIR=$W/ssh" "TMPDIR=$W/tmp" "$BASH" "$LAUNCHER" fleet status 2> "$W/stderr") || RC=$?
 ERR=$(cat "$W/stderr")
 expect "cortex fleet status, through the launcher: exit 0" status_is 0
 expect "cortex fleet status, through the launcher: the digest" equal "$(digest_of ok-1)" "$(healthy_lines ok-1)"

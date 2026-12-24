@@ -4,7 +4,11 @@
 # Usage: . cortex/tests/cutover-rehearsal-fixture.sh
 #        Source it with ROOT set to the repository root and WORLD set to an
 #        empty temporary folder. Everything is written under WORLD, and the only
-#        thing read outside it is ROOT's committed history.
+#        thing read outside it is ROOT's committed history. The one exception
+#        is a WORLD whose path holds a blank: the provenance record then names
+#        the stand-ins through a link to WORLD from a folder under /tmp, as
+#        cortex/tests/address-lib.sh explains, and the caller removes that
+#        folder, TEST_ADDRESS_LINK, with WORLD.
 #
 # Sourcing isolates the shell first. It clears every variable that could point
 # a script at a real home, terminal session or git repository, gives git a
@@ -83,6 +87,10 @@ git config --file "$GIT_CONFIG_GLOBAL" user.email cortex-rehearsal@example.inval
 git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
 git config --file "$GIT_CONFIG_GLOBAL" advice.detachedHead false
 
+# shellcheck source=cortex/tests/address-lib.sh
+. "$ROOT/cortex/tests/address-lib.sh"
+test_address_root "$WORLD" || return 1
+
 REHEARSAL_STUB_CALLS=$WORLD/stub-calls
 REHEARSAL_STUBS=$WORLD/stubs
 mkdir -p "$REHEARSAL_STUBS"
@@ -155,8 +163,8 @@ rehearsal_build_world() {
   cat > "$WORLD/cseed/cortex/provenance/firstmate.json" <<EOF
 {
   "schema": 1,
-  "original": { "repository": "$WORLD/original.git", "branch": "main" },
-  "cortex": { "repository": "$WORLD/cortex.git", "branch": "main" }
+  "original": { "repository": "$TEST_ADDRESS_ROOT/original.git", "branch": "main" },
+  "cortex": { "repository": "$TEST_ADDRESS_ROOT/cortex.git", "branch": "main" }
 }
 EOF
   git -C "$WORLD/cseed" add -A

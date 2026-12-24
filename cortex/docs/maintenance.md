@@ -60,6 +60,8 @@ bash cortex/tests/run.sh readme-index documentation-inventory integration-points
 
 Each names what is missing.
 Run the whole suite, `bash cortex/tests/run.sh`, before the change is delivered; Cortex's CI runs it on every pull request.
+The suite runs from a repository, and with a temporary folder, whose path holds a blank, or an equals sign and an upper-case word in braces: it was run whole under each of the two, and under no other odd character (automated test).
+That shows the tests are safe there, not every script: where a rule of Cortex's own asks for a plain path a test takes one under `/tmp`, the fleet test for its homes and for the path it reaches the gate by, and three fixtures for the address of a stand-in repository, which a provenance record refuses with a blank; and the searches that are expected to find a word were not surveyed for a path that would satisfy them (untested assumption).
 
 ## When a tool changes version
 

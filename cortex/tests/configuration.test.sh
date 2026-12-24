@@ -37,8 +37,10 @@ FAILURES=0
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'not ok - %s: %s\n' "$1" "$2"; FAILURES=$((FAILURES + 1)); }
 
-# The scripts that are read. A case may add a fixture folder to SCRIPT_DIRS.
-SCRIPT_DIRS="$CORTEX/bin $CORTEX/hooks"
+# The scripts that are read are those of two folders, and of FIXTURE_DIR when
+# a case names one. A list of files is one path per line throughout, never one
+# per word, so the repository may lie under a path that holds a blank.
+FIXTURE_DIR=
 WORKFLOWS=$ROOT/.github/workflows
 
 # files_in <dir>...: every script in those folders, one path per line.
@@ -55,8 +57,7 @@ files_in() {
 
 # script_files: the scripts that are read.
 script_files() {
-  # shellcheck disable=SC2086 # One folder per word.
-  files_in $SCRIPT_DIRS
+  files_in "$CORTEX/bin" "$CORTEX/hooks" ${FIXTURE_DIR:+"$FIXTURE_DIR"}
 }
 
 # test_files: the tests, without this one, whose fixtures are script text.
@@ -64,9 +65,13 @@ test_files() {
   files_in "$CORTEX/tests" | grep -v -x -F -e "$CORTEX/tests/configuration.test.sh"
 }
 
-# code <file>...: their lines that are not comments.
+# code: the lines that are not comments of the files named on standard input,
+# one path per line. A file that cannot be read is said, not passed over.
 code() {
-  grep -h -v -E '^[[:space:]]*#' "$@" 2>/dev/null
+  local file
+  while IFS= read -r file; do
+    grep -h -v -E '^[[:space:]]*#' "$file"
+  done
 }
 
 # integration_files: the upstream files the integration point records name.
@@ -84,9 +89,10 @@ config_files_read() {
   {
     # A script names the folder through a variable or in words; either way
     # the name follows a text that ends in "config" and whatever closes it.
-    # shellcheck disable=SC2046 # One file per word.
-    code $(script_files) $(integration_files) "$CORTEX"/docs/*.md
-  } | grep -o -E '[Cc][Oo][Nn][Ff][Ii][Gg][^/[:space:]]*/cortex-[a-z0-9-]*[a-z0-9]' | sed 's|.*/|config/|' | sort -u
+    script_files
+    integration_files
+    printf '%s\n' "$CORTEX"/docs/*.md
+  } | code | grep -o -E '[Cc][Oo][Nn][Ff][Ii][Gg][^/[:space:]]*/cortex-[a-z0-9-]*[a-z0-9]' | sed 's|.*/|config/|' | sort -u
 }
 
 # expanded <file>: the CORTEX_ variables its text expands, one per line.
@@ -120,10 +126,8 @@ without() {
 # variables_read: every CORTEX_ variable read from outside.
 variables_read() {
   local scripts=$TMP_ROOT/scripts.code tests=$TMP_ROOT/tests.code
-  # shellcheck disable=SC2046 # One file per word.
-  code $(script_files) > "$scripts"
-  # shellcheck disable=SC2046 # One file per word.
-  code $(test_files) > "$tests"
+  script_files | code > "$scripts"
+  test_files | code > "$tests"
   assigned "$scripts" > "$scripts.assigned"
   self_defaulted "$scripts" > "$scripts.self"
   without "$scripts.self" < "$scripts.assigned" > "$scripts.own"
@@ -180,7 +184,7 @@ rejects_script() {
   rm -rf "$dir"
   mkdir -p "$dir"
   printf '%s\n' "$3" > "$dir/cortex-fixture.sh"
-  out=$(SCRIPT_DIRS="$SCRIPT_DIRS $dir" check_named "$PAGE")
+  out=$(FIXTURE_DIR=$dir check_named "$PAGE")
   rm -rf "$dir"
   case "$out" in
     *"$2"*) pass "$1" ;;
@@ -195,7 +199,7 @@ accepts_script() {
   rm -rf "$dir"
   mkdir -p "$dir"
   printf '%s\n' "$2" > "$dir/cortex-fixture.sh"
-  out=$(SCRIPT_DIRS="$SCRIPT_DIRS $dir" check_named "$PAGE")
+  out=$(FIXTURE_DIR=$dir check_named "$PAGE")
   rm -rf "$dir"
   if [ -z "$out" ]; then pass "$1"; else fail "$1" "$(printf '%s' "$out" | tr '\n' ';')"; fi
 }

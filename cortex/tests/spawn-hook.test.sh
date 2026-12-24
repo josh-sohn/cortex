@@ -207,13 +207,14 @@ record_keys() {  # <record>
 }
 
 # placed <text>: the text with the path of this run's temporary folder
-# written as <tmp>. A check that a word is not in a launch's output, or that a
-# copy holds no unfilled placeholder, reads this text: both name paths under
-# that folder, and a word in the name of a folder the run was given is not a
-# word of the hook's.
+# written as <tmp> and the repository's written as <root>. A check that a word
+# is not in a launch's output, or that a copy holds no unfilled placeholder,
+# reads this text: both name paths under those two folders, and a word in the
+# name of a folder the run was given is not a word of the hook's.
 placed() {
   local text=$1
   text=${text//"$TMP_ROOT"/<tmp>}
+  text=${text//"$ROOT"/<root>}
   printf '%s\n' "$text"
 }
 
@@ -687,9 +688,23 @@ test_every_other_kind_and_relaunch_is_a_silent_no_op() {
 
 # The absolute paths a text names: each run that starts with a slash where a
 # word starts. Backticks, quotes and brackets around a path end it, and
-# punctuation after it is dropped.
+# punctuation after it is dropped. A blank ends a run too, and the two folders
+# this run was given, its temporary folder and the repository, may hold one in
+# their own paths: each is written as one word while the text is cut, and put
+# back in what is printed.
 absolute_paths() {  # <file>
-  sed -e "s/[][\`\"()<>']/ /g" "$1" | tr -s '[:space:]' '\n' | grep '^/' | sed 's/[.,;:]*$//' | sort -u
+  local text path
+  text=$(cat "$1")
+  text=${text//"$TMP_ROOT"//@tmp-root@}
+  text=${text//"$ROOT"//@root@}
+  printf '%s\n' "$text" | sed -e "s/[][\`\"()<>']/ /g" | tr -s '[:space:]' '\n' | grep '^/' | sed 's/[.,;:]*$//' | sort -u \
+    | while IFS= read -r path; do
+        case $path in
+          /@tmp-root@*) path=$TMP_ROOT${path#/@tmp-root@} ;;
+          /@root@*) path=$ROOT${path#/@root@} ;;
+        esac
+        printf '%s\n' "$path"
+      done
 }
 
 # check_named_paths <level> <file>: every absolute path <file> names is the

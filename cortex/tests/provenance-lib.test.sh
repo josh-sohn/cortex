@@ -35,7 +35,12 @@ export LC_ALL=C
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/cortex-provenance-lib-test.XXXXXX") || exit 1
 T=$(CDPATH='' cd -P -- "$T" && pwd -P) || exit 1
-trap 'rm -rf "$T"' EXIT
+# A record names a local repository by an address that holds no blank,
+# whatever the path of this run's folder holds.
+# shellcheck source=cortex/tests/address-lib.sh
+. "$ROOT/cortex/tests/address-lib.sh"
+test_address_root "$T" || exit 1
+trap 'rm -rf "$T" ${TEST_ADDRESS_LINK:+"$TEST_ADDRESS_LINK"}' EXIT
 export HOME=$T/user
 mkdir -p "$HOME" "$T/bin"
 printf '#!/bin/sh\necho "gh: refused by the test" >&2\nexit 1\n' >"$T/bin/gh"
@@ -137,14 +142,14 @@ firstmate_fault "names the original as Cortex in another spelling" \
 # A local stand-in counts as the repository its origin names.
 git init -q -b main "$T/local-copy"
 git -C "$T/local-copy" remote add origin https://github.com/example/firstmate.git
-firstmate_record ".cortex.repository = \"$T/local-copy\""
+firstmate_record ".cortex.repository = \"$TEST_ADDRESS_ROOT/local-copy\""
 expect "the library refuses a local copy of the original as Cortex" not \
   cortex_provenance_firstmate "$W/cortex/provenance/firstmate.json" firstmate.json
 expect "naming the original it copies" has "$CORTEX_PROVENANCE_REASON" "github.com/example/firstmate as both"
-firstmate_record ".cortex.repository = \"$T/elsewhere.git\""
+firstmate_record ".cortex.repository = \"$TEST_ADDRESS_ROOT/elsewhere.git\""
 expect "a local path that is no copy of the original reads" \
   cortex_provenance_firstmate "$W/cortex/provenance/firstmate.json" firstmate.json
-expect "as that path" equal "$CORTEX_PROVENANCE_CORTEX_ID" "path:$T/elsewhere.git"
+expect "as that path" equal "$CORTEX_PROVENANCE_CORTEX_ID" "path:$TEST_ADDRESS_ROOT/elsewhere.git"
 finish "automated: a local repository is compared by its origin's identity, so a copy of the original counts as the original"
 cp "$T/firstmate.json" "$W/cortex/provenance/firstmate.json"
 

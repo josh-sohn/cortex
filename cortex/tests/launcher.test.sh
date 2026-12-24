@@ -73,11 +73,29 @@ RECORD=$TMP_ROOT/record
 OUT=
 RC=
 
+# with_env [VAR=value...] <command> [<arg>...]: exports the leading
+# assignments and replaces this process with the command. The env program is
+# not used for it: env takes any first word that holds `=` for an assignment,
+# and the path of a launcher under a folder named with `=` is such a word.
+# Here a word is an assignment only when a variable's name stands before its
+# first `=`, which no path with a slash in front of it does.
+with_env() {
+  local name
+  while [ "$#" -gt 0 ]; do
+    case $1 in *=*) ;; *) break ;; esac
+    name=${1%%=*}
+    case $name in '' | [!A-Za-z_]* | *[!A-Za-z0-9_]*) break ;; esac
+    export "${1?}"
+    shift
+  done
+  exec "$@"
+}
+
 # Run a launcher path from a directory outside every home, with the narrowed
 # PATH. Extra environment assignments go before the path.
 run() {  # [VAR=value...] <launcher> [<arg>...]
   rm -f "$RECORD"
-  OUT=$(cd "$ELSEWHERE" && env PATH="$SAFE_PATH" CORTEX_TEST_RECORD="$RECORD" "$@" 2>&1)
+  OUT=$(cd "$ELSEWHERE" && with_env PATH="$SAFE_PATH" CORTEX_TEST_RECORD="$RECORD" "$@" 2>&1)
   RC=$?
 }
 
@@ -313,7 +331,7 @@ DETECTOR=$ROOT/bin/fm-harness.sh
 
 launch_and_record() {  # <PATH> <word>...: run the words in the background through PATH; sets PID
   rm -f "$RECORD"
-  (cd "$ELSEWHERE" && exec env PATH="$1" CORTEX_TEST_RECORD="$RECORD" CORTEX_TEST_BASH="$BASH" \
+  (cd "$ELSEWHERE" && with_env PATH="$1" CORTEX_TEST_RECORD="$RECORD" CORTEX_TEST_BASH="$BASH" \
     CORTEX_TEST_DETECTOR="$DETECTOR" "${@:2}") > /dev/null 2>&1 &
   PID=$!
   wait "$PID"

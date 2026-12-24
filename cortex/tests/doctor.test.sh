@@ -28,7 +28,12 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-doctor-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
-trap 'rm -rf "$TMP_ROOT"' EXIT
+# A provenance record names each stand-in by an address that holds no blank,
+# whatever the path of this run's folder holds.
+# shellcheck source=cortex/tests/address-lib.sh
+. "$ROOT/cortex/tests/address-lib.sh"
+test_address_root "$TMP_ROOT" || exit 1
+trap 'rm -rf "$TMP_ROOT" ${TEST_ADDRESS_LINK:+"$TEST_ADDRESS_LINK"}' EXIT
 
 # Fixture git sees no user or system configuration.
 export GIT_CONFIG_NOSYSTEM=1
@@ -91,7 +96,7 @@ commit_all() {  # <repo> <message>
 #   main          the primary checkout: origin = original.git, cortex = cortex.git
 #   home          FM_HOME, with config/self-update-source = "cortex main"
 new_world() {  # <name>
-  local w=$TMP_ROOT/$1
+  local w=$TMP_ROOT/$1 address=$TEST_ADDRESS_ROOT/$1
   mkdir -p "$w"
   git init -q --bare "$w/original.git"
   git -C "$w/original.git" symbolic-ref HEAD refs/heads/main
@@ -113,8 +118,8 @@ new_world() {  # <name>
   cat > "$w/cseed/cortex/provenance/firstmate.json" <<EOF
 {
   "schema": 1,
-  "original": { "repository": "$w/original.git", "branch": "main" },
-  "cortex": { "repository": "$w/cortex.git", "branch": "main" }
+  "original": { "repository": "$address/original.git", "branch": "main" },
+  "cortex": { "repository": "$address/cortex.git", "branch": "main" }
 }
 EOF
   printf 'AGENTS.md\tcortex integration marker\ttest identity line\tcortex/tests/doctor.test.sh\n' \

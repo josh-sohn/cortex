@@ -71,10 +71,11 @@ on_page() {  # <page>
 
 WORLD=$(mktemp -d "${TMPDIR:-/tmp}/cortex-rehearsal.XXXXXX")
 WORLD=$(CDPATH='' cd -P -- "$WORLD" && pwd -P)
+# The fixture may add a link folder outside WORLD; it goes or stays with it.
 if [ "${CORTEX_REHEARSAL_KEEP:-0}" = 1 ]; then
-  trap 'printf "# kept %s\n" "$WORLD"' EXIT
+  trap 'printf "# kept %s\n" "$WORLD" ${TEST_ADDRESS_LINK:+"$TEST_ADDRESS_LINK"}' EXIT
 else
-  trap 'rm -rf "$WORLD"' EXIT
+  trap 'rm -rf "$WORLD" ${TEST_ADDRESS_LINK:+"$TEST_ADDRESS_LINK"}' EXIT
 fi
 
 # shellcheck source=cortex/tests/cutover-rehearsal-fixture.sh
@@ -867,8 +868,9 @@ test_activation_switches_home_by_home() {
   expect "the two files are there and empty" \
     [ -f "$primary/config/cortex-error-pause" ] && [ ! -s "$primary/config/cortex-error-pause" ] \
     && [ -f "$primary/config/cortex-update-notice-dedupe" ] && [ ! -s "$primary/config/cortex-update-notice-dedupe" ]
+  # A way back is a command, so its path is printed as a shell quotes it.
   expect "it printed the way back for each" \
-    [ "$(printf '%s\n' "$OUT" | grep -c "way back: rm $primary/config/cortex-")" -eq 2 ]
+    [ "$(printf '%s\n' "$OUT" | grep -c -F -e "way back: rm $(printf '%q' "$primary/config/cortex-")")" -eq 2 ]
   expect "only the main home changed, by those two files" \
     [ "$(changed_paths "$before" "$(snapshot_installation main)")" = \
       $'primary config/cortex-error-pause\nprimary config/cortex-update-notice-dedupe' ]

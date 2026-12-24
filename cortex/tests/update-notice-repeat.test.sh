@@ -138,7 +138,9 @@ SH
 run_check() {
   local home=$1 path=$2 out=$3 status=0
   shift 3
-  env FM_CHECK_TIMEOUT=30 "$@" FM_HOME="$home" PATH="$path" FM_TOOL_UPDATE_INTERVAL=0 "$CHECK" >"$out" 2>&1 || status=$?
+  # env reads a first word that holds `=` as an assignment, and the
+  # repository's own path may hold one, so the shell is named before it.
+  env FM_CHECK_TIMEOUT=30 "$@" FM_HOME="$home" PATH="$path" FM_TOOL_UPDATE_INTERVAL=0 "$BASH" "$CHECK" >"$out" 2>&1 || status=$?
   expect_code 0 "$status" "check exit"
 }
 

@@ -74,7 +74,9 @@ case_every_script_has_a_summary() {
 
 case_help_prints_each_whole_summary() {
   local help script name summary missing=''
-  help=$(env -u FM_HOME "$ROOT/cortex/bin/cortex" --help 2>&1)
+  # env reads a first word that holds `=` as an assignment, and the
+  # repository's own path may hold one, so the shell is named before it.
+  help=$(env -u FM_HOME "$BASH" "$ROOT/cortex/bin/cortex" --help 2>&1)
   for script in "$ROOT"/cortex/bin/cortex-*.sh; do
     case "$script" in *-lib.sh) continue ;; esac
     name=${script##*/cortex-}

@@ -226,8 +226,10 @@ apply_creates_only_the_missing_empty_files() {
   for name in lab-direct lab.dotted lab-by-variable; do
     [ -f "main/config/$name" ] && [ ! -L "main/config/$name" ] && [ ! -s "main/config/$name" ] ||
       fail "$name is not an empty regular file"
-    grep -qx "cortex-private.sh: switch $name: created $PWD/main/config/$name" out || fail "no created line for $name: $(cat out)"
-    grep -qx "cortex-private.sh: way back: rm $PWD/main/config/$name" out || fail "no way back for $name: $(cat out)"
+    grep -qxF "cortex-private.sh: switch $name: created $PWD/main/config/$name" out || fail "no created line for $name: $(cat out)"
+    # The way back is printed for a shell to run, so its path is quoted as a
+    # shell quotes it, which shows whenever the home's own path needs it.
+    grep -qxF "cortex-private.sh: way back: rm $(printf '%q' "$PWD/main/config/$name")" out || fail "no way back for $name: $(cat out)"
   done
   grep -qx 'cortex-private.sh: switch lab-negated: present' out || fail "the present switch: $(cat out)"
   [ "$(grep -c 'way back: rm ' <<<"$(placed)")" = 3 ] || fail "a way back for a file it did not create: $(cat out)"
