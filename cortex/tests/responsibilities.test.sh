@@ -52,8 +52,9 @@
 #
 # The scan must read every file to its end. A file whose syntax it cannot
 # follow fails the test instead of passing unread, and so does a fixture,
-# unless its case is about such a script. The fixture cases show each rule
-# failing on a script that breaks it, and passing on the mentions above.
+# unless its case is about such a script. A file in which the scan reads no
+# command at all fails too, and so does a fixture. The fixture cases show each
+# rule failing on a script that breaks it, and passing on the mentions above.
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
@@ -793,9 +794,11 @@ fi
 # follows the script to its end. A fixture the scan loses its place in proves
 # nothing about the lines after that place, so it fails the case. A case that
 # is about such a script says so with cannot-follow, and then fails when the
-# scan does follow it.
+# scan does follow it. A fixture in which the scan reads no command at all
+# proves nothing about any line, so it fails the case too, as such a file
+# fails under cortex/bin/.
 marks() {
-  local name=$1 allowed=$2 expect=${3-} file=$TMP_ROOT/fixture.sh want got found lost
+  local name=$1 allowed=$2 expect=${3-} file=$TMP_ROOT/fixture.sh want got found lost none
   cat > "$file"
   case $expect in
     '' | cannot-follow) ;;
@@ -812,8 +815,11 @@ marks() {
   want=$(grep -n ' # flag$' "$file" | cut -d : -f 1 | tr '\n' ' ')
   got=$(printf '%s\n' "$found" | sed -n 's/^fixture:\([0-9][0-9]*\): .*/\1/p' | sort -n -u | tr '\n' ' ')
   lost=$(printf '%s\n' "$found" | grep -e '^fixture: the scan cannot follow it ' || true)
+  none=$(printf '%s\n' "$found" | grep -e '^fixture: the scan read no command in it' || true)
   if [ "$got" != "$want" ]; then
     not_ok "$name" "flagged lines [ $got], expected [ $want]: $(printf '%s\n' "$found" | join_findings)"
+  elif [ -n "$none" ]; then
+    not_ok "$name" "the scan read no command in the fixture, so the case proves nothing: $(printf '%s\n' "$found" | join_findings)"
   elif [ -z "$expect" ] && [ -n "$lost" ]; then
     not_ok "$name" "the scan lost its place in the fixture, so the case proves nothing past it: $(printf '%s\n' "$lost" | join_findings)"
   elif [ -n "$expect" ] && [ -z "$lost" ]; then
@@ -996,6 +1002,19 @@ case $VERDICT in
   "not ok - probe: the case expects a fixture the scan cannot follow"*)
     ok "the fixture helper fails a case that expects a lost place when the scan follows the fixture" ;;
   *) not_ok "the fixture helper fails a case that expects a lost place when the scan follows the fixture" "${VERDICT:-no verdict}" ;;
+esac
+
+# A fixture of valid shell in which the scan reads no command: a comment, an
+# assignment and a case with nothing in its branch. Nothing is flagged in it
+# and nothing was expected to be, so only the count of commands tells it from
+# a fixture that passed on its merits.
+printf '#!/usr/bin/env bash\n# claude is only named in a comment here\nreviewer="codex is only a value here"\ncase codex in claude) ;; esac\n' \
+  > "$TMP_ROOT/nothing.sh"
+VERDICT=$( (marks probe '' < "$TMP_ROOT/nothing.sh") 2>&1)
+case $VERDICT in
+  "not ok - probe: the scan read no command in the fixture"*)
+    ok "the fixture helper fails a fixture in which the scan reads no command" ;;
+  *) not_ok "the fixture helper fails a fixture in which the scan reads no command" "${VERDICT:-no verdict}" ;;
 esac
 
 printf '#!/usr/bin/env bash\necho "a string that never ends\nclaude -p x\n' > "$TMP_ROOT/unread.sh"
