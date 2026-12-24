@@ -332,6 +332,7 @@ The level texts are owned by their own task; this script defines only the contra
 - `{TASK_DATA}` stands for the task's data folder, for example `{TASK_DATA}/evidence.md`.
   A text that uses it needs `--task-data <dir>`, an absolute path; a trailing slash is dropped.
 - Any other placeholder of the form `{NAME}`, in capitals, is an error, so a text and the script cannot drift apart silently.
+  The text is read for placeholders as written, once: a path that is filled in may itself hold an upper-case word in braces, as a home under a folder named `{NAME}` does, and that word is part of the path, never a placeholder.
 - A text that asks for evidence names the items on one line, `Evidence items: <id>, <id>, ...` (see `check`).
   It also tells the worker the evidence line format, because the worker never reads this document.
   No item is named `raised`: that word starts a raise line (see "A raise").

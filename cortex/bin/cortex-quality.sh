@@ -615,20 +615,6 @@ cq_quality_abs() {
   CQ_QUALITY_ABS=$(cd "$CQ_QUALITY_DIR" && pwd) || die "cannot enter quality folder '$CQ_QUALITY_DIR'"
 }
 
-# Replaces every occurrence of a token; no character in the value is special.
-cq_subst() {  # <text> <token> <value>
-  local text=$1 token=$2 value=$3 out=''
-  while :; do
-    case $text in
-      *"$token"*) ;;
-      *) break ;;
-    esac
-    out=$out${text%%"$token"*}$value
-    text=${text#*"$token"}
-  done
-  printf '%s' "$out$text"
-}
-
 # Reads a level text into $CQ_TMP/level.md and sets CQ_LEVEL_TEXT to that
 # path. A leading attribution block is not part of the text: when line 1
 # starts with `<!--`, every line through the first one ending with `-->` is
@@ -661,22 +647,49 @@ cq_level_text() {  # <file> <level>
 # {QUALITY} becomes <quality>, {QUALITY_SCRIPT} this script and {TASK_DATA}
 # <task-data>, which must be given when the text names it. Dies on any other
 # placeholder. <what> names the text in a message.
+#
+# The text is read as written, once. Which placeholders it holds is decided
+# before any value is filled in, and a value that was filled in is not read
+# again: a path may itself hold an upper-case word in braces, such as a home
+# under a folder named {NAME}, and that word belongs to the path.
 cq_fill() {  # <content> <quality> <task-data> <what>
-  local content=$1 quality=$2 task_data=$3 what=$4 unknown
-  content=$(cq_subst "$content" '{QUALITY}' "$quality")
-  content=$(cq_subst "$content" '{QUALITY_SCRIPT}' "$CQ_SELF")
+  local content=$1 quality=$2 task_data=$3 what=$4 unknown out=''
   case $content in
     *'{TASK_DATA}'*)
       [ -n "$task_data" ] || die "$what names {TASK_DATA}; pass --task-data <dir>"
       case $task_data in
         /*) ;;
         *) die "--task-data must be an absolute path, found '$task_data'" ;;
-      esac
-      content=$(cq_subst "$content" '{TASK_DATA}' "${task_data%/}") ;;
+      esac ;;
   esac
-  unknown=$(printf '%s\n' "$content" | grep -o -E -e '[{][A-Z][A-Z_]*[}]' | sed -n '1p') || true
+  unknown=$(printf '%s\n' "$content" | grep -o -E -e '[{][A-Z][A-Z_]*[}]' \
+    | grep -v -x -F -e '{QUALITY}' -e '{QUALITY_SCRIPT}' -e '{TASK_DATA}' | sed -n '1p') || true
   [ -z "$unknown" ] || die "$what holds the unknown placeholder $unknown"
-  CQ_FILLED=$content
+  # From one opening brace to the next: what stands before it is copied, and
+  # the brace is a placeholder's or a character of the text.
+  while :; do
+    case $content in
+      *'{'*) ;;
+      *) break ;;
+    esac
+    out=$out${content%%'{'*}
+    content='{'${content#*'{'}
+    case $content in
+      '{QUALITY}'*)
+        out=$out$quality
+        content=${content#'{QUALITY}'} ;;
+      '{QUALITY_SCRIPT}'*)
+        out=$out$CQ_SELF
+        content=${content#'{QUALITY_SCRIPT}'} ;;
+      '{TASK_DATA}'*)
+        out=$out${task_data%/}
+        content=${content#'{TASK_DATA}'} ;;
+      *)
+        out=$out'{'
+        content=${content#'{'} ;;
+    esac
+  done
+  CQ_FILLED=$out$content
 }
 
 # Adds to CQ_PENDING one `<use><TAB><from>` line for each use of {QUALITY} in

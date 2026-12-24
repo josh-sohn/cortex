@@ -1053,6 +1053,84 @@ else
   fail "render: a malformed level text or call is an error and leaves the file unchanged" "$detail"
 fi
 
+# --- render: a filled value is never read as a placeholder --------------------
+
+# A path render fills in may itself hold an upper-case word in braces: a home
+# or a task data folder under a folder of such a name. The text is read as
+# written, so the word comes with the path and is no placeholder of the
+# text's. Here the task data and the references folder lie under {QX}, then
+# the quality folder does.
+BR=$T/'{QX}'
+mkdir -p "$BR/data/task" "$BR/quality"
+cp "$Q/rules.default" "$Q/low.md" "$Q/standard.md" "$Q/high.md" "$Q/benchmark.md" "$BR/quality/"
+BRQ=$(cd "$BR/quality" && pwd)
+printf '# Task\nWork.\n' > "$T/braces-data.md"
+OUT_DATA=$("$BASH" "$CQ" render "$T/braces-data.md" high --task-data "$BR/data/task" --references "$BR/data/task/quality" 2>&1)
+RC_DATA=$?
+printf '# Task\nWork.\n' > "$T/braces-quality.md"
+OUT_QUALITY=$(CORTEX_QUALITY_DIR=$BR/quality "$BASH" "$CQ" render "$T/braces-quality.md" high --task-data "$T/data/braces" 2>&1)
+RC_QUALITY=$?
+EXPECTED_DATA="# Task
+Work.
+
+# Quality: high
+- Blast radius first.
+- A speed claim follows \`$BR/data/task/quality/benchmark.md\`.
+- Write \`$BR/data/task/evidence.md\`.
+
+Evidence items: blast-radius, safety-fact, rollback"
+EXPECTED_QUALITY="# Task
+Work.
+
+# Quality: high
+- Blast radius first.
+- A speed claim follows \`$BRQ/benchmark.md\`.
+- Write \`$T/data/braces/evidence.md\`.
+
+Evidence items: blast-radius, safety-fact, rollback"
+if [ "$RC_DATA" -eq 0 ] && has_line "$OUT_DATA" "render=added high" && [ "$(cat "$T/braces-data.md")" = "$EXPECTED_DATA" ] \
+    && [ "$(sed -n '4p' "$BR/data/task/quality/high.md")" = "- Write \`$BR/data/task/evidence.md\`." ] \
+    && [ "$(cat "$BR/data/task/quality/benchmark.md")" = 'benchmark fixture' ] \
+    && [ "$RC_QUALITY" -eq 0 ] && [ "$(cat "$T/braces-quality.md")" = "$EXPECTED_QUALITY" ]; then
+  pass "render: a task data, references or quality folder whose path holds an upper-case word in braces is filled in as it is, in the section and in the copies"
+else
+  fail "render: a task data, references or quality folder whose path holds an upper-case word in braces is filled in as it is, in the section and in the copies" "rc=$RC_DATA $OUT_DATA
+$(cat "$T/braces-data.md")
+rc=$RC_QUALITY $OUT_QUALITY
+$(cat "$T/braces-quality.md")"
+fi
+
+# A path that holds the name of a placeholder the text knows comes through as
+# it is too: what was filled in is not read a second time.
+KN=$T/'{TASK_DATA}'
+mkdir -p "$KN"
+printf '# Task\nWork.\n' > "$T/braces-known.md"
+OUT_KNOWN=$("$BASH" "$CQ" render "$T/braces-known.md" high --task-data "$T/data/known" --references "$KN/refs" 2>&1)
+RC_KNOWN=$?
+if [ "$RC_KNOWN" -eq 0 ] \
+    && [ "$(sed -n '6p' "$T/braces-known.md")" = "- A speed claim follows \`$KN/refs/benchmark.md\`." ] \
+    && [ "$(sed -n '7p' "$T/braces-known.md")" = "- Write \`$T/data/known/evidence.md\`." ] \
+    && [ "$(sed -n '4p' "$KN/refs/high.md")" = "- Write \`$T/data/known/evidence.md\`." ] \
+    && [ -f "$KN/refs/benchmark.md" ]; then
+  pass "render: a references folder whose path holds the name of a known placeholder is named as it is, and nothing filled in is filled again"
+else
+  fail "render: a references folder whose path holds the name of a known placeholder is named as it is, and nothing filled in is filled again" "rc=$RC_KNOWN $OUT_KNOWN
+$(cat "$T/braces-known.md")"
+fi
+
+# What the text itself writes in braces is still judged: a placeholder the
+# script does not know is refused by name, in a level text and in a file it names.
+printf '# Task\nWork.\n' > "$T/braces-unknown.md"
+cp "$T/braces-unknown.md" "$T/braces-unknown.orig"
+OUT_UNKNOWN=$(CORTEX_QUALITY_DIR=$T/q-bad3 "$BASH" "$CQ" render "$T/braces-unknown.md" low --task-data "$BR/data/task" 2>&1)
+RC_UNKNOWN=$?
+if [ "$RC_UNKNOWN" -eq 2 ] && cmp -s "$T/braces-unknown.md" "$T/braces-unknown.orig" \
+    && printf '%s' "$OUT_UNKNOWN" | grep -q -F -e "level text '$(cd "$T/q-bad3" && pwd)/low.md' holds the unknown placeholder {ROOT}"; then
+  pass "render: a placeholder the text writes and the script does not know is still refused by its name, whatever the paths hold"
+else
+  fail "render: a placeholder the text writes and the script does not know is still refused by its name, whatever the paths hold" "rc=$RC_UNKNOWN $OUT_UNKNOWN"
+fi
+
 # --- render --references -----------------------------------------------------
 
 # The fixture low text names the high text, which names the benchmark file.
