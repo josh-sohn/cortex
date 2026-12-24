@@ -13,6 +13,8 @@ The cutover itself writes nothing under `data/`, `state/` or `projects/` of any 
 
 The rehearsal builds a primary home and one second-mate home of each kind: a linked copy of the primary's repository, a separate clone whose origin is the primary's path, and a linked copy in a worker pool slot.
 It then runs the steps below and checks that every home ends on the Cortex commit with its private folders unchanged byte for byte.
+Two more installations go through the cutover, the doctor, a later update and the way back side by side, one of them with a third remote on its primary, named `no-mistakes` as the validation pipeline names the one it adds.
+Every step prints and does the same in both, and none fetches from that remote, pushes to it or changes its settings.
 
 It does not cover:
 

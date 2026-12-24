@@ -37,6 +37,12 @@
 #              on: the catch-up is skipped and the update goes straight to Cortex
 #   overshoot  the same moment with the catch-up run anyway: the cutover is
 #              refused, which is why step 4 checks first
+#   plain      a fresh installation taken through the cutover, the doctor, a
+#              later update and the way back, beside the next one
+#   third      the same with a third remote on its primary, named as the
+#              validation pipeline names the one it adds: every step must
+#              print and do the same as in plain, and none may touch that
+#              remote or its branches
 #
 # Not rehearsed: restarting live second mates (the installations have none, so
 # no terminal session is involved), a second-mate home on another machine, and
@@ -1242,6 +1248,147 @@ test_leaving_cortex_by_hand() {
   finish "leaving Cortex by hand, as the runbook states it, returns every home to the original's commit with its private folders intact, and a plain update follows the original again"
 }
 
+# --- a third remote ----------------------------------------------------------
+
+# The name the validation pipeline gives the remote it adds to a repository.
+THIRD_REMOTE=no-mistakes
+
+# Before any rehearsed step, give an installation's primary a third remote: a
+# bare repository of its own that holds the primary's branch and one branch
+# found nowhere else. After the primary's one fetch the bare repository gains
+# a commit, so a fetch of this remote by any later step would show: the
+# primary's remote-tracking branch for it would move.
+third_remote_at() {  # <installation>
+  local primary gate seed
+  primary=$(primary_of "$1")
+  gate=$WORLD/$1/gate.git
+  seed=$WORLD/$1/gate-seed
+  git init -q --bare "$gate"
+  git -C "$primary" remote add "$THIRD_REMOTE" "$gate"
+  git -C "$primary" push -q "$THIRD_REMOTE" main:main main:kept-work
+  git -C "$primary" fetch -q "$THIRD_REMOTE"
+  git clone -q "$gate" "$seed"
+  printf 'made after the primary last fetched\n' > "$seed/gate-notes"
+  git -C "$seed" add -A
+  git -C "$seed" commit -qm "a commit the primary has not fetched"
+  git -C "$seed" push -q origin main
+  rm -rf "$seed"
+}
+
+# What no step may change about that remote: its settings in the primary, the
+# remote-tracking branches the primary holds for it, and the bare repository's
+# own branches.
+third_remote_state() {  # <installation>
+  local primary
+  primary=$(primary_of "$1")
+  git -C "$primary" config --local --get-regexp "^remote[.]${THIRD_REMOTE}[.]"
+  git -C "$primary" for-each-ref --format='%(refname) %(objectname)' "refs/remotes/$THIRD_REMOTE"
+  refs_of "$WORLD/$1/gate.git"
+}
+
+# Run one block in the installation without the third remote and in the one
+# with it: the exit status must be the same and, with each installation's own
+# folder replaced, so must the output. OUT and RC are left as the second gave
+# them.
+with_and_without() {  # <block> [NAME=value...]
+  local plain_rc plain_out
+  step plain "$@"
+  plain_rc=$RC
+  plain_out=$(normalized plain)
+  step third "$@"
+  expect "$1: exit $RC with the third remote, $plain_rc without" [ "$RC" = "$plain_rc" ]
+  expect "$1: the output differs with the third remote" [ "$(normalized third)" = "$plain_out" ]
+}
+
+test_a_third_remote_changes_nothing() {
+  local name id inst home original at_start plain_start third_start plain_rc plain_out primary
+  rehearsal_build_installation plain
+  rehearsal_build_installation third
+  third_remote_at third
+  primary=$(primary_of third)
+  at_start=$(third_remote_state third)
+  plain_start=$(snapshot_installation plain)
+  third_start=$(snapshot_installation third)
+  expect "the primary has the third remote beside origin" \
+    [ "$(git -C "$primary" remote | tr '\n' ' ')" = "$THIRD_REMOTE origin " ]
+  expect "it holds a remote-tracking branch for each of that remote's two branches" \
+    [ "$(git -C "$primary" for-each-ref --format='%(refname)' "refs/remotes/$THIRD_REMOTE/kept-work" "refs/remotes/$THIRD_REMOTE/main" | tr '\n' ' ')" = \
+      "refs/remotes/$THIRD_REMOTE/kept-work refs/remotes/$THIRD_REMOTE/main " ]
+  expect "and is one commit behind the remote's own branch, so a fetch of it would show" \
+    [ "$(head_of "$primary" "refs/remotes/$THIRD_REMOTE/main")" != "$(head_of "$WORLD/third/gate.git" main)" ]
+
+  # The cutover, as an installation meets it once the original has moved on.
+  for name in preflight add-remote contained; do
+    with_and_without "$name" "CORTEX_URL=$WORLD/cortex.git"
+    expect "step $name: exit $RC" [ "$RC" -eq 0 ]
+  done
+  with_and_without catch-up-check
+  for name in record settings-file git-settings no-push watched-tools update; do
+    with_and_without "$name"
+    expect "step $name: exit $RC" [ "$RC" -eq 0 ]
+  done
+  expect "the cutover update moved the primary" has "$OUT" "firstmate: updated "
+  expect "every home on the Cortex commit" all_homes_at third "$(cortex_tip)"
+  expect "and in the installation without the remote" all_homes_at plain "$(cortex_tip)"
+  expect "the remotes are cortex, the third one and origin" \
+    [ "$(git -C "$primary" remote | tr '\n' ' ')" = "cortex $THIRD_REMOTE origin " ]
+  with_and_without doctor
+  expect "the doctor passes (exit $RC)" [ "$RC" -eq 0 ]
+  expect "and reports no failure" lacks "$OUT" "fail "
+
+  # A later update.
+  advance_cortex "a Cortex change made while one primary has a third remote"
+  with_and_without update
+  expect "the next update: exit $RC" [ "$RC" -eq 0 ]
+  expect "it moved the primary" has "$OUT" "firstmate: updated "
+  expect "every home on the new Cortex commit" all_homes_at third "$(cortex_tip)"
+  expect "and in the installation without the remote" all_homes_at plain "$(cortex_tip)"
+  with_and_without doctor
+  expect "the doctor still passes (exit $RC)" [ "$RC" -eq 0 ]
+
+  # The way back.
+  with_and_without exit-commit
+  original=${OUT##*$'\n'}
+  expect "the commit to return to is the one Cortex was built on" [ "$original" = "$REHEARSAL_BASE" ]
+  with_and_without exit-settings-file
+  expect "removing the update source: exit $RC" [ "$RC" -eq 0 ]
+  for id in primary $REHEARSAL_MATES; do
+    for inst in plain third; do
+      home=$(primary_of "$inst")
+      [ "$id" = primary ] || home=$(mate_home "$inst" "$id")
+      step "$inst" exit-home "ONE_HOME=$home" "ORIGINAL_COMMIT=$original"
+      if [ "$inst" = plain ]; then
+        plain_rc=$RC
+        plain_out=$(normalized plain)
+      fi
+    done
+    expect "moving the $id home back: exit $RC with the third remote, $plain_rc without" [ "$RC" = "$plain_rc" ]
+    expect "moving the $id home back: exit $RC" [ "$RC" -eq 0 ]
+    expect "moving the $id home back: the output differs with the third remote" [ "$(normalized third)" = "$plain_out" ]
+  done
+  for name in exit-git-settings exit-watched-tools record; do
+    with_and_without "$name"
+    expect "$name: exit $RC" [ "$RC" -eq 0 ]
+  done
+  expect "the settings are a plain clone's again" [ "$OUT" = "$PLAIN_SETTINGS" ]
+  with_and_without exit-verify
+  expect "the plain update: exit $RC" [ "$RC" -eq 0 ]
+  expect "it follows origin" lacks "$OUT" "self-update source:"
+  expect "every home follows the original again" all_homes_at third "$ORIGINAL_LATER"
+
+  expect "every home of the two installations is on the same commit" \
+    [ "$(installation_heads plain)" = "$(installation_heads third)" ]
+  expect "the two primaries hold the same references, the third remote's apart" \
+    [ "$(refs_of "$(primary_of plain)")" = "$(refs_of "$primary" | grep -v "^refs/remotes/$THIRD_REMOTE/")" ]
+  expect "the same private files changed in both" \
+    [ "$(changed_paths "$plain_start" "$(snapshot_installation plain)")" = "$(changed_paths "$third_start" "$(snapshot_installation third)")" ]
+  expect "after the way back the remotes are the third one and origin" \
+    [ "$(git -C "$primary" remote | tr '\n' ' ')" = "$THIRD_REMOTE origin " ]
+  expect "the third remote's settings, its remote-tracking branches and its own branches are as they were before the first step" \
+    [ "$(third_remote_state third)" = "$at_start" ]
+  finish "an installation whose primary has a third remote, named as the validation pipeline names its own, goes through the cutover, the doctor, a later update and the way back exactly as one without it, and no step touches that remote or its branches"
+}
+
 # --- the commits it rehearses from -------------------------------------------
 
 base_order_commit() {  # <repository> <date> <message>: commit everything with that date
@@ -1398,6 +1545,7 @@ test_worker_copy_from_the_pool
 test_original_past_the_base_goes_straight_to_cortex
 test_catch_up_past_the_base_blocks_the_cutover
 test_leaving_cortex_by_hand
+test_a_third_remote_changes_nothing
 test_nothing_reached_for_a_live_session
 test_runbook_and_rehearsal_agree
 
