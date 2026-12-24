@@ -215,7 +215,7 @@ Instructions written before this step have no such line, so their first launch s
 A scout promoted to a ship task is outside the layer, because promotion starts no launch: it gets no quality section, needs no line and meets no `strict` refusal, so launch high-risk work as a ship task.
 
 - One home first: a home that launches ship workers often enough to show all three levels within days.
-- Watch before the next home: the line each launch prints, which names the level and the reason its line gave, and the `quality.record` in each task's data folder, which also keeps the level the task's words alone imply.
+- Watch before the next home: the line each launch prints, which names the level and the reason its line gave, and the `quality.record` in each task's data folder, which keeps both.
   Go on when the levels are the ones you would have chosen, and when a worker's evidence file shows the text was acted on.
 - A `project <name>` line does the same for one project in every home, and `strict` refuses a high-risk task outside the pipeline's delivery mode; try `strict` on one project only after `auto` has run there.
 

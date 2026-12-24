@@ -35,7 +35,7 @@ A limit is a ceiling, not a target: a requirement is never dropped to save words
   No text asks for a status line: each one wakes the supervising session, and a raise asks nothing of it.
 - Both raise rules name the script's reading of the real diff, `floor --diff`, as a second condition, to be run before finished work is reported.
   A verdict of `standard` on a low task's diff asks nothing: the low text has no rule for it.
-- The surfaces the raise rule lists are the high-risk categories of `cortex/quality/rules.default` in plain words, so a worker's reading of the code and the script's rules look for the same things.
+- The surfaces the raise rule lists are the high-risk categories of `cortex/quality/rules.default` in plain words, so a worker's reading of the code and the script's rules look for the same things, and two more that no path or line shows, retries and concurrency, which only the worker's reading can find.
 - The low text names one file to read, `high.md`, and the high text names two reference files.
 - The standard and high texts carry the pointer to `benchmark.md`, because those are the levels a task that claims speed or size belongs at; a task declared low gets no pointer, whatever its text claims.
 - The evidence check is asked for before every `done` or `paused` that reports finished work, not before `done` alone.

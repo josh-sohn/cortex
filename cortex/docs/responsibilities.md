@@ -31,7 +31,7 @@ It is advice when it is text in a worker's instructions: a worker can skip it, a
 | The review, tests and lint of a change handed to the pipeline | Code, the pipeline's own | The pipeline |
 | With the quality layer off, a worker's instructions are byte for byte Firstmate's | Code: the [launch hook](spawn-hook.md) | Cortex |
 | The quality section is added once, at a ship worker's first launch | Code: the launch hook and the [quality script](quality-script.md) | Cortex |
-| The level is the one the task text declares in its `Quality:` line, which must give a reason, raised to the configured minimum; a ship launch without such a line is stopped, and what the rules match in the task text is recorded and decides nothing | Code requires the line and applies the minimum; whether the declared level fits the task, and whether its reason is a good one, nothing checks | Cortex |
+| The level is the one the task text declares in its `Quality:` line, which must give a reason, raised to the configured minimum; a ship launch without such a line is stopped, and nothing else in the task text is read for the level | Code requires the line and applies the minimum; whether the declared level fits the task, and whether its reason is a good one, nothing checks | Cortex |
 | Under `strict`, a high-level task in a delivery mode that does not run the pipeline is refused at launch | Code: the launch hook | Cortex |
 | Under `auto`, the same task is launched with a notice | Advice, to whoever launches it | Cortex |
 | A worker raises its level when the code touches a listed surface or the script rates its diff high, records the raise as a line in its evidence file and names it in its report | Advice | The quality practices |
@@ -98,7 +98,7 @@ What the gate lets cross to the machine that asked, and what each machine's SSH 
 Both layers can treat a change differently because of the paths it touches, and they do not agree on which paths those are.
 
 The quality script's path rules are regular expressions, matched without regard to case anywhere in a changed path, and its line rules read the changed lines themselves; [quality script](quality-script.md#rule-files) owns the format.
-At launch the `high` and `standard` path rules are also matched against the paths the task text names; what they match is recorded with the task and does not set its level.
+No rule is matched at launch: the level of a launch is the one its task text declares.
 A rule can therefore name a folder at any depth, or a word between separators inside a file name.
 The default rules use that for several classes of sensitive path, among them migrations, sign-in and permissions, secret files, money, caches, public contracts, CI and deployment.
 

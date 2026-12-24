@@ -15,7 +15,7 @@ When a ship task is launched for the first time, the hook:
 1. asks the quality script for the mode that applies to this home and project;
 2. reads the level the task text declares in its `Quality:` line, described below, and takes the higher of that level and the configured minimum;
 3. has it copy that level's text and the files it names into `data/<task-id>/quality/`, filled in, and append the section `# Quality: <level>`, which names those copies, to the task's instruction file, `data/<task-id>/brief.md`;
-4. writes `data/<task-id>/quality.record`, which says which level was chosen and why, and which level the task text's words alone would have implied;
+4. writes `data/<task-id>/quality.record`, which says which level was chosen and why;
 5. prints one line naming the level and the reason.
 
 The launch script then renders the launch file from the instruction file, as it always does.
@@ -52,10 +52,9 @@ When unsure between two levels, take the higher.
 A task text with no such line, or with a line that gives no reason, stops the launch before anything is written.
 The one line the launch prints gives the format, the table above and the rule for the unsure case, so the line can be written from the message alone.
 
-The words of the task text and the paths it names do not set the level.
-The quality script still matches its rules against them, and the record keeps what it found: `floor=`, the level those matches alone imply, and one `match=` line for each.
-They decide nothing because a task text also carries limits, prohibitions and standing instructions, and those name risky things the task does not touch: "do not change the sign-in code" reads, by its words, as a sign-in task.
-The record lets a reader see where a declared level and the words disagree.
+The words of the task text and the paths it names do not set the level, and nothing reads them.
+A task text also carries limits, prohibitions and standing instructions, and those name risky things the task does not touch: "do not change the sign-in code" reads, by its words, as a sign-in task.
+The quality script's rules are matched against a diff only, when a worker reads its own changes before it reports.
 
 The declared level is not the last word on a task.
 The configured minimum raises it at launch, and the level text a worker receives tells it to raise its own level when the code it meets is riskier than the line said.
@@ -87,6 +86,7 @@ For the same reason, a task that was launched before the layer was turned on sta
 ## When it stops the launch
 
 - A malformed line in `quality.conf` or in a rule file, a pointer that does not name a folder, or a level text the quality script refuses.
+- A rule of kind `word` in a rule file: that form is no longer read, and the line names the file and the rule's line to remove.
 - A task text with no `Quality:` line, or with one that gives no reason.
 - A task text with more than one `Quality:` line, or with one that names no level.
 - The strict refusal above.

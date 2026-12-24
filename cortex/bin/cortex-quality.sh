@@ -1,33 +1,39 @@
 #!/usr/bin/env bash
 # cortex-quality.sh - the deterministic half of the Cortex quality layer, from quality mode to evidence verdict.
 #
-# It answers which quality mode applies, which risk level a task or a diff
-# implies, appends a level's text to worker instructions once, and says
-# whether a worker's evidence still matches the code being delivered.
+# It answers which quality mode applies, which level a task text declares and
+# which risk level a diff implies, appends a level's text to worker
+# instructions once, and says whether a worker's evidence still matches the
+# code being delivered.
 #
 # Usage: cortex-quality.sh resolve [--home-id <id>] [--project <name>]
-#        cortex-quality.sh floor --text <file>
+#        cortex-quality.sh declared <task-text-file>
 #        cortex-quality.sh floor --diff <range> [--repo <dir>]
 #        cortex-quality.sh render <instruction-file> <level> [--task-data <dir>]
 #                                 [--references <dir>]
 #        cortex-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
 #        cortex-quality.sh -h | --help
 #
-#   resolve  the mode (off, auto, strict) and minimum level from quality.conf
-#            in the private layer; no private layer or no file means off
-#   floor    the level implied by the words and named paths of a task text,
-#            or by the paths and lines of a diff, matched against the rule lists
-#   render   append one `# Quality: <level>` section to an instruction file;
-#            a no-op when one is already there, and under level off; with
-#            --references, first copy the level's text and the files it names
-#            into that folder, so the section names the copies
-#   check    verdict on an evidence file: failed, stale, missing or
-#            unreadable items are reported and exit 1; the required items
-#            come from the copy of the level's text in quality/ beside the
-#            evidence file when there is one, and from the stored text
-#            otherwise; a line `raised | <reason>` in the evidence file is
-#            a worker's raise of its level, and the file is then judged by
-#            the high text whatever --level names
+#   resolve   the mode (off, auto, strict) and minimum level from quality.conf
+#             in the private layer; no private layer or no file means off
+#   declared  the level a task text declares in its one `Quality:` line, with
+#             the reason the line gives, and which part of the file was read;
+#             nothing else in the text is read. The rule files are read as
+#             well, only so that a malformed one is refused when a task is
+#             launched and not later, in a worker's shell
+#   floor     the level implied by the paths and lines of a diff, matched
+#             against the rule lists
+#   render    append one `# Quality: <level>` section to an instruction file;
+#             a no-op when one is already there, and under level off; with
+#             --references, first copy the level's text and the files it names
+#             into that folder, so the section names the copies
+#   check     verdict on an evidence file: failed, stale, missing or
+#             unreadable items are reported and exit 1; the required items
+#             come from the copy of the level's text in quality/ beside the
+#             evidence file when there is one, and from the stored text
+#             otherwise; a line `raised | <reason>` in the evidence file is
+#             a worker's raise of its level, and the file is then judged by
+#             the high text whatever --level names
 #
 # Levels are low, standard and high. Output is one `key=value` line per fact.
 #
@@ -35,7 +41,8 @@
 #   0  done (check: every required item is fresh or n/a)
 #   1  check only: at least one item failed, is stale, unproven, missing or
 #      unreadable
-#   2  usage error, malformed settings, rules or level text, or a git failure
+#   2  usage error, malformed settings, rules, declaration or level text, or
+#      a git failure
 #
 # Environment:
 #   CORTEX_QUALITY_DIR      folder holding rules.default and the level texts
@@ -73,7 +80,7 @@ die() {  # <message>
 
 die_usage() {  # <message>
   echo "cortex-quality: $1" >&2
-  echo "usage: cortex-quality.sh resolve|floor|render|check ... (see --help)" >&2
+  echo "usage: cortex-quality.sh resolve|declared|floor|render|check ... (see --help)" >&2
   exit 2
 }
 
@@ -103,16 +110,6 @@ trap cq_cleanup EXIT
 cq_tmpdir() {
   [ -n "$CQ_TMP" ] || CQ_TMP=$(mktemp -d "${TMPDIR:-/tmp}/cortex-quality.XXXXXX") \
     || die "cannot create a temporary folder"
-}
-
-# Level ordering.
-cq_level_rank() {  # <level>
-  case $1 in
-    low) echo 1 ;;
-    standard) echo 2 ;;
-    high) echo 3 ;;
-    *) echo 0 ;;
-  esac
 }
 
 cq_is_level() {  # <word>
@@ -303,16 +300,19 @@ cq_rules_load() {  # <file>
     read -r class kind label pattern <<EOF
 $line
 EOF
+    # A word rule matched the words of a task text, which no longer set a
+    # level. A file that still holds one is refused by name: reading past the
+    # line would look as if the rule still counted.
+    [ "$kind" != word ] \
+      || die "$file:$n: '$class word $label' is a word rule, and word rules are no longer read: a launch takes its level from the task text's Quality: line; remove this line"
     case $class in
-      low|standard|high|benchmark) ;;
-      *) die "$file:$n: unknown class '$class' (expected low, standard, high or benchmark)" ;;
+      low|standard|high) ;;
+      *) die "$file:$n: unknown class '$class' (expected low, standard or high)" ;;
     esac
     case $kind in
-      word|path|line) ;;
-      *) die "$file:$n: unknown kind '$kind' (expected word, path or line)" ;;
+      path|line) ;;
+      *) die "$file:$n: unknown kind '$kind' (expected path or line)" ;;
     esac
-    [ "$class" != benchmark ] || [ "$kind" = word ] \
-      || die "$file:$n: a benchmark rule must be a word rule"
     [ "$kind" != line ] || [ "$class" = high ] || [ "$class" = standard ] \
       || die "$file:$n: a line rule must be high or standard"
     case $label in
@@ -339,50 +339,32 @@ cq_rules_all() {
   fi
 }
 
-# Word and line patterns match whole words: not preceded or followed by a
-# letter, digit or underscore.
+# A line pattern matches whole words: not preceded or followed by a letter,
+# digit or underscore.
 cq_whole_word() {  # <pattern>
   printf '(^|[^[:alnum:]_])(%s)([^[:alnum:]_]|$)' "$1"
 }
 
-# First match of a whole-word pattern in a file, with the boundary trimmed.
-cq_first_word_match() {  # <pattern> <file>
-  local raw hit
-  raw=$(grep -o -i -E -e "$(cq_whole_word "$1")" "$2" 2>/dev/null | sed -n '1p') || true
-  hit=${raw#[^[:alnum:]_]}
-  hit=${hit%[^[:alnum:]_]}
-  printf '%s' "${hit:-$raw}"
-}
+# --- declared ----------------------------------------------------------------
 
-# Prints the paths a one-line text names, one per line, in the order they
-# first appear. A candidate is a run of letters, digits and `. _ - / *`, so
-# quotes, backticks, brackets and commas around a path end it; `*` at either
-# end and full stops at the end are dropped. It is a path only when its shape
-# says so:
-#   - it holds a letter and does not start like a version number (1.2, v2.0);
-#   - with a slash, it also holds a dot or ends with the slash;
-#   - without one, it ends with an extension of lowercase letters and digits
-#     that starts with a letter (schema.sql, .env).
-# So and/or, input/output, 2026/12/23 and 1.2.3 are never paths, whatever the
-# rules say. A web address, with a scheme or a leading www., is dropped whole:
-# it names a place on a server, not a file in the repository.
-cq_named_paths() {  # <file>
-  sed -E -e 's#[A-Za-z][A-Za-z0-9+.-]*://[^[:space:]]*# #g' \
-      -e 's#(^|[^A-Za-z0-9._/*-])www\.[^[:space:]]*#\1 #g' "$1" \
-    | grep -o -E -e '[A-Za-z0-9._/*-]+' \
-    | sed -e 's/^[*]*//' -e 's/[.*]*$//' \
-    | grep -e '[A-Za-z]' \
-    | grep -v -E -e '^[vV]?[0-9]+[.][0-9]' \
-    | grep -E -e '/.*[.]|[.].*/|/$|^[^/]*[.][a-z][a-z0-9]*$' \
-    | awk '!seen[$0]++' || true
-}
-
-# --- floor --text ----------------------------------------------------------
-
-cq_floor_text() {  # <file>
-  local file=$1 scope class kind label pattern hit
-  local has_high=0 has_standard=0 has_low=0 has_bench=0
+# The level a task text declares. The task text is the `# Task` section of an
+# instruction file that has one, and the whole file otherwise.
+cmd_declared() {
+  local file='' scope
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      -h|--help) usage; exit 0 ;;
+      -*) die_usage "declared: unexpected option '$1'" ;;
+      *)
+        [ -z "$file" ] || die_usage "declared: unexpected argument '$1'"
+        file=$1; shift ;;
+    esac
+  done
+  [ -n "$file" ] || die_usage "declared needs <task-text-file>"
   [ -f "$file" ] && [ -r "$file" ] || die "task text '$file' is not a readable file"
+  # Nothing here matches a rule. The rule files are read so that a malformed
+  # one stops a launch, where a person is present to correct it, and not the
+  # worker's later reading of its diff.
   cq_rules_all
 
   if fm_brief_heading_present "$file" "# Task"; then
@@ -421,69 +403,9 @@ cq_floor_text() {  # <file>
     esac
   fi
 
-  # Word rules read the text as one line, without the declaration, so a phrase
-  # broken across lines still matches and a reason never sets the floor. Path
-  # rules read the paths that line names. A named path can only raise the
-  # level, so a low path rule is not read here.
-  grep -v -E -e "$decl_re" "$CQ_TMP/text" | tr '\n\r' '  ' > "$CQ_TMP/joined" || true
-  printf '\n' >> "$CQ_TMP/joined"
-  cq_named_paths "$CQ_TMP/joined" > "$CQ_TMP/named"
-  : > "$CQ_TMP/matches"
-  while IFS=$'\t' read -r class kind label pattern; do
-    case $kind in
-      word)
-        hit=$(cq_first_word_match "$pattern" "$CQ_TMP/joined")
-        [ -n "$hit" ] || continue
-        printf 'match=%s word %s: %s\n' "$class" "$label" "$hit" >> "$CQ_TMP/matches" ;;
-      path)
-        [ -s "$CQ_TMP/named" ] || continue
-        [ "$class" = high ] || [ "$class" = standard ] || continue
-        grep -i -E -e "$pattern" "$CQ_TMP/named" > "$CQ_TMP/hits" 2>/dev/null || true
-        [ -s "$CQ_TMP/hits" ] || continue
-        sed "s|^|match=$class named-path $label: |" "$CQ_TMP/hits" >> "$CQ_TMP/matches" ;;
-      *) continue ;;
-    esac
-    case $class in
-      high) has_high=1 ;;
-      standard) has_standard=1 ;;
-      low) has_low=1 ;;
-      benchmark) has_bench=1 ;;
-    esac
-  done < "$CQ_TMP/rules"
-
-  local floor level note=''
-  if [ "$has_high" -eq 1 ]; then
-    floor=high
-  elif [ "$has_standard" -eq 1 ] || [ "$has_bench" -eq 1 ]; then
-    floor=standard
-  elif [ "$has_low" -eq 1 ]; then
-    floor=low
-  else
-    floor=standard
-  fi
-  level=$floor
-  if [ -n "$declared" ]; then
-    if [ "$(cq_level_rank "$declared")" -gt "$(cq_level_rank "$floor")" ]; then
-      level=$declared
-    elif [ "$(cq_level_rank "$declared")" -lt "$(cq_level_rank "$floor")" ]; then
-      if [ -n "$reason" ]; then
-        level=$declared
-      else
-        note="declared $declared ignored: lowering below the $floor floor needs a reason"
-      fi
-    fi
-  fi
-
-  printf 'level=%s\nfloor=%s\nscope=%s\n' "$level" "$floor" "$scope"
+  printf 'scope=%s\n' "$scope"
   [ -z "$declared" ] || printf 'declared=%s\n' "$declared"
   [ -z "$reason" ] || printf 'reason=%s\n' "$reason"
-  [ -z "$note" ] || printf 'note=%s\n' "$note"
-  if [ "$has_bench" -eq 1 ]; then
-    echo "benchmark=yes"
-  else
-    echo "benchmark=no"
-  fi
-  cat "$CQ_TMP/matches"
 }
 
 # --- floor --diff ----------------------------------------------------------
@@ -495,7 +417,7 @@ cq_git_repo() {  # <dir>
 
 cq_floor_diff() {  # <range> <repo>
   local range=$1 repo=$2 err class kind label pattern
-  local has_high=0 has_standard=0 total pure_low
+  local has_high=0 total pure_low
   cq_git_repo "$repo"
   cq_rules_all
 
@@ -529,7 +451,7 @@ cq_floor_diff() {  # <range> <repo>
         case $class in
           low) cat "$CQ_TMP/hits" >> "$CQ_TMP/low-files" ;;
           high) has_high=1; cat "$CQ_TMP/hits" >> "$CQ_TMP/other-files" ;;
-          *) has_standard=1; cat "$CQ_TMP/hits" >> "$CQ_TMP/other-files" ;;
+          *) cat "$CQ_TMP/hits" >> "$CQ_TMP/other-files" ;;
         esac ;;
       line)
         grep -n -i -E -e "$(cq_whole_word "$pattern")" "$CQ_TMP/line-content" 2>/dev/null \
@@ -554,11 +476,7 @@ cq_floor_diff() {  # <range> <repo>
         ' "$CQ_TMP/nums" /dev/null >> "$CQ_TMP/matches"
         awk 'FNR == NR { want[$1] = 1; next } (FNR in want) { print }' \
           "$CQ_TMP/nums" "$CQ_TMP/line-paths" >> "$CQ_TMP/other-files"
-        if [ "$class" = high ]; then
-          has_high=1
-        else
-          has_standard=1
-        fi ;;
+        [ "$class" != high ] || has_high=1 ;;
     esac
   done < "$CQ_TMP/rules"
 
@@ -580,31 +498,22 @@ cq_floor_diff() {  # <range> <repo>
 }
 
 cmd_floor() {
-  local text='' range='' repo=. mode=''
+  local range='' repo=.
   while [ "$#" -gt 0 ]; do
     case $1 in
       -h|--help) usage; exit 0 ;;
-      --text)
-        [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--text requires a file"
-        [ -z "$mode" ] || die_usage "floor takes one of --text or --diff"
-        mode='text'; text=$2; shift 2 ;;
       --diff)
         [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--diff requires a revision range"
-        [ -z "$mode" ] || die_usage "floor takes one of --text or --diff"
-        mode='diff'; range=$2; shift 2 ;;
+        [ -z "$range" ] || die_usage "floor takes one --diff"
+        range=$2; shift 2 ;;
       --repo)
         [ "$#" -ge 2 ] && [ -n "$2" ] || die_usage "--repo requires a folder"
         repo=$2; shift 2 ;;
       *) die_usage "floor: unexpected argument '$1'" ;;
     esac
   done
-  case $mode in
-    text)
-      [ "$repo" = . ] || die_usage "--repo applies only to floor --diff"
-      cq_floor_text "$text" ;;
-    diff) cq_floor_diff "$range" "$repo" ;;
-    *) die_usage "floor needs --text <file> or --diff <range>" ;;
-  esac
+  [ -n "$range" ] || die_usage "floor needs --diff <range>"
+  cq_floor_diff "$range" "$repo"
 }
 
 # --- render ----------------------------------------------------------------
@@ -1143,6 +1052,7 @@ shift
 case $cmd in
   -h|--help) usage ;;
   resolve) cmd_resolve "$@" ;;
+  declared) cmd_declared "$@" ;;
   floor) cmd_floor "$@" ;;
   render) cmd_render "$@" ;;
   check) cmd_check "$@" ;;

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # quality-script.test.sh - behavior of cortex/bin/cortex-quality.sh through its
-# command line: resolve, floor --text, floor --diff, render and check.
+# command line: resolve, declared, floor --diff, render and check.
 #
 # Usage: bash cortex/tests/quality-script.test.sh
 #
@@ -102,12 +102,6 @@ Q=$T/quality
 mkdir -p "$Q"
 cat > "$Q/rules.default" <<'EOF'
 # fixture rules
-high word auth sign[ -]?in|passwords?
-high word money payments?
-high word auth-word auth
-standard word code bugs?|crash(es)?
-low word docs docs|typos?
-benchmark word speed faster|latency
 high path migration (^|/)migrations/
 high path auth (^|/)auth/
 low path docs \.md$
@@ -253,12 +247,119 @@ else
   fail "resolve: each malformed line is an error naming the file and line" "$detail"
 fi
 
-# --- floor --text ----------------------------------------------------------
+# --- declared --------------------------------------------------------------
 
-text "$T/docs.txt" "Fix the typo in the docs for the export command."
-run floor --text "$T/docs.txt"
-OUT_FIX=$OUT
-OUT_REAL=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/docs.txt" 2>&1)
+# The texts below hold words and paths the rules know. None of them may show
+# in the output: the declaration line is all of a task text that is read.
+text "$T/decl-marker.txt" "Fix the typo in the docs." "- Quality: high - the docs page is generated from the payment schema"
+run declared "$T/decl-marker.txt"
+OUT_MARKER=$OUT RC_MARKER=$RC
+text "$T/decl-plain.txt" "Rename the password field label in src/auth/login.py." "Quality: standard - only the visible label text changes"
+run declared "$T/decl-plain.txt"
+WANT_MARKER="scope=whole-file
+declared=high
+reason=the docs page is generated from the payment schema"
+WANT_PLAIN="scope=whole-file
+declared=standard
+reason=only the visible label text changes"
+if [ "$RC_MARKER" -eq 0 ] && [ "$OUT_MARKER" = "$WANT_MARKER" ] \
+    && [ "$RC" -eq 0 ] && [ "$OUT" = "$WANT_PLAIN" ] && [ -z "$ERR" ]; then
+  pass "declared: a Quality: line prints its level and its reason, behind a list marker or bare, and nothing else of the text"
+else
+  fail "declared: a Quality: line prints its level and its reason, behind a list marker or bare, and nothing else of the text" "rc=$RC_MARKER $OUT_MARKER
+rc=$RC $OUT$ERR"
+fi
+
+text "$T/decl-bare.txt" "Rename the password field label." "**Quality:** low"
+run declared "$T/decl-bare.txt"
+OUT_BARE=$OUT RC_BARE=$RC
+text "$T/decl-none.txt" "Rename the password field label."
+run declared "$T/decl-none.txt"
+if [ "$RC_BARE" -eq 0 ] && [ "$OUT_BARE" = "scope=whole-file
+declared=low" ] && [ "$RC" -eq 0 ] && [ "$OUT" = "scope=whole-file" ]; then
+  pass "declared: a line without a reason prints the level and no reason, and a text without a line prints the scope alone"
+else
+  fail "declared: a line without a reason prints the level and no reason, and a text without a line prints the scope alone" "rc=$RC_BARE $OUT_BARE
+rc=$RC $OUT$ERR"
+fi
+
+ok=1 detail=
+for decl in "Quality: medium - why" "Quality: high because of auth" "Quality: high -" "Quality:"; do
+  text "$T/bad-decl.txt" "Fix a typo." "$decl"
+  run declared "$T/bad-decl.txt"
+  if [ "$RC" -ne 2 ] || [ -z "$ERR" ] || [ -n "$OUT" ]; then
+    ok=0
+    detail="$detail
+'$decl': rc=$RC $OUT $ERR"
+  fi
+done
+text "$T/bad-decl.txt" "Quality: high - one" "Quality: low - two"
+run declared "$T/bad-decl.txt"
+if [ "$ok" -eq 1 ] && [ "$RC" -eq 2 ] && [ -z "$OUT" ] && printf '%s' "$ERR" | grep -q "2 Quality: lines"; then
+  pass "declared: a malformed or repeated Quality: line is an error that prints no level"
+else
+  fail "declared: a malformed or repeated Quality: line is an error that prints no level" "$detail
+rc=$RC $OUT $ERR"
+fi
+
+# A second line under another heading would make two in the whole file, which
+# is an error: one level printed shows that the other section was not read.
+cat > "$T/scoped.md" <<'EOF'
+# Task
+## Captain's intent
+Fix the typo in the docs.
+Quality: low - only a typo is fixed
+
+```
+# a shell comment, not a heading
+```
+
+## Firstmate spec
+Keep it small.
+
+# Rules
+Quality: high - a line of another section
+
+# Quality: high
+Follow the sign-in checks.
+EOF
+run declared "$T/scoped.md"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "scope=task-section
+declared=low
+reason=only a typo is fixed" ]; then
+  pass "declared: only the # Task section of an instruction file is read"
+else
+  fail "declared: only the # Task section of an instruction file is read" "rc=$RC $OUT$ERR"
+fi
+# The same file with its line moved below the fence: a section that ended at
+# the heading-like line would hold no declaration.
+cat > "$T/scoped2.md" <<'EOF'
+# Task
+## Captain's intent
+Fix the typo in the docs.
+
+```
+# a shell comment, not a heading
+```
+
+## Firstmate spec
+Keep it small.
+Quality: low - only a typo is fixed
+
+# Rules
+Quality: high - a line of another section
+EOF
+run declared "$T/scoped2.md"
+if [ "$RC" -eq 0 ] && [ "$OUT" = "scope=task-section
+declared=low
+reason=only a typo is fixed" ]; then
+  pass "declared: a heading-like line inside a fence does not end the # Task section"
+else
+  fail "declared: a heading-like line inside a fence does not end the # Task section" "rc=$RC $OUT$ERR"
+fi
+
+# --- floor --diff ----------------------------------------------------------
+
 new_repo "$T/docs-diff"
 printf 'line\n' > "$T/docs-diff/app.py"
 printf '# Title\n' > "$T/docs-diff/README.md"
@@ -269,13 +370,10 @@ printf '# Title\n\nMore words.\n' > "$T/docs-diff/README.md"
 printf 'guide, revised\n' > "$T/docs-diff/docs/guide.md"
 commit_all "$T/docs-diff" docs
 OUT_DIFF=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/docs-diff" 2>&1)
-if has_line "$OUT_FIX" "level=low" && has_line "$OUT_REAL" "level=low" \
-    && has_line "$OUT_DIFF" "level=low" && has_line "$OUT_DIFF" "low-files=2"; then
-  pass "floor: a documentation task and a documentation-only diff are low"
+if has_line "$OUT_DIFF" "level=low" && has_line "$OUT_DIFF" "low-files=2"; then
+  pass "floor: a documentation-only diff is low"
 else
-  fail "floor: a documentation task and a documentation-only diff are low" "$OUT_FIX
-$OUT_REAL
-$OUT_DIFF"
+  fail "floor: a documentation-only diff is low" "$OUT_DIFF"
 fi
 
 printf 'print(1)\n' > "$T/docs-diff/app.py"
@@ -286,69 +384,6 @@ if has_line "$OUT" "level=standard" && has_line "$OUT" "low-files=1"; then
   pass "floor: a diff that also changes code is not low"
 else
   fail "floor: a diff that also changes code is not low" "$OUT"
-fi
-
-text "$T/bug.txt" "Fix the crash in the CSV parser when a row is empty."
-run floor --text "$T/bug.txt"
-OUT_A=$OUT
-text "$T/plain.txt" "Add a column picker to the report view."
-run floor --text "$T/plain.txt"
-OUT_B=$OUT
-text "$T/bug-docs.txt" "Fix the crash in the parser and update the docs."
-run floor --text "$T/bug-docs.txt"
-OUT_C=$OUT
-OUT_D=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/bug-docs.txt" 2>&1)
-if has_line "$OUT_A" "level=standard" && has_line "$OUT_B" "level=standard" \
-    && has_line "$OUT_C" "level=standard" && has_line "$OUT_D" "level=standard"; then
-  pass "floor: an ordinary bug fix, an unmatched task and a fix with a docs update are standard"
-else
-  fail "floor: an ordinary bug fix, an unmatched task and a fix with a docs update are standard" "$OUT_A
-$OUT_B
-$OUT_C
-$OUT_D"
-fi
-
-ok=1 detail=
-while IFS='|' read -r label sentence; do
-  text "$T/category.txt" "$sentence"
-  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/category.txt" 2>&1)
-  if ! has_line "$out" "level=high" || ! printf '%s\n' "$out" | grep -q "^match=high word $label: "; then
-    ok=0
-    detail="$detail
-$label: $sentence
-$out"
-  fi
-done <<'EOF'
-authentication|Rework the sign-in flow for accounts with expired passwords.
-authorization|Let editors change permissions on shared folders.
-security|Rotate the signing keys used for webhook payloads.
-money|Round invoice totals to the minor unit of each currency.
-migration|Add a migration that renames the email column.
-concurrency|Fix the race condition between the two writers.
-retries|Make the delivery idempotent across retries.
-caches|Invalidate the profile cache when the avatar changes.
-public-contract|Remove a field from the public API response.
-shared-infrastructure|Move the queue to the shared database cluster.
-deployment|Deploy the new worker to the production servers.
-ci-and-deployment-files|Pin the base image named in the Dockerfile.
-data-loss|Purge archived records older than the retention window.
-EOF
-if [ "$ok" -eq 1 ]; then
-  pass "rules.default: each high-risk category of its word rules raises a task to high"
-else
-  fail "rules.default: each high-risk category of its word rules raises a task to high" "$detail"
-fi
-
-printf '# Task\nRotate a password.\n' > "$T/high-instr.md"
-run render "$T/high-instr.md" high --task-data "$T/data/task-x"
-QABS=$(cd "$Q" && pwd)
-if [ "$RC" -eq 0 ] && has_line "$OUT" "render=added high" \
-    && grep -F -q -e "- Write \`$T/data/task-x/evidence.md\`." "$T/high-instr.md" \
-    && grep -F -q -e "\`$QABS/benchmark.md\`" "$T/high-instr.md"; then
-  pass "render: a high task gets the high text with its paths filled in"
-else
-  fail "render: a high task gets the high text with its paths filled in" "$OUT$ERR
-$(cat "$T/high-instr.md")"
 fi
 
 new_repo "$T/risky-diff"
@@ -432,6 +467,31 @@ else
   fail "rules.default: its path rules classify one-line changes by path, not size" "$detail"
 fi
 
+# A file name with no dot and no folder is a path all the same.
+ok=1 detail=
+n=0
+for name in Dockerfile Containerfile Jenkinsfile Procfile; do
+  n=$((n + 1))
+  repo=$T/bare-$n
+  new_repo "$repo"
+  printf 'a\n' > "$repo/$name"
+  commit_all "$repo" base
+  printf 'b\n' > "$repo/$name"
+  commit_all "$repo" change
+  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$repo" 2>&1)
+  if ! has_line "$out" "level=high" || ! printf '%s\n' "$out" | grep -q "^match=high path [a-z-]*: $name\$"; then
+    ok=0
+    detail="$detail
+a diff that changes $name:
+$out"
+  fi
+done
+if [ "$ok" -eq 1 ]; then
+  pass "rules.default: a diff that changes a bare file name its path rules know is high"
+else
+  fail "rules.default: a diff that changes a bare file name its path rules know is high" "$detail"
+fi
+
 # Text a running agent is told changes behavior, so the default rules do not
 # call it documentation where its folder or its file name says what it is. A
 # name that only resembles one, and a text folder with a name of a project's
@@ -496,435 +556,92 @@ else
 $OUT_WITH"
 fi
 
-text "$T/speed.txt" "Make the docs search faster; cut its latency in half."
-run floor --text "$T/speed.txt"
-LEVEL=$(value "$OUT" level)
-printf '# Task\nMake it faster.\n' > "$T/speed-instr.md"
-run render "$T/speed-instr.md" "$LEVEL" --task-data "$T/data/speed"
-OUT_REAL=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/speed.txt" 2>&1)
-if [ "$LEVEL" = standard ] && has_line "$OUT_REAL" "benchmark=yes" \
-    && grep -F -q -e "$QABS/benchmark.md" "$T/speed-instr.md"; then
-  pass "floor: a speed claim sets benchmark=yes and a floor that is never low, and the text of that level carries the benchmark pointer"
-else
-  fail "floor: a speed claim sets benchmark=yes and a floor that is never low, and the text of that level carries the benchmark pointer" "level=$LEVEL
-$OUT_REAL
-$(cat "$T/speed-instr.md")"
-fi
-
-text "$T/raise.txt" "Fix the typo in the docs." "- Quality: high - the docs page is generated from the payment schema"
-run floor --text "$T/raise.txt"
-if has_line "$OUT" "level=high" && has_line "$OUT" "floor=low" && has_line "$OUT" "declared=high" \
-    && has_line "$OUT" "reason=the docs page is generated from the payment schema" \
-    && ! printf '%s\n' "$OUT" | grep -q "^match=high"; then
-  pass "floor: a Quality: line raises the level, and its reason never sets the floor"
-else
-  fail "floor: a Quality: line raises the level, and its reason never sets the floor" "$OUT"
-fi
-
-text "$T/lower.txt" "Rename the password field label on the settings page." "Quality: standard - only the visible label text changes"
-run floor --text "$T/lower.txt"
-if has_line "$OUT" "level=standard" && has_line "$OUT" "floor=high" \
-    && has_line "$OUT" "reason=only the visible label text changes"; then
-  pass "floor: a Quality: line with a reason lowers the level and records the reason"
-else
-  fail "floor: a Quality: line with a reason lowers the level and records the reason" "$OUT"
-fi
-
-text "$T/lower-bare.txt" "Rename the password field label." "**Quality:** low"
-run floor --text "$T/lower-bare.txt"
-if has_line "$OUT" "level=high" && has_line "$OUT" "declared=low" \
-    && has_line "$OUT" "note=declared low ignored: lowering below the high floor needs a reason"; then
-  pass "floor: lowering below the floor without a reason keeps the floor and says so"
-else
-  fail "floor: lowering below the floor without a reason keeps the floor and says so" "$OUT"
-fi
-
-ok=1 detail=
-for decl in "Quality: medium - why" "Quality: high because of auth" "Quality: high -" "Quality:"; do
-  text "$T/bad-decl.txt" "Fix a typo." "$decl"
-  run floor --text "$T/bad-decl.txt"
-  if [ "$RC" -ne 2 ] || [ -z "$ERR" ]; then
-    ok=0
-    detail="$detail
-'$decl': rc=$RC $OUT $ERR"
-  fi
-done
-text "$T/bad-decl.txt" "Quality: high - one" "Quality: low - two"
-run floor --text "$T/bad-decl.txt"
-if [ "$ok" -eq 1 ] && [ "$RC" -eq 2 ] && printf '%s' "$ERR" | grep -q "2 Quality: lines"; then
-  pass "floor: a malformed or repeated Quality: line is an error"
-else
-  fail "floor: a malformed or repeated Quality: line is an error" "$detail
-rc=$RC $ERR"
-fi
-
-cat > "$T/scoped.md" <<'EOF'
-# Task
-## Captain's intent
-Fix the typo in the docs.
-
-```
-# a shell comment, not a heading
-```
-
-## Firstmate spec
-Keep it small.
-
-# Rules
-Never touch a password or a payment.
-
-# Quality: high
-Follow the sign-in checks.
-EOF
-run floor --text "$T/scoped.md"
-if has_line "$OUT" "level=low" && has_line "$OUT" "scope=task-section"; then
-  pass "floor: only the # Task section of an instruction file counts, fences included"
-else
-  fail "floor: only the # Task section of an instruction file counts, fences included" "$OUT$ERR"
-fi
-sed 's/^# a shell comment, not a heading$/# a password, still in the task/' "$T/scoped.md" > "$T/scoped2.md"
-run floor --text "$T/scoped2.md"
-if has_line "$OUT" "level=high"; then
-  pass "floor: a heading-like line inside a fence does not end the # Task section"
-else
-  fail "floor: a heading-like line inside a fence does not end the # Task section" "$OUT$ERR"
-fi
-
-text "$T/author.txt" "Fix a typo in the docs author list."
-run floor --text "$T/author.txt"
-OUT_A=$OUT
-text "$T/auth.txt" "Fix a typo in the auth docs."
-run floor --text "$T/auth.txt"
-OUT_B=$OUT
+# `drop table` is in the fixture's line rule and inside the word `backdrop
+# tables`, which is no match.
 new_repo "$T/backdrop"
 printf 'body {}\n' > "$T/backdrop/style.css"
 commit_all "$T/backdrop" base
 printf 'body { backdrop-filter: none; } /* no backdrop tables here */\n' > "$T/backdrop/style.css"
 commit_all "$T/backdrop" change
-OUT_C=$("$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/backdrop" 2>&1)
-if has_line "$OUT_A" "level=low" && has_line "$OUT_B" "level=high" && has_line "$OUT_C" "level=standard"; then
-  pass "floor: word and line rules match whole words only"
+OUT=$("$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/backdrop" 2>&1)
+if has_line "$OUT" "level=standard" && ! printf '%s\n' "$OUT" | grep -q '^match='; then
+  pass "floor: a line rule matches whole words only"
 else
-  fail "floor: word and line rules match whole words only" "$OUT_A
-$OUT_B
-$OUT_C"
+  fail "floor: a line rule matches whole words only" "$OUT"
 fi
 
-mkdir -p "$T/private-rules"
-printf 'high word internal-ledger ledgers?\n' > "$T/private-rules/quality-rules"
-text "$T/ledger.txt" "Update the ledger export."
-OUT_WITH=$(CORTEX_PRIVATE_DIR=$T/private-rules "$BASH" "$CQ" floor --text "$T/ledger.txt" 2>&1)
-run floor --text "$T/ledger.txt"
-if has_line "$OUT_WITH" "level=high" && has_line "$OUT_WITH" "match=high word internal-ledger: ledger" \
-    && has_line "$OUT" "level=standard"; then
-  pass "floor: private quality-rules add to the default rules"
-else
-  fail "floor: private quality-rules add to the default rules" "$OUT_WITH
-$OUT"
-fi
-
-# --- floor --text: the bare file names the path rules know -------------------
-
-# A file name with no dot has no path's shape, so a task text that writes one
-# is read by a word rule. Each of the four is shown twice: a diff that changes
-# a file of that name is high by a path rule, and a text that writes the name
-# is high by the word rule and names no path.
-ok=1 detail=
-n=0
-for name in Dockerfile Containerfile Jenkinsfile Procfile; do
-  n=$((n + 1))
-  repo=$T/bare-$n
-  new_repo "$repo"
-  printf 'a\n' > "$repo/$name"
-  commit_all "$repo" base
-  printf 'b\n' > "$repo/$name"
-  commit_all "$repo" change
-  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$repo" 2>&1)
-  if ! has_line "$out" "level=high" || ! printf '%s\n' "$out" | grep -q "^match=high path [a-z-]*: $name\$"; then
-    ok=0
-    detail="$detail
-a diff that changes $name:
-$out"
-  fi
-  lower=$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')
-  for written in "$name" "build/$name" "$lower" "${name}s"; do
-    text "$T/bare.txt" "Tidy the $written and nothing else."
-    out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/bare.txt" 2>&1)
-    if ! has_line "$out" "level=high" || printf '%s\n' "$out" | grep -q ' named-path ' \
-        || [ "$(printf '%s\n' "$out" | grep -c '^match=')" != 1 ] \
-        || ! printf '%s\n' "$out" | grep -q -i "^match=high word ci-and-deployment-files: ${name}s\\{0,1\\}\$"; then
-      ok=0
-      detail="$detail
-a text that writes $written:
-$out"
-    fi
-  done
-done
-if [ "$ok" -eq 1 ]; then
-  pass "floor: a bare file name the path rules know starts a task high through a word rule"
-else
-  fail "floor: a bare file name the path rules know starts a task high through a word rule" "$detail"
-fi
-
-# The price, and its limit. The name merely mentioned still matches, and a
-# reasoned declaration corrects that; a longer word that only holds the name,
-# and the ordinary words near it, do not match.
-text "$T/bare-mention.txt" "Tidy the list and leave the Dockerfile alone."
-OUT_MENTION=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/bare-mention.txt" 2>&1)
-text "$T/bare-declared.txt" "Tidy the list and leave the Dockerfile alone." "Quality: standard - the Dockerfile is only mentioned"
-OUT_DECLARED=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/bare-declared.txt" 2>&1)
-text "$T/bare-not.txt" "Tidy the profile page, the docker notes, the Jenkins list, MyDockerfile2 and the procfile_old entry."
-OUT_NOT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/bare-not.txt" 2>&1)
-if has_line "$OUT_MENTION" "level=high" && has_line "$OUT_MENTION" "match=high word ci-and-deployment-files: Dockerfile" \
-    && has_line "$OUT_DECLARED" "level=standard" && has_line "$OUT_DECLARED" "floor=high" \
-    && has_line "$OUT_NOT" "level=standard" && ! printf '%s\n' "$OUT_NOT" | grep -q '^match='; then
-  pass "floor: a bare file name merely mentioned still matches and a reasoned declaration corrects it; a word that only holds the name does not match"
-else
-  fail "floor: a bare file name merely mentioned still matches and a reasoned declaration corrects it; a word that only holds the name does not match" "$OUT_MENTION
-$OUT_DECLARED
-$OUT_NOT"
-fi
-
-# --- floor: a rule a call does not read costs it no process ------------------
-
-# A traced run prints a line starting `++` for each command run inside a
-# command substitution. A task text that names no path reads no path rule, and
-# a diff reads no word rule, so twenty-five more rules of that kind must add
-# no such line: the loops start nothing for a rule line they only step over.
-substitutions() {  # <quality dir> <floor args...>
-  local dir=$1
-  shift
-  CORTEX_QUALITY_DIR=$dir PS4='+ ' "$BASH" -x "$CQ" floor "$@" 2>&1 >/dev/null | grep -c '^++'
-}
-mkdir -p "$T/more-path" "$T/more-word"
-cp "$Q/rules.default" "$T/more-path/rules.default"
-cp "$Q/rules.default" "$T/more-word/rules.default"
-i=0
-while [ "$i" -lt 25 ]; do
-  i=$((i + 1))
-  printf 'high path extra-%s (^|/)extra-%s/\n' "$i" "$i" >> "$T/more-path/rules.default"
-  printf 'high word extra-%s extraword%s\n' "$i" "$i" >> "$T/more-word/rules.default"
-done
-text "$T/forks.txt" "Tidy the list."
-detail=
-few=$(substitutions "$Q" --text "$T/forks.txt")
-many=$(substitutions "$T/more-path" --text "$T/forks.txt")
-[ "$few" -gt 0 ] || detail="the trace shows no command substitution at all, so this case measures nothing"
-[ "$few" = "$many" ] || detail="$detail
-floor --text: $few traced substitution lines with the fixture rules, $many with 25 more path rules"
-few=$(substitutions "$Q" --diff HEAD~1..HEAD --repo "$T/backdrop")
-many=$(substitutions "$T/more-word" --diff HEAD~1..HEAD --repo "$T/backdrop")
-[ "$few" -gt 0 ] || detail="$detail
-floor --diff: the trace shows no command substitution at all"
-[ "$few" = "$many" ] || detail="$detail
-floor --diff: $few traced substitution lines with the fixture rules, $many with 25 more word rules"
-OUT_FEW=$(CORTEX_QUALITY_DIR=$Q "$BASH" "$CQ" floor --text "$T/forks.txt" 2>&1)
-OUT_MANY=$(CORTEX_QUALITY_DIR=$T/more-path "$BASH" "$CQ" floor --text "$T/forks.txt" 2>&1)
-[ "$OUT_FEW" = "$OUT_MANY" ] && has_line "$OUT_FEW" "level=standard" || detail="$detail
-the added rules changed the output: $OUT_MANY"
-if [ -z "$detail" ]; then
-  pass "floor: a rule a call does not read starts no process"
-else
-  fail "floor: a rule a call does not read starts no process" "$detail"
-fi
-
-# --- floor --text: paths the task text names --------------------------------
-
-# The named-path lines of a floor output, one path per line.
-named() {  # <text>
-  printf '%s\n' "$1" | sed -n 's/^match=[a-z]* named-path [a-z0-9-]*: //p'
+# The two readers of the rule files, each run with one folder named: the
+# reading of a task text, which matches no rule, and the reading of a diff.
+read_rules() {  # <declared|floor> <variable naming the folder> <folder>
+  (
+    export "$2=$3"
+    case $1 in
+      declared) "$BASH" "$CQ" declared "$T/decl-plain.txt" ;;
+      floor) "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/backdrop" ;;
+    esac
+  )
 }
 
-WORKFLOW=.github/workflows/release.yml
-text "$T/np-bare.txt" "$WORKFLOW"
-OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-bare.txt" 2>&1)
-if has_line "$OUT" "level=high" && has_line "$OUT" "floor=high" \
-    && has_line "$OUT" "match=high named-path ci: $WORKFLOW" \
-    && ! printf '%s\n' "$OUT" | grep -q '^match=[a-z]* word '; then
-  pass "floor: a task text that names a path under a high path rule starts high, with no risky word in it"
-else
-  fail "floor: a task text that names a path under a high path rule starts high, with no risky word in it" "$OUT"
-fi
-
-ok=1 detail=
-while IFS= read -r sentence; do
-  text "$T/np-sentence.txt" "$sentence"
-  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-sentence.txt" 2>&1)
-  if [ "$(named "$out")" != "$WORKFLOW" ] || ! has_line "$out" "level=high"; then
-    ok=0
-    detail="$detail
-$sentence
-$out"
-  fi
-done <<'EOF'
-Pin the action in .github/workflows/release.yml.
-Pin the action in `.github/workflows/release.yml`.
-Pin the action in '.github/workflows/release.yml'.
-Pin the action in ".github/workflows/release.yml".
-Pin the action (.github/workflows/release.yml).
-Pin the action [.github/workflows/release.yml], then stop.
-Pin the action <.github/workflows/release.yml>; then stop.
-The step is at .github/workflows/release.yml:12, near the end.
-**.github/workflows/release.yml** is the file to change.
-EOF
-if [ "$ok" -eq 1 ]; then
-  pass "floor: a named path is found inside a sentence, with a full stop, backticks, quotes or brackets around it"
-else
-  fail "floor: a named path is found inside a sentence, with a full stop, backticks, quotes or brackets around it" "$detail"
-fi
-
-mkdir -p "$T/np-wild"
-printf 'high path ledger (^|/)services/ledger/.*[.]ts$\n' > "$T/np-wild/quality-rules"
-text "$T/np-wild.txt" "Rename the helper in services/ledger/api/format.ts."
-OUT_WITH=$(CORTEX_PRIVATE_DIR=$T/np-wild "$BASH" "$CQ" floor --text "$T/np-wild.txt" 2>&1)
-run floor --text "$T/np-wild.txt"
-OUT_WITHOUT=$OUT
-text "$T/np-glob.txt" "Reformat db/migrations/*.sql and every file under **/auth/**."
-run floor --text "$T/np-glob.txt"
-if has_line "$OUT_WITH" "level=high" && has_line "$OUT_WITH" "match=high named-path ledger: services/ledger/api/format.ts" \
-    && has_line "$OUT_WITHOUT" "level=standard" && [ -z "$(named "$OUT_WITHOUT")" ] \
-    && has_line "$OUT" "match=high named-path migration: db/migrations/*.sql" \
-    && has_line "$OUT" "match=high named-path auth: /auth/"; then
-  pass "floor: a path rule with a wildcard matches a named path, and a glob in the text matches by the folders it names"
-else
-  fail "floor: a path rule with a wildcard matches a named path, and a glob in the text matches by the folders it names" "$OUT_WITH
-$OUT_WITHOUT
-$OUT"
-fi
-
-# A rule that matches whatever is tested shows exactly which runs of the text
-# are taken for paths: its lines alone are read.
-mkdir -p "$T/np-any"
-printf 'high path any .\n' > "$T/np-any/quality-rules"
-named_by_any() {  # <text line>...
-  text "$T/np-any.txt" "$@"
-  CORTEX_PRIVATE_DIR=$T/np-any "$BASH" "$CQ" floor --text "$T/np-any.txt" 2>&1 \
-    | sed -n 's/^match=high named-path any: //p'
-}
-
-GOT=$(named_by_any "Handle and/or, input/output and read/write/execute; I/O, n/a, w/o and TCP/IP stay as they are." \
-  "Due 2026/12/23 or 12/23, at 24/7, for 1/2 of them, a ratio of 3/4.5." \
-  "Ships in 1.2.3, v2.0.1, 3.14, 1.2.3-rc1, 2.0.0rc1 or 2.1.0.dev1; moving from v1.2/v1.3.")
-CONTROL=$(named_by_any "Handle and/or in src/app.py.")
-text "$T/np-ordinary.txt" "Handle and/or in the input/output parser on 2026/12/23 for 1.2.3."
-OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-ordinary.txt" 2>&1)
-if [ -z "$GOT" ] && [ "$CONTROL" = "src/app.py" ] && has_line "$OUT" "level=standard" && [ -z "$(named "$OUT")" ]; then
-  pass "floor: ordinary words with a slash, a date and a version number are never tested as paths"
-else
-  fail "floor: ordinary words with a slash, a date and a version number are never tested as paths" "tested: $GOT
-control: $CONTROL
-$OUT"
-fi
-
-GOT=$(named_by_any "See https://example.com/blob/main/.github/workflows/release.yml and http://example.com/auth/login.html." \
-  "Also www.example.com/billing/plans.html and <https://example.com/deploy/Dockerfile.prod>.")
-text "$T/np-web.txt" "See https://example.com/blob/main/.github/workflows/release.yml for the layout."
-OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-web.txt" 2>&1)
-if [ -z "$GOT" ] && has_line "$OUT" "level=standard" && [ -z "$(named "$OUT")" ]; then
-  pass "floor: a web address is never tested as a path"
-else
-  fail "floor: a web address is never tested as a path" "tested: $GOT
-$OUT"
-fi
-
-GOT=$(named_by_any "Paths: src/auth/login.py, db/migrations/, .github/workflows, ./scripts/deploy, ../shared/schema.sql," \
-  "schema.sql, .env, .env.production, Dockerfile.prod and *.pem." \
-  "Not paths: src/auth, deploy/Dockerfile, Dockerfile, /login, event.Key, crypto.randomUUID and U.S. are left alone." \
-  "Named twice: src/auth/login.py.")
-WANT="src/auth/login.py
-db/migrations/
-.github/workflows
-./scripts/deploy
-../shared/schema.sql
-schema.sql
-.env
-.env.production
-Dockerfile.prod
-.pem"
-if [ "$GOT" = "$WANT" ]; then
-  pass "floor: a run of the text is a path by its shape, and a path named twice is listed once"
-else
-  fail "floor: a run of the text is a path by its shape, and a path named twice is listed once" "$GOT"
-fi
-
-text "$T/np-low.txt" "Fix the typo in docs/guide.md."
-run floor --text "$T/np-low.txt"
-OUT_LOW=$OUT
-text "$T/np-unmatched.txt" "Sort the entries in NOTES.md."
-run floor --text "$T/np-unmatched.txt"
-OUT_UNMATCHED=$OUT
-text "$T/np-raise.txt" "Fix the typo in AGENTS.md."
-OUT_RAISE=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --text "$T/np-raise.txt" 2>&1)
-if has_line "$OUT_LOW" "level=low" && [ -z "$(named "$OUT_LOW")" ] \
-    && has_line "$OUT_UNMATCHED" "level=standard" && [ -z "$(named "$OUT_UNMATCHED")" ] \
-    && has_line "$OUT_RAISE" "level=standard" && has_line "$OUT_RAISE" "match=low word documentation: typo" \
-    && has_line "$OUT_RAISE" "match=standard named-path agent-instructions: AGENTS.md"; then
-  pass "floor: a named path only raises the level: a low path rule is not read, and a standard one lifts a low task"
-else
-  fail "floor: a named path only raises the level: a low path rule is not read, and a standard one lifts a low task" "$OUT_LOW
-$OUT_UNMATCHED
-$OUT_RAISE"
-fi
-
-text "$T/np-declared.txt" "Rename a local variable in src/auth/session.ts." "Quality: standard - only a local variable is renamed"
-run floor --text "$T/np-declared.txt"
-OUT_DECLARED=$OUT
-text "$T/np-reason.txt" "Fix the typo in the docs." "Quality: low - db/migrations/0001.sql is only quoted as an example"
-run floor --text "$T/np-reason.txt"
-if has_line "$OUT_DECLARED" "level=standard" && has_line "$OUT_DECLARED" "floor=high" \
-    && has_line "$OUT_DECLARED" "match=high named-path auth: src/auth/session.ts" \
-    && has_line "$OUT" "level=low" && has_line "$OUT" "floor=low" && [ -z "$(named "$OUT")" ]; then
-  pass "floor: a reasoned Quality: line lowers a named-path floor, and a path in the reason sets none"
-else
-  fail "floor: a reasoned Quality: line lowers a named-path floor, and a path in the reason sets none" "$OUT_DECLARED
-$OUT"
-fi
-
-cat > "$T/np-scoped.md" <<'EOF'
-# Task
-## Captain's intent
-Tidy the helper in src/auth/check.py.
-
-## Firstmate spec
-Keep src/auth/check.py small.
-
-# Rules
-Never edit db/migrations/0001.sql.
-EOF
-run floor --text "$T/np-scoped.md"
-if has_line "$OUT" "level=high" && has_line "$OUT" "scope=task-section" && [ "$(named "$OUT")" = "src/auth/check.py" ]; then
-  pass "floor: only paths named in the # Task section count"
-else
-  fail "floor: only paths named in the # Task section count" "$OUT$ERR"
-fi
-
+# A malformed rule stops both, so that a launch meets it before a worker does.
 ok=1 detail=
 n=0
 while IFS= read -r bad; do
   n=$((n + 1))
   mkdir -p "$T/bad-rules-$n"
-  printf 'low word fine docs\n%s\n' "$bad" > "$T/bad-rules-$n/quality-rules"
-  out=$(CORTEX_PRIVATE_DIR=$T/bad-rules-$n "$BASH" "$CQ" floor --text "$T/docs.txt" 2>&1)
-  rc=$?
-  if [ "$rc" -ne 2 ] || ! printf '%s' "$out" | grep -q "quality-rules:2: "; then
-    ok=0
-    detail="$detail
-'$bad': rc=$rc $out"
-  fi
+  printf 'low path fine [.]txt$\n%s\n' "$bad" > "$T/bad-rules-$n/quality-rules"
+  for reader in declared floor; do
+    out=$(read_rules "$reader" CORTEX_PRIVATE_DIR "$T/bad-rules-$n" 2>&1)
+    rc=$?
+    if [ "$rc" -ne 2 ] || ! printf '%s' "$out" | grep -q "quality-rules:2: "; then
+      ok=0
+      detail="$detail
+'$bad' read by $reader: rc=$rc $out"
+    fi
+  done
 done <<'EOF'
-urgent word x foo
+urgent path x foo
 high phrase x foo
 benchmark path x foo
 low line x foo
-high word Bad_Label foo
-high word x
-high word x (unbalanced
-high word x a?
+high path Bad_Label foo
+high path x
+high path x (unbalanced
+high path x a?
 EOF
 if [ "$ok" -eq 1 ]; then
-  pass "floor: each malformed rule is an error naming the file and line"
+  pass "rules: each malformed rule is an error naming the file and line, for a task text and for a diff"
 else
-  fail "floor: each malformed rule is an error naming the file and line" "$detail"
+  fail "rules: each malformed rule is an error naming the file and line, for a task text and for a diff" "$detail"
+fi
+
+# A word rule was read until the level of a launch became the declared one. A
+# file that still holds one is refused by the rule's own line, in the private
+# file and in the default one, and nothing is printed as if it had been read.
+ok=1 detail=
+expect_word_refusal() {  # <reader> <variable naming the folder> <folder> <file:line: 'rule'>
+  local out rc err
+  out=$(read_rules "$1" "$2" "$3" 2> "$T/word.err")
+  rc=$?
+  err=$(cat "$T/word.err")
+  if [ "$rc" -ne 2 ] || [ -n "$out" ] || [ "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" != 1 ] \
+      || [ "${err#"cortex-quality: $4 is a word rule, and word rules are no longer read"}" = "$err" ]; then
+    ok=0
+    detail="$detail
+$4 read by $1: rc=$rc $out $err"
+  fi
+}
+mkdir -p "$T/word-private" "$T/word-default"
+printf '# private rules\nhigh path ledger (^|/)ledger/\n\nhigh word internal-ledger ledgers?\n' > "$T/word-private/quality-rules"
+cp "$Q/low.md" "$Q/standard.md" "$Q/high.md" "$Q/benchmark.md" "$T/word-default/"
+printf 'high path auth (^|/)auth/\nbenchmark word speed faster|latency\n' > "$T/word-default/rules.default"
+for reader in declared floor; do
+  expect_word_refusal "$reader" CORTEX_PRIVATE_DIR "$T/word-private" "$T/word-private/quality-rules:4: 'high word internal-ledger'"
+  expect_word_refusal "$reader" CORTEX_QUALITY_DIR "$T/word-default" "$T/word-default/rules.default:2: 'benchmark word speed'"
+done
+if [ "$ok" -eq 1 ]; then
+  pass "rules: a word rule is refused in one line that names the file and the rule's line and says the form is no longer read"
+else
+  fail "rules: a word rule is refused in one line that names the file and the rule's line and says the form is no longer read" "$detail"
 fi
 
 run floor --diff HEAD..HEAD --repo "$T/risky-diff"
@@ -937,7 +654,47 @@ else
 rc=$RC $ERR"
 fi
 
+# The reading of a task text is `declared` and takes one file. `floor` reads a
+# diff and nothing else: the option that read a task text is gone, not kept as
+# a word that does nothing.
+ok=1 detail=
+expect_usage() {  # <args...>
+  run "$@"
+  if [ "$RC" -ne 2 ] || [ -n "$OUT" ] || ! printf '%s\n' "$ERR" | grep -F -q -e 'usage: cortex-quality.sh resolve|declared|floor|render|check '; then
+    ok=0
+    detail="$detail
+$*: rc=$RC $OUT $ERR"
+  fi
+}
+expect_usage declared
+expect_usage declared "$T/decl-plain.txt" "$T/decl-bare.txt"
+expect_usage declared --text "$T/decl-plain.txt"
+expect_usage floor
+expect_usage floor --repo "$T/backdrop"
+expect_usage floor --text "$T/decl-plain.txt"
+expect_usage floor --text "$T/decl-plain.txt" --diff HEAD~1..HEAD --repo "$T/backdrop"
+expect_usage floor --diff HEAD~1..HEAD --diff HEAD..HEAD --repo "$T/backdrop"
+run declared "$T/no-such-text.txt"
+if [ "$ok" -eq 1 ] && [ "$RC" -eq 2 ] && [ -z "$OUT" ] && printf '%s' "$ERR" | grep -q "is not a readable file"; then
+  pass "declared and floor: a missing or surplus argument, and the option that read a task text, are usage errors; a task text that is no file is an error"
+else
+  fail "declared and floor: a missing or surplus argument, and the option that read a task text, are usage errors; a task text that is no file is an error" "$detail
+rc=$RC $OUT $ERR"
+fi
+
 # --- render ----------------------------------------------------------------
+
+printf '# Task\nRotate a password.\n' > "$T/high-instr.md"
+run render "$T/high-instr.md" high --task-data "$T/data/task-x"
+QABS=$(cd "$Q" && pwd)
+if [ "$RC" -eq 0 ] && has_line "$OUT" "render=added high" \
+    && grep -F -q -e "- Write \`$T/data/task-x/evidence.md\`." "$T/high-instr.md" \
+    && grep -F -q -e "\`$QABS/benchmark.md\`" "$T/high-instr.md"; then
+  pass "render: a high task gets the high text with its paths filled in"
+else
+  fail "render: a high task gets the high text with its paths filled in" "$OUT$ERR
+$(cat "$T/high-instr.md")"
+fi
 
 printf '# Task\nWork.\n\n# Definition of done\nCommit it.' > "$T/off.md"
 cp "$T/off.md" "$T/off.orig"
@@ -1746,7 +1503,7 @@ write_evidence "$C3"
   PATH=$STUBS:$PATH
   export PATH CORTEX_PRIVATE_DIR=$P
   "$BASH" "$CQ" resolve --home-id main --project core
-  "$BASH" "$CQ" floor --text "$T/no-start.md"
+  "$BASH" "$CQ" declared "$T/no-start.md"
   "$BASH" "$CQ" floor --diff main..feature --repo "$R"
   "$BASH" "$CQ" render "$T/no-start.md" off
   "$BASH" "$CQ" render "$T/no-start.md" high --task-data "$T/data/no-start"

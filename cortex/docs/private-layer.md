@@ -14,7 +14,7 @@ A plain local folder is enough; giving it local git history, or a private remote
   skills/<name>/      one copy of each private skill, with its SKILL.md
   skills.map          which home gets which skill, by home id
   quality.conf        the quality mode per home and project
-  quality-rules       private path and word rules, added to the public defaults
+  quality-rules       private path and line rules, added to the public defaults
   flags               the switches chosen for each home, by home id
   publish-denylist    private words the publish check refuses in outgoing commits
   machines            the machines `cortex fleet status` reads

@@ -34,14 +34,13 @@
 #      first launch left it, so a section added then is still there.
 #   2. `cortex-quality.sh resolve` for this home and project. Mode off, which
 #      includes a home with no private layer: exits 0, silent, nothing written.
-#   3. `cortex-quality.sh floor --text` on the instruction file. The task's
+#   3. `cortex-quality.sh declared` on the instruction file. The task's
 #      level is the one its task text declares in the line
 #      `Quality: <low|standard|high> - <reason>`, raised to the minimum from
 #      step 2 when that is higher. With no such line, or with one that gives
 #      no reason, the launch stops and nothing is written: one line gives the
 #      format, says what each level is for, and says to take the higher of
-#      two when unsure. The words and the named paths the task text matches
-#      are recorded in step 6 and decide nothing.
+#      two when unsure. Nothing else in the task text is read for the level.
 #   4. Strict mode, level high, and a delivery mode other than no-mistakes:
 #      the launch is refused and nothing is written. So is a launch whose
 #      <task-data>/quality.record is a folder: a record could not replace it.
@@ -64,20 +63,11 @@
 #   mode=<auto|strict>              the quality mode that applied
 #   min=<low|standard|high>         the minimum from quality.conf
 #   source=<where>                  the quality.conf line that set the mode
-#   floor=<low|standard|high>       the level the task text's words and named
-#                                   paths alone imply; recorded, not decisive
 #   declared=<low|standard|high>    the level the task text declares
 #   reason=<text>                   the reason that declaration gives
-#   benchmark=<yes|no>              whether the task claims speed or size
 #   delivery=<mode>                 the delivery mode the task launched in
 #   home=<id>                       the home id used for quality.conf
 #   project=<name>                  the project name used for quality.conf
-#   match=<class> word <label>: <words>   one line per word rule that matched
-#   match=<class> named-path <label>: <path>
-#                                   one line per path rule and path the task
-#                                   text names
-#
-# The match lines are the quality script's own, copied as it printed them.
 #
 # The record describes the section this script added. It is rewritten only
 # when a section is added again, and never when one was already present.
@@ -253,21 +243,16 @@ esac
 
 # --- 3. the level -----------------------------------------------------------
 
-quality floor --text "$INSTRUCTIONS"
-FLOOR_OUT=$Q_OUT
-FLOOR=$(q_value floor)
+quality declared "$INSTRUCTIONS"
 SCOPE=$(q_value scope)
 DECLARED=$(q_value declared)
 REASON=$(q_value reason)
-BENCHMARK=$(q_value benchmark)
-[ "$(level_rank "$FLOOR")" -gt 0 ] \
-  || stop "cortex-quality.sh floor printed no usable level (found '${FLOOR}')"
 [ "$(level_rank "$QMIN")" -gt 0 ] \
   || stop "cortex-quality.sh resolve printed no usable minimum (found '${QMIN}')"
 
 # The level is the one the task text declares, with its reason. Whoever wrote
-# the task knows what it touches; the words and the named paths that the floor
-# matched are recorded and decide nothing. Nothing has been written yet.
+# the task knows what it touches, and no word of the task text is read for the
+# level. Nothing has been written yet.
 # A scaffolded brief keeps the supervising session's own instructions under
 # one heading of the task text, which is where its judgment of the level goes.
 PLACE=there
@@ -287,7 +272,7 @@ elif [ -z "$REASON" ]; then
 fi
 [ -z "$FOUND" ] || stop "quality mode $QMODE ($QSOURCE) takes a ship task's level from one line of its task text, 'Quality: <low|standard|high> - <reason>', and $FOUND. low: typographical changes, documentation, formatting, nonfunctional cleanup; standard: localized bug fixes, ordinary feature development, isolated business logic, routine refactoring, local UI behavior; high: authentication, authorization, financial calculations, payments, data migrations, schema changes, concurrency, distributed processing, retry behavior, idempotency, cache invalidation, public API contracts, shared infrastructure, production deployment, potential data loss. When unsure between two, take the higher. $FIX and launch again"
 [ "$(level_rank "$DECLARED")" -gt 0 ] \
-  || stop "cortex-quality.sh floor printed no usable declared level (found '${DECLARED}')"
+  || stop "cortex-quality.sh declared printed no usable level (found '${DECLARED}')"
 
 # Why the level is what it is, for the output line and a refusal.
 LEVEL=$DECLARED
@@ -329,12 +314,9 @@ esac
 if [ "$RENDER" = "added $LEVEL" ]; then
   RECORD_TMP=$TASK_DATA/.quality.record.$$
   if ! {
-    printf 'level=%s\nmode=%s\nmin=%s\nsource=%s\nfloor=%s\n' \
-      "$LEVEL" "$QMODE" "$QMIN" "$QSOURCE" "$FLOOR"
+    printf 'level=%s\nmode=%s\nmin=%s\nsource=%s\n' "$LEVEL" "$QMODE" "$QMIN" "$QSOURCE"
     printf 'declared=%s\nreason=%s\n' "$DECLARED" "$REASON"
-    printf 'benchmark=%s\ndelivery=%s\nhome=%s\nproject=%s\n' \
-      "$BENCHMARK" "$MODE" "$HOME_ID" "$PROJECT_NAME"
-    printf '%s\n' "$FLOOR_OUT" | sed -n '/^match=/p'
+    printf 'delivery=%s\nhome=%s\nproject=%s\n' "$MODE" "$HOME_ID" "$PROJECT_NAME"
   } 2>/dev/null > "$RECORD_TMP" || ! mv -f "$RECORD_TMP" "$RECORD" 2>/dev/null; then
     rm -f "$RECORD_TMP" 2>/dev/null
     stop "the section # Quality: $LEVEL was added to $INSTRUCTIONS, but $RECORD could not be written"

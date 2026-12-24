@@ -5,8 +5,8 @@
 # What these pin: a ship worker's first launch gets exactly one quality
 # section, at the level its task text declares in a reasoned `Quality:` line,
 # and that section reaches the launch file the worker reads; a task text
-# without such a line stops the launch before anything is written, and the
-# words and paths it holds are recorded and decide nothing; every file the
+# without such a line stops the launch before anything is written, and
+# nothing else the task text holds is read or recorded; every file the
 # section sends the worker to, at every level and after a raise, is a copy
 # inside the task's data folder; a relaunch, a scout and a secondmate launch
 # are never touched and never read a quality setting; a
@@ -199,10 +199,11 @@ expected_brief() {
     || fail "the reference copies the launch left are not the quality script's for level $2"
 }
 
-# One value the quality script prints for the scaffolded brief's task text.
-script_value() {  # <key> [private-dir]
-  CORTEX_PRIVATE_DIR="${2:-}" "$BASH" "$QUALITY" floor --text "$CASE_DIR/brief.scaffolded" \
-    | sed -n "s/^$1=//p"
+# The facts a quality record holds, in order. A record with another line
+# would be keeping something the launch did not decide by.
+RECORD_KEYS='level mode min source declared reason delivery home project'
+record_keys() {  # <record>
+  sed 's/=.*//' "$1" | tr '\n' ' ' | sed 's/ $//'
 }
 
 # placed <text>: the text with the path of this run's temporary folder
@@ -351,10 +352,10 @@ test_cortex_file_absent_behaves_as_upstream() {
 # --- the automatic mode ----------------------------------------------------
 
 test_auto_adds_one_section_at_the_declared_level() {
-  local p="$TMP_ROOT/private-auto" text line level reason id n floors=''
+  local p="$TMP_ROOT/private-auto" text line level reason id n
   make_private "$p" 'default auto'
-  # Each task's words imply another level than its line declares, so a launch
-  # that followed the words would be caught at every level.
+  # Each task's words describe work of another level than its line declares,
+  # so a launch that followed the words would be caught at every level.
   for n in 1 2 3; do
     case $n in
       1) level=low text=$HIGH_TASK line=$LOW_LINE ;;
@@ -364,7 +365,6 @@ test_auto_adds_one_section_at_the_declared_level() {
     reason=${line#"Quality: $level - "}
     id="$ID_PREFIX-auto$n"
     make_case "auto$n" "$id" no-mistakes "$text" "$line"
-    floors="$floors$(script_value floor) "
     launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode no-mistakes --yolo off
     expect_code 0 "$STATUS" "auto ($line): the launch should succeed"$'\n'"$OUT"
     expected_brief "$ROOT" "$level" "$CASE_DIR/brief.expected"
@@ -380,31 +380,25 @@ test_auto_adds_one_section_at_the_declared_level() {
     assert_equals "level=$level" "$(sed -n '1p' "$RECORD")" "auto ($line): the record's level"
     assert_equals "declared=$level" "$(grep '^declared=' "$RECORD")" "auto ($line): the record's declared level"
     assert_equals "reason=$reason" "$(grep '^reason=' "$RECORD")" "auto ($line): the record's reason"
-    assert_equals "floor=$(script_value floor)" "$(grep '^floor=' "$RECORD")" \
-      "auto ($line): the record should keep the level the words alone imply"
-    assert_equals "$("$BASH" "$QUALITY" floor --text "$CASE_DIR/brief.scaffolded" | grep '^match=')" "$(grep '^match=' "$RECORD")" \
-      "auto ($line): the record should hold the quality script's match lines as printed"
-    placed "$(cat "$RECORD")" > "$TMP_ROOT/placed-record"
-    assert_no_grep '^note=' "$TMP_ROOT/placed-record" "auto ($line): the record holds a note about an ignored declaration"
+    assert_equals "$RECORD_KEYS" "$(record_keys "$RECORD")" \
+      "auto ($line): the record should hold its nine facts and nothing about the words of the task text"
     assert_grep 'delivery=no-mistakes' "$RECORD" "auto ($line): the record lacks the delivery mode"
     assert_grep 'home=main' "$RECORD" "auto ($line): the record lacks the home id"
     assert_not_contains "$(placed "$OUT")" 'notice: cortex-spawn-hook' "auto ($line): a pipeline launch was warned about"
   done
-  assert_equals 'high low standard ' "$floors" \
-    "the words of the three task texts should imply high, low and standard, each another level than its line declares"
   pass "auto: the section is present once, in the instruction file and the launch file, at the level the task text's line declares (low, standard and high), whatever its words imply"
 }
 
-test_words_and_named_paths_are_recorded_and_decide_nothing() {
-  local p="$TMP_ROOT/private-path" id="$ID_PREFIX-path" text line named
+test_the_declared_level_alone_decides() {
+  local p="$TMP_ROOT/private-path" id="$ID_PREFIX-path" text line
   text='Rename the helper in services/ledger/format.ts.'
   line='Quality: standard - a rename, and its callers are in one file'
   make_private "$p" 'default auto'
   # The private rules list the folder as a high path rule, and the task text
-  # names a file under it.
+  # names a file under it. A rule is matched against a diff, never against a
+  # task text, so the launch is at the level the line declares.
   printf '%s\n' 'high path ledger-service (^|/)services/ledger/' > "$p/quality-rules"
   make_case path "$id" local-only "$text" "$line"
-  assert_equals high "$(script_value floor "$p")" "the quality script should rate the named path high"
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   expect_code 0 "$STATUS" "a task declared standard should launch"$'\n'"$OUT"
   expected_brief "$ROOT" standard "$CASE_DIR/brief.expected"
@@ -412,16 +406,9 @@ test_words_and_named_paths_are_recorded_and_decide_nothing() {
     || fail "the task that names a listed high path and declares standard did not get the standard text"
   assert_equals 1 "$(quality_headings "$LAUNCH_FILE")" "quality sections in the launch file"
   assert_grep '# Quality: standard' "$LAUNCH_FILE" "the launch file lacks the standard section"
-  # The quality script's line for a path the text names is kept in the record
-  # as printed, beside the level the words imply and the one that was declared.
-  named='match=high named-path ledger-service: services/ledger/format.ts'
-  assert_equals "$named" \
-    "$(CORTEX_PRIVATE_DIR="$p" "$BASH" "$QUALITY" floor --text "$CASE_DIR/brief.scaffolded" | grep '^match=')" \
-    "the quality script's match lines for the task text"
-  assert_equals "$named" "$(grep '^match=' "$RECORD")" "the record should hold the quality script's match line as printed"
   assert_equals 'level=standard' "$(sed -n '1p' "$RECORD")" "the record's level"
-  assert_grep 'floor=high' "$RECORD" "the record should keep the level the named path implies"
   assert_grep 'declared=standard' "$RECORD" "the record should keep the declared level"
+  assert_equals "$RECORD_KEYS" "$(record_keys "$RECORD")" "the record should hold nothing about the path the task text names"
   assert_contains "$OUT" "quality level standard added to the instructions of $id (mode auto from default): its task text declares standard - a rename, and its callers are in one file" \
     "the launch did not give the declaration as its reason"
   assert_not_contains "$(placed "$OUT")" 'notice: cortex-spawn-hook' "a task declared standard was warned about as high risk"
@@ -429,25 +416,23 @@ test_words_and_named_paths_are_recorded_and_decide_nothing() {
   # A task declared high whose words say nothing risky is the one auto warns
   # about outside the pipeline.
   make_case path "$id" local-only "$STANDARD_TASK" "$HIGH_LINE"
-  assert_equals standard "$(script_value floor "$p")" "the words of this task should imply standard"
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   expect_code 0 "$STATUS" "a high-risk task under auto still launches"$'\n'"$OUT"
   assert_grep '# Quality: high' "$LAUNCH_FILE" "the launch file lacks the high section"
   assert_contains "$OUT" "notice: cortex-spawn-hook: $id is high risk and ships in delivery mode local-only" \
     "auto should warn that high-risk work is skipping the pipeline"
 
-  # Under strict a named high path refuses nothing by itself: the declared
-  # level is the one the refusal reads.
+  # Under strict a path the default rules call high refuses nothing when the
+  # task text names it: the declared level is the one the refusal reads.
   unit_case path-strict 'Bump the runner image in .github/workflows/release.yml.' \
     'Quality: standard - the image tag of a job that publishes nothing'
   make_private "$TMP_ROOT/private-path-strict" 'default strict'
   run_hook_as "$TMP_ROOT/private-path-strict" ship 0 local-only
   expect_code 0 "$STATUS" "strict should launch a task declared standard that names a high-risk path: $ERR"
-  assert_grep 'match=high named-path ci: .github/workflows/release.yml' "$UNIT_DATA/quality.record" \
-    "the record should hold the named path's match line"
-  assert_grep 'floor=high' "$UNIT_DATA/quality.record" "the record should keep the level the named path implies"
   assert_equals 'level=standard' "$(sed -n '1p' "$UNIT_DATA/quality.record")" "the record's level under strict"
-  pass "the words and the named paths of a task text are recorded, with the level they imply, and decide nothing: the declared level is rendered, warned about under auto and read by the strict refusal"
+  assert_equals "$RECORD_KEYS" "$(record_keys "$UNIT_DATA/quality.record")" \
+    "the record under strict should hold nothing about the path the task text names"
+  pass "the declared level alone decides: a task text that names a path under a high path rule and declares standard gets the standard text, with nothing about the path in its record; the declared level is the one auto warns about and the strict refusal reads"
 }
 
 # A stopped launch says the same thing whichever mode asked for the line.
@@ -474,8 +459,7 @@ test_a_task_text_without_a_reasoned_line_stops_the_launch() {
       'Write the line under its ## Firstmate spec heading'
   done
 
-  # A line that gives no reason is no better, whether it names a level above
-  # or below the one the words imply.
+  # A line that gives no reason is no better, whichever level it names.
   for line in 'Quality: high' 'Quality: low'; do
     make_case line "$id" no-mistakes "$STANDARD_TASK" "$line"
     launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode no-mistakes --yolo off
@@ -803,7 +787,7 @@ test_malformed_setting_stops_the_launch() {
 
   # So are a malformed rule and a task text that declares two levels.
   make_private "$p" 'default auto'
-  printf '%s\n' 'urgent word bad-class anything' > "$p/quality-rules"
+  printf '%s\n' 'urgent path bad-class anything' > "$p/quality-rules"
   make_case bad "$id" local-only "$STANDARD_TASK" "$STANDARD_LINE"
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   [ "$STATUS" -ne 0 ] || fail "a malformed rule did not stop the launch"$'\n'"$OUT"
@@ -811,6 +795,18 @@ test_malformed_setting_stops_the_launch() {
   assert_contains "$OUT" "$p/quality-rules" "the message should name the rules file"
   assert_contains "$OUT" 'urgent' "the message should name the word at fault"
   assert_nothing_started "$id" "malformed rule"
+
+  # A rule matched against the words of a task text is a form that is no
+  # longer read. A private rules file that still holds one stops the launch
+  # with the file, the rule's line and that fact, and is never read past.
+  printf '%s\n' '# rules of this home' 'high word ledger ledgers?' > "$p/quality-rules"
+  make_case bad "$id" local-only "$STANDARD_TASK" "$STANDARD_LINE"
+  launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
+  [ "$STATUS" -ne 0 ] || fail "a private rules file that holds a word rule did not stop the launch"$'\n'"$OUT"
+  assert_equals 1 "$(printf '%s\n' "$OUT" | grep -c .)" "a word rule should stop the launch with one line"$'\n'"$OUT"
+  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: $p/quality-rules:2: 'high word ledger' is a word rule, and word rules are no longer read" \
+    "the message should name the rules file, the rule's line and say that the form is no longer read"
+  assert_nothing_started "$id" "word rule"
   rm -f "$p/quality-rules"
   make_case bad "$id" local-only "$STANDARD_TASK"$'\n''Quality: low - wording only'$'\n''Quality: high - or not'
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
@@ -818,13 +814,13 @@ test_malformed_setting_stops_the_launch() {
   assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
   assert_contains "$OUT" "$BRIEF_FILE" "the message should name the instruction file whose task text is at fault"
   assert_nothing_started "$id" "two declarations"
-  pass "malformed setting, pointer, rule or declaration: the launch stops with one clear message and starts nothing"
+  pass "malformed setting, pointer, rule or declaration, and a private rule of the form that is no longer read: the launch stops with one clear message and starts nothing"
 }
 
 test_strict_refuses_high_risk_outside_the_pipeline() {
   local p="$TMP_ROOT/private-strict" id mode
   make_private "$p" 'default auto' 'project project strict'
-  # The task's words imply standard: it is the declared level that is refused.
+  # The task's words say nothing risky: it is the declared level that is refused.
   for mode in local-only direct-PR; do
     id="$ID_PREFIX-strict-$mode"
     make_case "strict-$mode" "$id" "$mode" "$STANDARD_TASK" "$HIGH_LINE"
@@ -855,14 +851,12 @@ test_strict_refuses_high_risk_outside_the_pipeline() {
   assert_grep '# Quality: standard' "$LAUNCH_FILE" "strict: the minimum of standard was not applied"
   assert_contains "$OUT" "quality level standard added to the instructions of $id (mode strict from project project): the minimum for project project is standard" \
     "strict: the launch should say the minimum raised the level"
-  assert_grep 'floor=low' "$RECORD" "strict: the record should keep the level the words implied"
   assert_grep 'declared=low' "$RECORD" "strict: the record should keep the level the line declared"
 
-  # A task whose words imply high and whose line declares standard, with its
-  # reason, is not refused.
+  # A task whose words describe high-risk work and whose line declares
+  # standard, with its reason, is not refused.
   id="$ID_PREFIX-strict-declared"
   make_case strict-declared "$id" local-only "$HIGH_TASK" 'Quality: standard - the table is a scratch copy nobody reads'
-  assert_equals high "$(script_value floor)" "the words of this task should imply high"
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   expect_code 0 "$STATUS" "strict: a task declared standard should launch"$'\n'"$OUT"
   assert_grep '# Quality: standard' "$LAUNCH_FILE" "strict: the declared level was not rendered"
@@ -1120,7 +1114,7 @@ LAUNCH_CASES='
   test_mode_off_is_byte_identical
   test_cortex_file_absent_behaves_as_upstream
   test_auto_adds_one_section_at_the_declared_level
-  test_words_and_named_paths_are_recorded_and_decide_nothing
+  test_the_declared_level_alone_decides
   test_a_task_text_without_a_reasoned_line_stops_the_launch
   test_generated_sections_are_unchanged
   test_relaunch_adds_nothing

@@ -1,7 +1,7 @@
 # cortex-quality.sh
 
 `cortex/bin/cortex-quality.sh` is the deterministic half of the Cortex quality layer.
-It answers four questions with no model call: which quality mode applies to a home and project, which risk level a task text or a diff implies, how a level's text is added to worker instructions exactly once, and whether a worker's evidence still matches the code being delivered.
+It answers five questions with no model call: which quality mode applies to a home and project, which level a task text declares, which risk level a diff implies, how a level's text is added to worker instructions exactly once, and whether a worker's evidence still matches the code being delivered.
 This document is the complete interface: arguments, output lines, exit codes, file formats and environment overrides.
 Anything that calls the script, such as the launch hook, is built from this document alone.
 
@@ -15,7 +15,7 @@ It sources `bin/fm-brief-heading-lib.sh`, upstream's single owner of how instruc
 
 ```
 cortex-quality.sh resolve [--home-id <id>] [--project <name>]
-cortex-quality.sh floor --text <file>
+cortex-quality.sh declared <task-text-file>
 cortex-quality.sh floor --diff <range> [--repo <dir>]
 cortex-quality.sh render <instruction-file> <level> [--task-data <dir>] [--references <dir>]
 cortex-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
@@ -31,7 +31,7 @@ Errors go to standard error as one line starting with `cortex-quality: `, naming
 | --- | --- |
 | 0 | Done. For `check`: every required item is fresh or `n/a`. |
 | 1 | `check` only: at least one item failed, is stale, is unproven, is missing, or a line is unreadable. |
-| 2 | Usage error; malformed settings, rules or level text; a broken private layer pointer; or a git failure. No instruction file was changed. |
+| 2 | Usage error; malformed settings, rules, declaration line or level text; a broken private layer pointer; or a git failure. No instruction file was changed. |
 
 Levels are `low`, `standard` and `high`, in that order.
 Modes are `off`, `auto` and `strict`.
@@ -57,7 +57,7 @@ The private layer is found in this order:
 
 When the pointer file does not exist, the home has no private layer: `resolve` reports `off` and `floor` uses only the default rules.
 A pointer that exists but does not resolve by the rules of `cortex/bin/cortex-private-lib.sh` is an error (exit 2) naming the reason, never a silent `off`.
-Two files in the private layer are read: `quality.conf` by `resolve` and `quality-rules` by `floor`.
+Two files in the private layer are read: `quality.conf` by `resolve`, and `quality-rules` by `floor` and, only to validate it, by `declared`.
 
 ## resolve
 
@@ -105,60 +105,20 @@ The minimum is `none` under `off`; under `auto` it is the line's `min=` or `low`
 | `min=<none\|low\|standard\|high>` | The lowest level any task in this home and project may get. |
 | `source=<where>` | `project <name>`, `home <id>`, `default`, `none (no private layer)`, `none (no quality.conf)` or `none (no matching line)`. |
 
-## floor --text
+## declared
 
 ```
-cortex-quality.sh floor --text <file>
+cortex-quality.sh declared <task-text-file>
 ```
 
-Prints the level a task text implies, from its words and from the paths it names.
+Prints the level a task text declares in its one `Quality:` line, with the reason the line gives.
+Nothing else in the text is read: no word of it and no path it names sets or changes a level.
 
 ### The task text
 
 When the file has an unfenced `# Task` heading, as every scaffolded ship instruction does, the task text is that section: from the heading to the next unfenced top-level heading, read with `bin/fm-brief-heading-lib.sh`.
-The scaffold's boilerplate and any `# Quality:` section appended by `render` are therefore never classified.
+A `Quality:` line in the scaffold's boilerplate is therefore never read as a declaration.
 A file without a `# Task` heading is read whole.
-
-### The level from the rules
-
-Word rules (see "Rule files") are matched against the task text joined into one line, so a phrase broken across lines still matches, and with the declaration line removed.
-The level from the rules, printed as `floor`, is:
-
-1. `high` when any `high` word rule matches, or a `high` path rule matches a path the text names;
-2. otherwise `standard` when any `standard` or `benchmark` word rule matches, or a `standard` path rule matches a named path;
-3. otherwise `low` when any `low` word rule matches;
-4. otherwise `standard`: unknown scope gets a standard level until the risk is understood.
-
-So a task is `low` only when a low word rule matches and nothing else does, and a speed or size claim is never `low`.
-
-### Paths the text names
-
-At launch there is no diff, so the path rules are also matched against the paths the task text names.
-A named path can only raise the level: `high` and `standard` path rules are read and `low` path rules are not, so naming `docs/guide.md` never lowers a task.
-
-The text, without its declaration line, is cut into runs of letters, digits and `. _ - / *`.
-Backticks, quotes, brackets, a comma or a `:12` line number around a path therefore end it.
-A `*` at either end of a run and full stops at its end are dropped.
-A run is a named path only when its shape says so:
-
-- it holds a letter, and does not start like a version number such as `1.2` or `v2.0`;
-- with a slash, it also holds a dot or ends with the slash, as in `src/auth/login.py`, `.github/workflows` and `db/migrations/`;
-- without a slash, it ends with an extension of lowercase letters and digits that starts with a letter, as in `schema.sql` and `.env`.
-
-Ordinary writing is therefore never tested, whatever the rules say: `and/or`, `input/output`, a date such as `2026/12/23` and a version number such as `1.2.3` are not paths.
-The price is that a folder written with no dot and no final slash, such as `src/auth`, and a bare name such as `Dockerfile` are not tested either; write `src/auth/`.
-The four bare names the shipped path rules know, `Dockerfile`, `Containerfile`, `Jenkinsfile` and `Procfile`, are covered by a word rule instead, `ci-and-deployment-files`, so a text that writes one starts `high` whether it stands alone or after a folder, as in `build/Dockerfile`.
-That is a deliberate choice with a known price: a word rule also matches where the name is only mentioned, as in "leave the Dockerfile alone", which is the false match every word rule has, and a reasoned declaration line corrects it.
-None of the four is a word of ordinary writing, so the rule does not fire on prose about something else.
-A private path rule for another bare name needs a word rule of its own.
-A dotted name that is no file, such as `event.key`, has a file's shape and is tested as one; a reasoned declaration line corrects the level.
-
-A web address, one with a scheme such as `https://` or a leading `www.`, is dropped whole and never tested.
-Its segments name places on a server, not files in the repository, and those places are often called `/login` or `/pricing`, the very names the path rules look for.
-Its words still count through the word rules.
-
-Each remaining path is matched as a changed path is under `floor --diff`: case-insensitively, anywhere in the path unless the pattern anchors itself.
-A path the text does not name cannot count here; `floor --diff` on the real diff covers it.
 
 ### The declaration line
 
@@ -174,29 +134,22 @@ The line starts, after optional blanks, an optional list marker (`-`, `*` or `+`
 A mention of `Quality:` inside a sentence is not a declaration.
 More than one declaration line, an unknown level, an empty reason, or anything other than ` - <reason>` after the level is an error (exit 2).
 
-The declared level raises the result above the floor with or without a reason.
-It lowers the result below the floor only when it carries a reason; without one the floor stands and a `note=` line says so.
-The reason is printed whenever the declaration has one, so the caller can record it.
-
-That is what `floor --text` prints as `level`.
+A text with no declaration line is no error here: `scope` is printed alone.
+A line without a reason prints `declared` and no `reason`.
 The launch hook asks for more: it takes the task's level from `declared`, and only when `reason` is printed with it, and stops a launch whose task text has no reasoned line (see "Composing the pieces").
+
+### The rule files
+
+`declared` matches no rule.
+It still reads both rule files, only to validate them: a malformed rule then stops the launch of a task, where a person can correct it, and is not first met by a worker's `floor --diff` (see "Rule files").
 
 ### Output
 
 | Line | Meaning |
 | --- | --- |
-| `level=<level>` | The result: the floor adjusted by the declaration. |
-| `floor=<level>` | The level from the rules alone. |
 | `scope=<task-section\|whole-file>` | Which part of the file was read. |
 | `declared=<level>` | Only when a declaration line is present. |
 | `reason=<text>` | Only when the declaration has a reason. |
-| `note=<text>` | Only when a declaration was ignored, for example `declared low ignored: lowering below the high floor needs a reason`. |
-| `benchmark=<yes\|no>` | `yes` when a `benchmark` word rule matched: the task claims speed or size, so measurement guidance applies. |
-| `match=<class> word <label>: <matched words>` | One line per word rule that matched, with its first match. |
-| `match=<class> named-path <label>: <path>` | One line per `high` or `standard` path rule and path the text names. The kind `named-path` sets it apart from a word match and from the `path` match of `floor --diff`. |
-
-The `match=` lines come in rule order.
-A caller that records why a task got its level keeps these lines as printed.
 
 The result does not include the project minimum, which a caller applies itself (see "Composing the pieces").
 
@@ -237,25 +190,26 @@ Both files share one format:
 
 ```
 # <class> <kind> <label> <pattern>
-high word migration migrations?|migrat(e|es|ed|ing)|schemas?
 high path ci (^|/)\.github/workflows/
 high line sql-ddl (create|alter|drop)[[:space:]]+table
 low path documentation \.(md|mdx|rst|adoc)$
-benchmark word performance-claim faster|latency|throughput
 ```
 
 | Field | Values |
 | --- | --- |
-| class | `low`, `standard`, `high` or `benchmark` |
-| kind | `word` (task text, `floor --text`), `path` (changed paths, `floor --diff`, and paths a task text names, `floor --text`) or `line` (changed lines, `floor --diff`) |
+| class | `low`, `standard` or `high` |
+| kind | `path` (the changed paths of a diff) or `line` (its changed lines) |
 | label | lowercase letters, digits and hyphens; shown in `match=` lines |
 | pattern | the rest of the line: a POSIX extended regular expression |
 
 Every pattern is matched case-insensitively.
-Word and line patterns match whole words: the match may not be preceded or followed by a letter, digit or underscore, so `auth` does not match `author`.
+Line patterns match whole words: the match may not be preceded or followed by a letter, digit or underscore, so `drop table` does not match `backdrop tables`.
 Path patterns match anywhere in the path unless the pattern anchors itself.
-A `benchmark` rule must be a word rule, and a line rule must be `high` or `standard`.
+A line rule must be `high` or `standard`.
 An unknown class or kind, a bad label, an empty pattern, an invalid regular expression, or a pattern that matches the empty string is an error naming the file and line.
+
+A rule of kind `word` is refused (exit 2) with one line that names the file and the rule's line and says that word rules are no longer read.
+That form matched the words of a task text, which no longer set a level, and nothing reads past such a line, so a launch from a home whose `quality-rules` still holds one stops until the line is removed.
 
 `rules.default` is generic and publishable: it names categories, never a project.
 Its comments say which category each rule covers.
@@ -454,10 +408,9 @@ The launch hook, the worker and a ready-claim gate use the subcommands together 
 
 1. `resolve` with the home id and project.
    Under `mode=off` stop: write nothing, add nothing.
-2. `floor --text` on the instruction file.
+2. `declared` on the instruction file.
    The launch hook takes the task's level from the declaration line: it needs `declared` and `reason`, and stops the launch when either is missing.
    The task's level is the higher of `resolve`'s `min` and `declared`.
-   `floor`, `benchmark` and the `match=` lines are kept in the task's record and decide nothing; `level` and `note` are not read.
 3. `render` the instruction file at that level, with `--task-data` set to the task's data folder and `--references` set to `quality` inside it, so every file the section names is one the worker may read, and `check` later finds the copy of the level's text beside the evidence file.
    On a relaunch it prints `render=present <level>` and changes nothing.
 4. Before calling the work ready, the worker runs `floor --diff <base>...HEAD`; a level above the recorded one means the work deserves the higher level's checks, and the worker writes a raise line into its evidence file.

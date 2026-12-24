@@ -47,7 +47,7 @@ One folder outside every repository copy, named by each home's `config/cortex-pr
 | `skills.map` | `cortex private link` and `verify` | `link` stops and `verify` reports a problem; both name the missing file. | `cortex/bin/cortex-private.sh --help` |
 | `flags` | `cortex private switches` | The command stops and names the missing file; no switch is created. | The same help text |
 | `quality.conf` | `cortex quality resolve`, and through it the launch hook | The quality mode is `off` for every home and project. | [Quality script](quality-script.md#qualityconf) |
-| `quality-rules` | `cortex quality floor` | Only the default rules in `cortex/quality/rules.default` apply. | [Quality script](quality-script.md#rule-files) |
+| `quality-rules` | `cortex quality floor`, and `cortex quality declared` only to validate it | Only the default rules in `cortex/quality/rules.default` apply. | [Quality script](quality-script.md#rule-files) |
 | `publish-denylist` | `cortex publish-check` | The deny list is skipped and the report says so. | `cortex/bin/cortex-publish-check.sh --help` |
 | `machines` | [`cortex fleet status`](fleet.md) and the `machines` line of `cortex status`, through `cortex/bin/cortex-fleet-lib.sh` | No machine is listed: `cortex fleet status` prints one line and contacts nothing, and `cortex status` says `none listed`. | `cortex/bin/cortex-fleet-lib.sh --help` |
 
@@ -103,7 +103,7 @@ Firstmate's own repository variables `FM_CI_SKIP_MACOS` and `FM_CI_SKIP_PUSH`, a
 | `cortex/provenance/pstack.json` | The sync and the status command | What Cortex adapts from pstack, and which upstream state was detected, reviewed and integrated | [Provenance](provenance.md) |
 | `cortex/provenance/pstack-inventory.json` | The status command; the sync writes it, on the proposal branch only | What changed in pstack since the last review | [Sync](sync.md#the-inventory) |
 | `cortex/integration-points/<ID>` | The doctor, the sync and the tests | One upstream edit: the file, its marker, the purpose and the owning test | [The index](../README.md#integration-points) |
-| `cortex/quality/rules.default` | `cortex quality floor` | The default risk rules | [Quality script](quality-script.md#rule-files) |
+| `cortex/quality/rules.default` | `cortex quality floor`, and `cortex quality declared` only to validate it | The default risk rules | [Quality script](quality-script.md#rule-files) |
 
 A Firstmate record that is missing or unusable fails the doctor's `provenance` check, shows as `broken:` in the status report and stops the sync with exit 1.
 
