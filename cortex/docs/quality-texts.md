@@ -31,6 +31,8 @@ A limit is a ceiling, not a target: a requirement is never dropped to save words
 - The raise rule is one line in the low text and one in the standard text, for the same list of surfaces.
   The high text has none: no level is above it, so the rule could never apply there.
 - The low text is its raise rule and nothing else.
+- Both raise rules name the script's reading of the real diff, `floor --diff`, as a second condition, to be run before finished work is reported.
+  A verdict of `standard` on a low task's diff asks nothing: the low text has no rule for it.
 - The surfaces the raise rule lists are the high-risk categories of `cortex/quality/rules.default` in plain words, so a worker's reading of the code and the script's rules look for the same things.
 - The low text names one file to read, `high.md`, and the high text names two reference files.
 - The standard and high texts carry the pointer to `benchmark.md`, because a task that claims speed or size is never low.
@@ -48,6 +50,7 @@ Upstream paths are relative to the `pstack/` directory recorded in `cortex/prove
 | Sentence group | Source |
 | --- | --- |
 | The raise rule | Local: the worker's own reading of the code is the second chance to catch risk the task's line did not show. |
+| The diff floor, as the raise rule's second condition | Local: a task declared low gets one mechanical reading of its real diff before it is reported, the same one the standard text asks for. |
 
 ### standard.md
 
@@ -115,7 +118,6 @@ When a text starts or stops drawing on an upstream file, the same change updates
 - "Suspect the observation method first" and "script the check" from `skills/principle-prove-it-works/SKILL.md`: the evidence line already asks for a command.
 - The five steps of certainty inside the high text: the reference file carries them, and the level text needs only the line between a run and reasoning.
 - Named profiling tools, the rank-sum test and the pull request advice in `skills/benchmark-checklist/SKILL.md`: tools differ per project, and pull request shape belongs to the project.
-- The diff floor in the low text: a low task has no rule for a `standard` verdict, and the text has no room.
 - The `n/a` form in the standard text, and the result words `fail` and `stale` everywhere: the check names them in its own output when a worker needs them.
 - A list of what to verify per technology, and any project or product name: the texts are generic and publishable.
 
@@ -126,7 +128,7 @@ When the launch hook delivered the section, that path is a copy in the task's da
 When a section was rendered without reference copies, the path is `high.md` as stored, with `{QUALITY}`, `{QUALITY_SCRIPT}` and `{TASK_DATA}` not filled in.
 `{QUALITY}` is then the folder that file is in, `{QUALITY_SCRIPT}` is the quality script its own section named, and `{TASK_DATA}/evidence.md` is the evidence file its own section named.
 The standard text gives all three rendered paths for that second case.
-The low text gives the first alone, so a worker that raises from a low section rendered without reference copies has to find the script and its evidence file itself; the launch hook always renders with them.
+The low text gives the first two, so a worker that raises from a low section rendered without reference copies has to find its evidence file itself; the launch hook always renders with them.
 
 ## Changing a text
 

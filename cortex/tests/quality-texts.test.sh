@@ -12,9 +12,9 @@
 #   - each level text is within its word limit;
 #   - each text carries its required items (the table below);
 #   - each level text names only quality files that exist, the low text names
-#     one file to read, the high text at most two reference files, and none
-#     names the quality script by a path that depends on where the quality
-#     folder sits: the standard and high texts name it by {QUALITY_SCRIPT};
+#     one file to read, the high text at most two reference files, and each
+#     names the quality script by {QUALITY_SCRIPT}, never by a path that
+#     depends on where the quality folder sits;
 #   - the low and standard texts each carry the raise rule once, for the same
 #     list of surfaces, the low text carries nothing else, and the high text
 #     carries no raise rule;
@@ -55,6 +55,7 @@ word_limit() { # <level>
 # The required items: <file> :: <item> :: <phrase the text must hold on one line>.
 ITEMS=$(cat <<'EOF'
 low.md :: the one file to read when risk is higher :: follow `{QUALITY}/high.md`
+low.md :: the diff floor :: or `{QUALITY_SCRIPT} floor --diff <base>...HEAD` prints `level=high` before you report finished work,
 standard.md :: verify the real thing :: Run the changed behavior itself, not a proxy
 standard.md :: where evidence goes :: record it in `{TASK_DATA}/evidence.md`
 standard.md :: the evidence line format :: `verification | pass | <commit it ran on> | <command>`
@@ -208,7 +209,7 @@ check_script() { # <quality-dir>
     ! level_text "$1/$level.md" | grep -q -F -e 'cortex-quality' ||
       { printf '%s.md names the quality script by a path, not as {QUALITY_SCRIPT}\n' "$level"; bad=1; }
   done
-  for level in standard high; do
+  for level in $LEVELS; do
     level_text "$1/$level.md" | grep -q -F -e '{QUALITY_SCRIPT}' ||
       { printf '%s.md does not name the quality script as {QUALITY_SCRIPT}\n' "$level"; bad=1; }
   done
@@ -405,6 +406,12 @@ rejects check_files 'low.md names {QUALITY}/../quality/high.md, which is not a f
   "a path that leaves the quality folder is rejected" sub low.md 's|{QUALITY}/high.md|{QUALITY}/../quality/high.md|'
 rejects check_script 'standard.md names the quality script by a path, not as {QUALITY_SCRIPT}' \
   "a level text that names the script by a path is rejected" sub standard.md 's|{QUALITY_SCRIPT}|cortex/bin/cortex-quality.sh|'
+rejects check_items 'low.md lacks the item "the diff floor"' "a low text without the reading of the real diff is rejected" \
+  sub low.md 's/, or `{QUALITY_SCRIPT} floor --diff <base>...HEAD` prints `level=high` before you report finished work//'
+rejects check_items 'low.md lacks the item "the diff floor"' "a low text that does not say when to read the real diff is rejected" \
+  sub low.md 's/ before you report finished work//'
+rejects check_script 'low.md names the quality script by a path, not as {QUALITY_SCRIPT}' \
+  "a low text that names the script by a path is rejected" sub low.md 's|{QUALITY_SCRIPT}|cortex/bin/cortex-quality.sh|'
 rejects check_script 'high.md does not name the quality script as {QUALITY_SCRIPT}' \
   "a high text that does not name the script is rejected" sub high.md 's|`{QUALITY_SCRIPT} check |`check |'
 rejects check_files 'low.md must name one file to read' "a second file to read in the low text is rejected" \
