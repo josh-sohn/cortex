@@ -57,6 +57,8 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 - `cortex [start] [<harness-arg>...]` starts the home's primary harness from any directory, and `cortex <name>` runs a subcommand.
 - `updatecortex` updates a home from Cortex; `updatefirstmate` stays as its alias.
 - `bash cortex/tests/run.sh`, from the repository root, runs every topic's tests, each alone in a clean environment, and names each that failed; its `--help` gives its options.
+  Give the tests a temporary folder outside every git working copy, which the system's default is.
+  The private layer refuses a private folder inside a repository, by design, so a test that builds one under `TMPDIR` fails when `TMPDIR` lies in a working copy, unless it is one of those that then use `/tmp`.
 - `bash cortex/tests/<topic>.test.sh`, from the repository root, runs one topic's tests offline, prints one line per case and exits non-zero on any failure.
 
 ## Runbooks
