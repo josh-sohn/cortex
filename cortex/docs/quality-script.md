@@ -178,6 +178,9 @@ The declared level raises the result above the floor with or without a reason.
 It lowers the result below the floor only when it carries a reason; without one the floor stands and a `note=` line says so.
 The reason is printed whenever the declaration has one, so the caller can record it.
 
+That is what `floor --text` prints as `level`.
+The launch hook asks for more: it takes the task's level from `declared`, and only when `reason` is printed with it, and stops a launch whose task text has no reasoned line (see "Composing the pieces").
+
 ### Output
 
 | Line | Meaning |
@@ -195,7 +198,7 @@ The reason is printed whenever the declaration has one, so the caller can record
 The `match=` lines come in rule order.
 A caller that records why a task got its level keeps these lines as printed.
 
-The result does not include the project minimum: a caller combines them as the higher of `resolve`'s `min` and this `level` (see "Composing the pieces").
+The result does not include the project minimum, which a caller applies itself (see "Composing the pieces").
 
 ## floor --diff
 
@@ -404,11 +407,13 @@ The launch hook, the worker and a ready-claim gate use the subcommands together 
 1. `resolve` with the home id and project.
    Under `mode=off` stop: write nothing, add nothing.
 2. `floor --text` on the instruction file.
-   The task's level is the higher of `resolve`'s `min` and `floor`'s `level`; a reasoned declaration can go below the word floor but never below the minimum.
+   The launch hook takes the task's level from the declaration line: it needs `declared` and `reason`, and stops the launch when either is missing.
+   The task's level is the higher of `resolve`'s `min` and `declared`.
+   `floor`, `benchmark` and the `match=` lines are kept in the task's record and decide nothing; `level` and `note` are not read.
 3. `render` the instruction file at that level, with `--task-data` set to the task's data folder and `--references` set to `quality` inside it, so every file the section names is one the worker may read, and `check` later finds the copy of the level's text beside the evidence file.
    On a relaunch it prints `render=present <level>` and changes nothing.
 4. Before calling the work ready, the worker runs `floor --diff <base>...HEAD`; a level above the recorded one means the work deserves the higher level's checks.
 5. `check <task-data>/evidence.md --level <level> --base <base>` gives the evidence verdict, by the copy of the level's text that step 3 left in `<task-data>/quality/`.
 
-What is mechanical here: `off` leaves instructions untouched, a section is added at most once, the floor from words, paths and lines, the reason needed to lower it, and the evidence verdict on presence, results and freshness.
-What stays advisory: whether the matched words describe the real risk, whether a stated reason is a good one, and whether the worker ran what its evidence line says, since `check` can only read what was recorded.
+What is mechanical here: `off` leaves instructions untouched, a launch needs a declared level with a reason, a section is added at most once, the floor from the paths and lines of a diff, and the evidence verdict on presence, results and freshness.
+What stays advisory: whether the declared level fits the task, whether its reason is a good one, and whether the worker ran what its evidence line says, since `check` can only read what was recorded.

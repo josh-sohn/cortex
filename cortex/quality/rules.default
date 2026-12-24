@@ -11,6 +11,11 @@
 #            word and line patterns match whole words, path patterns match
 #            anywhere in the path unless anchored
 # cortex/docs/quality-script.md owns the format and how classes combine.
+#
+# What the word rules match in a task text is recorded when a task is
+# launched and decides nothing there: the launch takes the level from the
+# task text's own `Quality:` line (cortex/docs/spawn-hook.md). Path and line
+# rules set the level of a diff, which a worker reads before it reports.
 
 # --- high: task words ------------------------------------------------------
 

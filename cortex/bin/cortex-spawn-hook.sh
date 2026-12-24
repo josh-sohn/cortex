@@ -34,9 +34,14 @@
 #      first launch left it, so a section added then is still there.
 #   2. `cortex-quality.sh resolve` for this home and project. Mode off, which
 #      includes a home with no private layer: exits 0, silent, nothing written.
-#   3. `cortex-quality.sh floor --text` on the instruction file, which reads
-#      the task text's words and the paths it names. The task's level is the
-#      higher of the minimum from step 2 and that level.
+#   3. `cortex-quality.sh floor --text` on the instruction file. The task's
+#      level is the one its task text declares in the line
+#      `Quality: <low|standard|high> - <reason>`, raised to the minimum from
+#      step 2 when that is higher. With no such line, or with one that gives
+#      no reason, the launch stops and nothing is written: one line gives the
+#      format, says what each level is for, and says to take the higher of
+#      two when unsure. The words and the named paths the task text matches
+#      are recorded in step 6 and decide nothing.
 #   4. Strict mode, level high, and a delivery mode other than no-mistakes:
 #      the launch is refused and nothing is written. So is a launch whose
 #      <task-data>/quality.record is a folder: a record could not replace it.
@@ -59,10 +64,10 @@
 #   mode=<auto|strict>              the quality mode that applied
 #   min=<low|standard|high>         the minimum from quality.conf
 #   source=<where>                  the quality.conf line that set the mode
-#   floor=<low|standard|high>       the level the task text alone implies
-#   declared=<level>                only when the task text declares a level
-#   reason=<text>                   only when that declaration gives a reason
-#   note=<text>                     only when a declaration was ignored
+#   floor=<low|standard|high>       the level the task text's words and named
+#                                   paths alone imply; recorded, not decisive
+#   declared=<low|standard|high>    the level the task text declares
+#   reason=<text>                   the reason that declaration gives
 #   benchmark=<yes|no>              whether the task claims speed or size
 #   delivery=<mode>                 the delivery mode the task launched in
 #   home=<id>                       the home id used for quality.conf
@@ -79,8 +84,9 @@
 #
 # Exit status:
 #   0  nothing to do, or the section is in place
-#   1  the launch must stop: a refusal, a malformed setting, rule or level
-#      text, or a failed write; one `error:` line on standard error says why
+#   1  the launch must stop: a task text without a reasoned `Quality:` line,
+#      a refusal, a malformed setting, rule or level text, or a failed write;
+#      one `error:` line on standard error says why
 #   2  usage error
 #
 # Environment:
@@ -249,38 +255,47 @@ esac
 
 quality floor --text "$INSTRUCTIONS"
 FLOOR_OUT=$Q_OUT
-LEVEL=$(q_value level)
 FLOOR=$(q_value floor)
+SCOPE=$(q_value scope)
 DECLARED=$(q_value declared)
 REASON=$(q_value reason)
-NOTE=$(q_value note)
 BENCHMARK=$(q_value benchmark)
-[ "$(level_rank "$LEVEL")" -gt 0 ] && [ "$(level_rank "$FLOOR")" -gt 0 ] \
-  || stop "cortex-quality.sh floor printed no usable level (found '${LEVEL}')"
+[ "$(level_rank "$FLOOR")" -gt 0 ] \
+  || stop "cortex-quality.sh floor printed no usable level (found '${FLOOR}')"
 [ "$(level_rank "$QMIN")" -gt 0 ] \
   || stop "cortex-quality.sh resolve printed no usable minimum (found '${QMIN}')"
 
-# Why the level is what it is, for the output line and a refusal.
-if [ "$LEVEL" = "$FLOOR" ]; then
-  WHY=$(printf '%s\n' "$FLOOR_OUT" | sed -n "s/^match=$FLOOR word //p" | sed -n '1p')
-  NAMED=$(printf '%s\n' "$FLOOR_OUT" | sed -n "s/^match=$FLOOR named-path //p" | sed -n '1p')
-  if [ -n "$WHY" ]; then
-    WHY="its task text matches the $FLOOR rule $WHY"
-  elif [ -n "$NAMED" ]; then
-    WHY="its task text names a path that matches the $FLOOR rule $NAMED"
-  elif [ "$BENCHMARK" = yes ]; then
-    WHY="its task text claims speed or size"
-  else
-    WHY="no rule matches its task text"
-  fi
-else
-  WHY="its task text declares $DECLARED${REASON:+ - $REASON}"
+# The level is the one the task text declares, with its reason. Whoever wrote
+# the task knows what it touches; the words and the named paths that the floor
+# matched are recorded and decide nothing. Nothing has been written yet.
+# A scaffolded brief keeps the supervising session's own instructions under
+# one heading of the task text, which is where its judgment of the level goes.
+PLACE=there
+case $SCOPE in
+  task-section)
+    WHERE="the # Task section of $INSTRUCTIONS"
+    ! grep -q -x -e '## Firstmate spec' "$INSTRUCTIONS" || PLACE='under its ## Firstmate spec heading' ;;
+  *) WHERE=$INSTRUCTIONS ;;
+esac
+FOUND=''
+if [ -z "$DECLARED" ]; then
+  FOUND="$WHERE has none"
+  FIX="Write the line $PLACE"
+elif [ -z "$REASON" ]; then
+  FOUND="the line 'Quality: $DECLARED' in $WHERE gives no reason"
+  FIX='Give the line its reason'
 fi
+[ -z "$FOUND" ] || stop "quality mode $QMODE ($QSOURCE) takes a ship task's level from one line of its task text, 'Quality: <low|standard|high> - <reason>', and $FOUND. low: typographical changes, documentation, formatting, nonfunctional cleanup; standard: localized bug fixes, ordinary feature development, isolated business logic, routine refactoring, local UI behavior; high: authentication, authorization, financial calculations, payments, data migrations, schema changes, concurrency, distributed processing, retry behavior, idempotency, cache invalidation, public API contracts, shared infrastructure, production deployment, potential data loss. When unsure between two, take the higher. $FIX and launch again"
+[ "$(level_rank "$DECLARED")" -gt 0 ] \
+  || stop "cortex-quality.sh floor printed no usable declared level (found '${DECLARED}')"
+
+# Why the level is what it is, for the output line and a refusal.
+LEVEL=$DECLARED
+WHY="its task text declares $DECLARED - $REASON"
 if [ "$(level_rank "$QMIN")" -gt "$(level_rank "$LEVEL")" ]; then
   LEVEL=$QMIN
   WHY="the minimum for $QSOURCE is $QMIN"
 fi
-[ -z "$NOTE" ] || WHY="$WHY ($NOTE)"
 
 # --- 4 and 5. the gate and the section -------------------------------------
 
@@ -316,9 +331,7 @@ if [ "$RENDER" = "added $LEVEL" ]; then
   if ! {
     printf 'level=%s\nmode=%s\nmin=%s\nsource=%s\nfloor=%s\n' \
       "$LEVEL" "$QMODE" "$QMIN" "$QSOURCE" "$FLOOR"
-    [ -z "$DECLARED" ] || printf 'declared=%s\n' "$DECLARED"
-    [ -z "$REASON" ] || printf 'reason=%s\n' "$REASON"
-    [ -z "$NOTE" ] || printf 'note=%s\n' "$NOTE"
+    printf 'declared=%s\nreason=%s\n' "$DECLARED" "$REASON"
     printf 'benchmark=%s\ndelivery=%s\nhome=%s\nproject=%s\n' \
       "$BENCHMARK" "$MODE" "$HOME_ID" "$PROJECT_NAME"
     printf '%s\n' "$FLOOR_OUT" | sed -n '/^match=/p'

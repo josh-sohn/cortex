@@ -3,6 +3,7 @@
 `cortex/bin/cortex-spawn-hook.sh` adds the quality section to a ship worker's instructions when the worker is first launched.
 `bin/fm-spawn.sh` runs it through one line, integration point IP1, so the section is delivered by the launch itself and not by anyone remembering to add it.
 In a home that has not turned the quality layer on it does nothing at all.
+In a home that has, every ship task's instructions must say which level the task is, in one line with a reason, and a launch without that line stops.
 
 [`quality-script.md`](quality-script.md) owns the modes, the levels, the settings file and how a section is rendered.
 The hook's own header, printed by `cortex/bin/cortex-spawn-hook.sh --help`, owns its arguments, its output lines and the format of the record it writes.
@@ -12,9 +13,9 @@ The hook's own header, printed by `cortex/bin/cortex-spawn-hook.sh --help`, owns
 When a ship task is launched for the first time, the hook:
 
 1. asks the quality script for the mode that applies to this home and project;
-2. asks it for the level the task text implies, from its words and the paths it names, and takes the higher of that level and the configured minimum;
+2. reads the level the task text declares in its `Quality:` line, described below, and takes the higher of that level and the configured minimum;
 3. has it copy that level's text and the files it names into `data/<task-id>/quality/`, filled in, and append the section `# Quality: <level>`, which names those copies, to the task's instruction file, `data/<task-id>/brief.md`;
-4. writes `data/<task-id>/quality.record`, which says which level was chosen and why;
+4. writes `data/<task-id>/quality.record`, which says which level was chosen and why, and which level the task text's words alone would have implied;
 5. prints one line naming the level and the reason.
 
 The launch script then renders the launch file from the instruction file, as it always does.
@@ -29,12 +30,42 @@ The one path a section names outside the folder is the quality script, which a w
 
 The hook names the home the way [`private-layer.md`](private-layer.md) does, as `main` or as the second mate's id, and names the project by its folder name, which is how the Firstmate registry spells it.
 
+## The level line
+
+The level of a task is the judgment of whoever writes its instructions, stated in one line of the task text:
+
+```
+Quality: standard - one screen and its own helper
+```
+
+The line is `Quality: <low|standard|high> - <reason>`, anywhere in the `# Task` section; [`quality-script.md`](quality-script.md#the-declaration-line) owns its exact form.
+In a scaffolded brief it belongs under `## Firstmate spec`, with the supervising session's other instructions: it is that session's reading of the task, not part of what the owner asked for.
+
+| Level | What it is for |
+| --- | --- |
+| `low` | Typographical changes, documentation, formatting, nonfunctional cleanup. |
+| `standard` | Localized bug fixes, ordinary feature development, isolated business logic, routine refactoring, local UI behavior. |
+| `high` | Authentication, authorization, financial calculations, payments, data migrations, schema changes, concurrency, distributed processing, retry behavior, idempotency, cache invalidation, public API contracts, shared infrastructure, production deployment, potential data loss. |
+
+When unsure between two levels, take the higher.
+
+A task text with no such line, or with a line that gives no reason, stops the launch before anything is written.
+The one line the launch prints gives the format, the table above and the rule for the unsure case, so the line can be written from the message alone.
+
+The words of the task text and the paths it names do not set the level.
+The quality script still matches its rules against them, and the record keeps what it found: `floor=`, the level those matches alone imply, and one `match=` line for each.
+They decide nothing because a task text also carries limits, prohibitions and standing instructions, and those name risky things the task does not touch: "do not change the sign-in code" reads, by its words, as a sign-in task.
+The record lets a reader see where a declared level and the words disagree.
+
+The declared level is not the last word on a task.
+The configured minimum raises it at launch, and the level text a worker receives tells it to raise its own level when the code it meets is riskier than the line said.
+
 ## The strict mode
 
 Under `strict`, a task at level high is launched only in the `no-mistakes` delivery mode, the one that runs the validation pipeline.
-In any other delivery mode the launch is refused with one line that names the setting, the delivery mode and the rule that made the task high.
+In any other delivery mode the launch is refused with one line that names the setting, the delivery mode and what made the task high: its line with the reason, or the configured minimum.
 Nothing has been written or started at that point.
-Scaffold the task for `no-mistakes`, or, when the words overstate the risk, correct the level with a reasoned `Quality:` line in the task text.
+Scaffold the task for `no-mistakes`, or, when the line overstates the risk, correct the line.
 
 Under `auto` the same task is launched, and the hook adds one `notice:` line saying that high-risk work is skipping the pipeline.
 
@@ -56,6 +87,7 @@ For the same reason, a task that was launched before the layer was turned on sta
 ## When it stops the launch
 
 - A malformed line in `quality.conf` or in a rule file, a pointer that does not name a folder, or a level text the quality script refuses.
+- A task text with no `Quality:` line, or with one that gives no reason.
 - A task text with more than one `Quality:` line, or with one that names no level.
 - The strict refusal above.
 - In a home whose private layer has a `quality.conf`: a `.fm-secondmate-home` marker that does not hold a usable id, because a `home` line could then be applied to the wrong home.
@@ -72,6 +104,7 @@ Fix what the line names and launch again.
 A launch can fail after the hook has run, for example when the terminal backend refuses.
 The section is then already in the instruction file, so the next attempt leaves it and the copies as they are and says so.
 When the task text changed in between and the level should be decided again, delete the `# Quality:` section from the instruction file before launching; the copies are then written again.
+The line is read at every attempt, so it has to be there whether or not a section already is.
 
 ## Turning it off
 
@@ -93,8 +126,10 @@ A home that never opted in to the private layer has nothing to turn off.
 ## Limits to know
 
 - A scout that is promoted to a ship task gets no section, because promotion hands the worker its new instructions without a launch.
-- At launch there is no diff yet, so the level comes from the task text alone: its words, and the paths it names.
-  A risky file the text does not name counts only later, through the worker's own check of the real diff, which the standard and high texts ask for.
+- At launch there is no diff yet, so the level is what the line says, and the line can be wrong.
+  A change that turns out riskier than its line counts only later, through the worker's own reading of the code and of the real diff, which the level texts ask for as [`quality-texts.md`](quality-texts.md) records.
+- A home that turns the layer on changes what every ship launch from it needs.
+  Instructions written before then have no line, and their launch stops until one is added.
 - The copies are taken at launch.
   A text that changes in the code root afterwards does not reach a task that is under way: the worker reads its copies, and the evidence check reads the copy of the level's text.
   A task launched before the hook copied that text has no such copy, and its evidence is checked against the stored text.
