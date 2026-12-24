@@ -37,12 +37,12 @@ The doctor is the other routine reading and needs no network; `updatecortex` run
 
 ## Adding a part
 
-Cortex's index, upstream's documentation inventory and the integration point records are held complete by tests, so a new part lands together with its lines.
+Cortex's index, upstream's documentation inventory, the integration point records and the harness page's table of parts are held complete by tests, so a new part lands together with its lines.
 
 | Adding | Goes in | With it, in the same change |
 | --- | --- | --- |
-| An edit to an upstream file | The fewest lines that load and call a Cortex file, marked `cortex:<ID>`; with the Cortex file absent the upstream file must behave as upstream's. | A record `cortex/integration-points/<ID>`, one tab-separated line: the file, the marker, the purpose, the owning test. A line under "Integration points" in the [index](../README.md#integration-points). The owning test. |
-| A script | `cortex/bin/cortex-<name>.sh`, or `cortex-<name>-lib.sh` for a file that is only sourced. Line 2 is its one-sentence summary; its header says what it owns, and it answers `--help`. | A row under "Scripts" in the index. |
+| An edit to an upstream file | The fewest lines that load and call a Cortex file, marked `cortex:<ID>`; with the Cortex file absent the upstream file must behave as upstream's. | A record `cortex/integration-points/<ID>`, one tab-separated line: the file, the marker, the purpose, the owning test. A line under "Integration points" in the [index](../README.md#integration-points). The owning test. A row in [harnesses](harnesses.md#the-parts) whose Parts cell links the record, or the record added to the row of the part it belongs to. |
+| A script | `cortex/bin/cortex-<name>.sh`, or `cortex-<name>-lib.sh` for a file that is only sourced. Line 2 is its one-sentence summary; its header says what it owns, and it answers `--help`. | A row under "Scripts" in the index. A row in [harnesses](harnesses.md#the-parts) whose Parts cell links the script, with one label for each harness, or the script added to the row of the part it belongs to. |
 | A document | `cortex/docs/<name>.md`, one sentence per line. | A line under "Documentation" in the index, and one line in Cortex's block of `docs/documentation-audiences.json`, in path order, with the marker `cortex:IP7`. |
 | A setting | A file named `cortex-<name>` in a home's `config/`, or a variable named `CORTEX_<NAME>`. Without it a home must behave as a Firstmate home does. | A row in [configuration](configuration.md). |
 | A risk rule | `cortex/quality/rules.default` for a rule any project could use, naming a category and never a project; the private folder's `quality-rules` for the rest. | Nothing to register; [quality script](quality-script.md) owns the format. A new high-risk category also belongs in the raise rule of the level texts, as [quality texts](quality-texts.md) explains. |
@@ -54,7 +54,7 @@ Then run the registry tests, in the copy that holds the change:
 
 <!-- rehearsed: registries -->
 ```sh
-bash cortex/tests/run.sh readme-index documentation-inventory integration-points script-summaries configuration
+bash cortex/tests/run.sh readme-index documentation-inventory integration-points script-summaries configuration harnesses
 ```
 
 Each names what is missing.

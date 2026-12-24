@@ -1009,6 +1009,12 @@ register_sample_part() {  # <development copy>
   ' "$file" > "$file.new" && mv "$file.new" "$file"
   # shellcheck disable=SC2016  # backticks are Markdown here
   printf '\nA sample setting: `config/cortex-sample`.\n' >> "$1/cortex/docs/configuration.md"
+  file=$1/cortex/docs/harnesses.md
+  # shellcheck disable=SC2016  # backticks are Markdown here
+  awk '
+    index($0, "| `status` |") == 1 { print "| `sample` | [`bin/cortex-sample.sh`](../bin/cortex-sample.sh) | It reads one sample setting and starts nothing | static inspection | static inspection | static inspection | The script itself |" }
+    { print }
+  ' "$file" > "$file.new" && mv "$file.new" "$file"
 }
 
 test_a_new_part_is_held_to_its_lines_by_the_registry_tests() {
@@ -1024,12 +1030,13 @@ test_a_new_part_is_held_to_its_lines_by_the_registry_tests() {
   expect "the documentation inventory names the document" \
     line_has "$OUT" "not classified in Cortex's block" "cortex/docs/sample-part.md"
   expect "the configuration reference names the setting" has "$OUT" "config/cortex-sample is not named"
+  expect "the harness page names the script" line_has "$OUT" "cortex/bin/cortex-sample.sh" "has no row"
 
   register_sample_part "$copy"
   git -C "$copy" add -A
   step_in "$copy" registries
   expect "with its lines they pass (exit $RC)" [ "$RC" -eq 0 ]
-  expect "all five of them" has "$OUT" "total: 5 of 5 test files passed"
+  expect "all six of them" has "$OUT" "total: 6 of 6 test files passed"
   git -C "$copy" commit -qm "a sample part with its lines"
   git -C "$copy" switch -q main
   finish "maintenance: a new document, script and setting without their lines fail the registry tests by name, and pass once the lines the page lists are written"
