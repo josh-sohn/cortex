@@ -77,7 +77,16 @@ CASE_ERRORS=
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'not ok - %s\n' "$1"; FAILURES=$((FAILURES + 1)); }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
-lacks() { ! has "$1" "$2"; }
+# lacks <text> <needle>: the text does not hold the needle. The path of this
+# run's temporary folder is taken out of the text first: the scripts print it,
+# and a word in the name of a folder the run was given is not a word of
+# theirs. A needle that is itself a path under that folder is searched for in
+# the text as it is.
+lacks() {
+  local text=$1
+  case $2 in *"$WORLD"*) ;; *) text=${text//"$WORLD"/<tmp>} ;; esac
+  ! has "$text" "$2"
+}
 # line_has <text> <first> <second>: one line of the text holds both. The
 # rehearsal owns the runbook, so the lines cortex/docs/cutover.md quotes are
 # matched as quoted; any other line of the updater, the doctor or the update

@@ -100,6 +100,17 @@ expect_rc() {
   [ "$rc" = "$1" ] || fail "exit $rc, want $1: $(cat out)"
 }
 
+# placed: the last run's output with the path of this test's temporary folder
+# written as <tmp>. A search for a word that must not be there, or for how
+# often one is, reads this text: the check prints the folders it was given,
+# and a word in the name of a folder the run lies in is not a finding.
+placed() {
+  local text
+  text=$(cat out) || return 1
+  text=${text//"$T"/<tmp>}
+  printf '%s\n' "$text"
+}
+
 expect_line() {
   grep -q -- "$1" out || fail "no line matching '$1' in: $(cat out)"
 }
@@ -139,7 +150,7 @@ refuses_private_paths() {
   for d in config data state projects; do
     expect_line "refused: [0-9a-f]\{12\} adds private path $d/sub/file"
   done
-  [ "$(grep -c 'refused: [0-9a-f]\{12\} ' out)" = 4 ] || fail "want exactly four findings: $(cat out)"
+  [ "$(grep -c 'refused: [0-9a-f]\{12\} ' <<<"$(placed)")" = 4 ] || fail "want exactly four findings: $(cat out)"
   expect_line 'refused: 4 findings in 1 of 1 commits'
   commit_file r data/sub/file 'changed private content'
   run_check -C r --public HEAD~1..HEAD
@@ -198,7 +209,7 @@ upstream_history_and_merges() {
   run_check -C r --private p --upstream upstream base..main
   expect_rc 1
   expect_line 'adds private path state/run.log'
-  [ "$(grep -c 'refused: [0-9a-f]\{12\} ' out)" = 1 ] || fail "the merge was blamed for upstream's material: $(cat out)"
+  [ "$(grep -c 'refused: [0-9a-f]\{12\} ' <<<"$(placed)")" = 1 ] || fail "the merge was blamed for upstream's material: $(cat out)"
   # A cherry-picked upstream link is not reachable from upstream, but upstream has it.
   git -C r reset -q --hard HEAD~1
   git -C r cherry-pick upstream > /dev/null
@@ -222,8 +233,8 @@ added_lines_are_located_exactly() {
   expect_rc 1
   expect_line 'a.txt:3: secret pattern aws-access-key-id'
   expect_line 'b.txt:3: secret pattern aws-access-key-id'
-  [ "$(grep -c 'secret pattern' out)" = 2 ] || fail "want exactly two findings (the edit adds no secret): $(cat out)"
-  ! grep -q decoy out || fail "an added line was read as a file header: $(cat out)"
+  [ "$(grep -c 'secret pattern' <<<"$(placed)")" = 2 ] || fail "want exactly two findings (the edit adds no secret): $(cat out)"
+  ! grep -q decoy <<<"$(placed)" || fail "an added line was read as a file header: $(cat out)"
 }
 
 refuses_deny_list_words() {
@@ -241,9 +252,9 @@ refuses_deny_list_words() {
   expect_line "docs/b.md:1: private word 'project nightjar' (deny list)"
   expect_line "path docs/examplecorp-notes.md: private word 'ExampleCorp'"
   expect_line "commit author: private word 'ExampleCorp'"
-  ! grep -q 'docs/c.md' out || fail "a longer word was refused: $(cat out)"
-  ! grep -q 'commit message' out || fail "a message with two spaces inside the phrase was refused: $(cat out)"
-  [ "$(grep -c 'refused: [0-9a-f]\{12\} ' out)" = 4 ] || fail "want exactly four findings: $(cat out)"
+  ! grep -q 'docs/c.md' <<<"$(placed)" || fail "a longer word was refused: $(cat out)"
+  ! grep -q 'commit message' <<<"$(placed)" || fail "a message with two spaces inside the phrase was refused: $(cat out)"
+  [ "$(grep -c 'refused: [0-9a-f]\{12\} ' <<<"$(placed)")" = 4 ] || fail "want exactly four findings: $(cat out)"
   commit_file r docs/e.md 'harmless' 'mention examplecorp in a message'
   run_check -C r --private p HEAD~1..HEAD
   expect_rc 1
@@ -266,7 +277,7 @@ refuses_secret_patterns() {
   expect_line 'conf/key.txt:1: secret pattern private-key'
   expect_line 'commit message line 1: secret pattern anthropic-api-key'
   for s in "$aws" "$ghp" "$ant" "$(repeat a 36)"; do
-    ! grep -qF -- "$s" out || fail "the output printed a secret value"
+    ! grep -qF -- "$s" <<<"$(placed)" || fail "the output printed a secret value"
   done
   commit_file r conf/near.txt "AKIA$(repeat Q 15) and ghp_short and sk-ant-x"
   run_check -C r --public HEAD~1..HEAD

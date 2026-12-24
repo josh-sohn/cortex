@@ -166,6 +166,18 @@ names_in() {
   find "$1" -mindepth 1 -maxdepth 1 | sed 's|.*/||' | LC_ALL=C sort | tr '\n' ' '
 }
 
+# placed [<file>]: the last run's output, or that file, with the path of this
+# test's temporary folder written as <tmp>. A search for a word that must not
+# be there, or for how often one is, reads this text: the tool prints the
+# home's path, and a word in the name of a folder the run was given is not a
+# word of the tool's.
+placed() {
+  local text
+  text=$(cat "${1:-out}") || return 1
+  text=${text//"$T"/<tmp>}
+  printf '%s\n' "$text"
+}
+
 # refused_whole <home> <expected reason>: a run with --apply exits 1, names
 # the reason, says nothing was created and changes nothing.
 # The words of the refusal for a line that uses the path in a way the rule
@@ -198,7 +210,7 @@ dry_run_reports_and_writes_nothing() {
   grep -qx "cortex-private.sh: switch lab-by-variable: would create $PWD/main/config/lab-by-variable" out ||
     fail "lab-by-variable: $(cat out)"
   grep -q 'dry run: nothing was created; --apply would create 2 of 3 switches' out || fail "closing line: $(cat out)"
-  ! grep -q 'lab-other' out || fail "another home's switch was reported: $(cat out)"
+  ! grep -q 'lab-other' <<<"$(placed)" || fail "another home's switch was reported: $(cat out)"
   [ "$before" = "$(snapshot main mate1 mate2 private)" ] || fail "the dry run changed something"
 }
 
@@ -218,7 +230,7 @@ apply_creates_only_the_missing_empty_files() {
     grep -qx "cortex-private.sh: way back: rm $PWD/main/config/$name" out || fail "no way back for $name: $(cat out)"
   done
   grep -qx 'cortex-private.sh: switch lab-negated: present' out || fail "the present switch: $(cat out)"
-  [ "$(grep -c 'way back: rm ' out)" = 3 ] || fail "a way back for a file it did not create: $(cat out)"
+  [ "$(grep -c 'way back: rm ' <<<"$(placed)")" = 3 ] || fail "a way back for a file it did not create: $(cat out)"
   grep -q 'created 3 of 4 switches' out || fail "closing line: $(cat out)"
   [ ! -e main/config/lab-other ] || fail "a switch given to another home was created"
   [ ! -e mate1/config/lab-other ] && [ ! -e mate1/config/lab-direct ] || fail "another home was touched"
@@ -240,7 +252,7 @@ second_apply_changes_nothing() {
   "$PRIV" switches main --apply > out 2> err || fail "second apply exit $?: $(cat out err)"
   [ "$before" = "$(snapshot main mate1 mate2 private)" ] || fail "a second apply changed something"
   [ "$(grep -c ': present$' out)" = 2 ] || fail "not both present: $(cat out)"
-  ! grep -q 'created\|way back' out || fail "a second apply created something: $(cat out)"
+  ! grep -q 'created\|way back' <<<"$(placed)" || fail "a second apply created something: $(cat out)"
   grep -q 'every switch the flags file gives this home is present; nothing to create' out || fail "closing line: $(cat out)"
   "$PRIV" switches main > out 2> err || fail "dry run after apply exit $?"
   [ "$(grep -c ': present$' out)" = 2 ] || fail "the dry run after apply: $(cat out)"
@@ -456,7 +468,7 @@ paired_switches_are_created_once_the_code_carries_the_change() {
   git -C main commit -qam 'the retry follows the pause'
   "$PRIV" switches main --apply > out 2> err || fail "exit $?: $(cat out err)"
   [ -f main/config/supervision-handoff-ack ] && [ -f main/config/cortex-error-pause ] || fail "the pair was not created"
-  ! grep -q 'warning' out || fail "a warning with the change in place: $(cat out)"
+  ! grep -q 'warning' <<<"$(placed)" || fail "a warning with the change in place: $(cat out)"
   # The linked copy shares the commit only after it is moved there.
   flags 'mate1 supervision-handoff-ack cortex-error-pause'
   refused_whole mate1 'need the change'
@@ -538,7 +550,7 @@ real_code_dry_run_names_all_four_switches() {
     grep -qx "cortex-private.sh: switch $name: would create $PWD/real/config/$name" out || fail "$name: $(cat out)"
   done
   grep -q 'dry run: nothing was created; --apply would create 4 of 4 switches' out || fail "closing line: $(cat out)"
-  ! grep -q 'refused\|warning' out || fail "a refusal or a warning among the four: $(cat out)"
+  ! grep -q 'refused\|warning' <<<"$(placed)" || fail "a refusal or a warning among the four: $(cat out)"
   [ "$before" = "$(snapshot real private)" ] || fail "the dry run changed something"
 }
 

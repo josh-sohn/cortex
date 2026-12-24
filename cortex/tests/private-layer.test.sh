@@ -312,7 +312,12 @@ home_outside_git() {
   "$PRIV" link plain --private private > out || fail "link exited $?: $(cat out)"
   [ "$(cat plain/.agents/skills/alpha/SKILL.md)" = 'fake alpha skill' ] || fail "alpha not found"
   "$PRIV" verify plain > out || fail "verify exited $?: $(cat out)"
-  ! grep -q 'git:' out || fail "git lines outside git: $(cat out)"
+  # The home's path is printed, and a word in the name of the folder the run
+  # was given is not a line of the tool's, so that path is taken out first.
+  local text
+  text=$(cat out)
+  text=${text//"$T"/<tmp>}
+  ! grep -q 'git:' <<<"$text" || fail "git lines outside git: $(cat out)"
 }
 
 nested_home_refused() {

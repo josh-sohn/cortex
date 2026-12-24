@@ -57,6 +57,17 @@ has_line() {  # <text> <exact line>
   printf '%s\n' "$1" | grep -F -x -q -e "$2"
 }
 
+# placed <file>...: the files' text with the path of this test's temporary
+# folder written as <tmp>. A search for words that must not be there reads
+# this text: a rendered text names paths under that folder, and a word in the
+# name of a folder the run was given is not a word of the script's.
+placed() {
+  local text
+  text=$(cat "$@") || return 1
+  text=${text//"$T"/<tmp>}
+  printf '%s\n' "$text"
+}
+
 value() {  # <text> <key> - the value of the first <key>= line
   printf '%s\n' "$1" | sed -n "s/^$2=//p" | sed -n '1p'
 }
@@ -1010,7 +1021,7 @@ OUT=$(CORTEX_QUALITY_DIR=$T/q-ref-header "$BASH" "$CQ" render "$T/refs-again.md"
 RC=$?
 if [ "$RC" -eq 0 ] && [ "$(sed -n '1p' "$REFS/high.md")" = '<!-- Adapted from upstream/skills/example/SKILL.md' ] \
     && grep -q -F -x -e "- Write \`$T/data/refs/evidence.md\`." "$REFS/high.md" \
-    && ! grep -q -e 'left by an earlier run' -e '[{][A-Z_]*[}]' "$REFS/high.md"; then
+    && ! grep -q -e 'left by an earlier run' -e '[{][A-Z_]*[}]' <<<"$(placed "$REFS/high.md")"; then
   pass "D26: a copy replaces one left by an earlier run and keeps the text's leading comment block"
 else
   fail "D26: a copy replaces one left by an earlier run and keeps the text's leading comment block" "rc=$RC $OUT
@@ -1415,14 +1426,15 @@ render_with low "$T/hdr-low-without.md"
 } > "$QH/low.md"
 render_with low "$T/hdr-low-with.md"
 if ! cmp -s "$T/hdr-without.md" "$T/hdr-with.md" || ! cmp -s "$T/hdr-low-without.md" "$T/hdr-low-with.md" \
-    || grep -q -e 'Adapted from' -e 'bogus' "$T/hdr-with.md" "$T/hdr-low-with.md"; then
+    || grep -q -e 'Adapted from' -e 'bogus' <<<"$(placed "$T/hdr-with.md" "$T/hdr-low-with.md")"; then
   ok=0
   detail="$(cat "$T/hdr-with.md")
 $(cat "$T/hdr-low-with.md")"
 fi
 OUT=$(CORTEX_QUALITY_DIR=$QH "$BASH" "$CQ" check "$T/task/no-evidence.md" --level high --base main --repo "$R" 2>&1)
+OUT_PLACED=${OUT//"$T"/<tmp>}
 if [ "$ok" -eq 1 ] && has_line "$OUT" "item=blast-radius missing" && has_line "$OUT" "item=rollback missing" \
-    && ! printf '%s\n' "$OUT" | grep -q 'bogus'; then
+    && ! grep -q 'bogus' <<<"$OUT_PLACED"; then
   pass "render: a leading comment block is skipped, so the section is the same as without it"
 else
   fail "render: a leading comment block is skipped, so the section is the same as without it" "$detail

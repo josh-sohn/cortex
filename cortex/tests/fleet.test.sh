@@ -26,8 +26,9 @@
 #
 # Labels: "automated" when every assertion rests on the real gate and
 # upstream's real views run on this machine; "simulated" when it rests on the
-# stand-in ssh or on a fake home's prepared output. Prints one "ok" or
-# "not ok" line per case and exits non-zero when any case fails.
+# stand-in ssh, on a fake home's prepared output or on a text the case itself
+# prepared. Prints one "ok" or "not ok" line per case and exits non-zero when
+# any case fails.
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
@@ -161,9 +162,19 @@ line() {  # <label>: the value of that line of the last run's output
   printf '%s\n' "$OUT" | awk -v p="$1: " 'index($0, p) == 1 { print substr($0, length(p) + 1); exit }'
 }
 has() { case $1 in *"$2"*) return 0 ;; esac; return 1; }
-lacks() { ! has "$1" "$2"; }
+# lacks <text> <needle>: the text does not hold the needle. The path of this
+# run's temporary folder is taken out of the text first: the scripts print it,
+# and a word in the name of a folder the run was given is not a word of
+# theirs. A needle that is itself a path under that folder is searched for in
+# the text as it is.
+lacks() {
+  local text=$1
+  case $2 in *"$TMP_ROOT"*) ;; *) text=${text//"$TMP_ROOT"/<tmp>} ;; esac
+  ! has "$text" "$2"
+}
 starts() { case $1 in "$2"*) return 0 ;; esac; return 1; }
 equal() { [ "$1" = "$2" ]; }
+not() { ! "$@"; }
 matches() { [[ $1 =~ $2 ]]; }
 status_is() { [ "$RC" -eq "$1" ]; }
 one_line() { [ "$(printf '%s\n' "$1" | wc -l | tr -d ' ')" -eq 1 ] && [ -n "$1" ]; }
@@ -178,12 +189,24 @@ TIME='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
 SECRETS='zebra-task ibex-task yak-task mate-one live-hold dated-hold QUOKKA NARWHAL OKAPI WOMBAT GAZELLE IMPALA'
 SECRETS="$SECRETS direct-PR no-mistakes claude codex"
 
-no_secret() {  # <text> [<home path>]: none of those words, and not the home's path
-  local word
+# no_secret_under <folder> <text> [<home path>]: none of those words in the
+# text once every occurrence of the folder's path is taken out of it, and not
+# the home's path anywhere in the text as it is. A digest prints the calling
+# home's path and the list's, and a word in the name of the folder a run was
+# given is not free text from a fixture. Only that exact path is taken out, so
+# a word anywhere else, further down such a path included, is still found.
+# With no folder, the text is searched as it is.
+no_secret_under() {
+  local folder=$1 text=$2 word
+  [ -z "$folder" ] || text=${text//"$folder"/<tmp>}
   for word in $SECRETS; do
-    case $1 in *"$word"*) return 1 ;; esac
+    case $text in *"$word"*) return 1 ;; esac
   done
-  [ -z "${2-}" ] || lacks "$1" "$2"
+  [ -z "${3-}" ] || lacks "$2" "$3"
+}
+
+no_secret() {  # <text> [<home path>]: the same, for the folder every path of this run lies under
+  no_secret_under "$TMP_ROOT" "$@"
 }
 
 # tree <folder>: every path under it but the bin link, with each file's
@@ -750,10 +773,11 @@ FLEET=$ROOT/cortex/bin/cortex-fleet.sh
 LAUNCHER=$ROOT/cortex/bin/cortex
 TOTAL=''
 
-# new_world <name>: a calling home with a private layer, and the stand-in's
-# folder. Sets W, CALLER and LIST, the machines file, which is not written yet.
+# new_world <name> [<folder>]: a calling home with a private layer, and the
+# stand-in's folder, under the run's temporary folder or the one given. Sets W,
+# CALLER and LIST, the machines file, which is not written yet.
 new_world() {
-  W=$TMP_ROOT/w-$1
+  W=${2:-$TMP_ROOT}/w-$1
   CALLER=$W/caller
   LIST=$W/private/machines
   mkdir -p "$CALLER/state" "$CALLER/config" "$CALLER/data" "$W/private" "$W/ssh" "$W/tmp"
@@ -1135,8 +1159,11 @@ expect "one that ends with an error" matches "$(line 'machine fail-1')" \
   "^not understood since $TIME $NEVER: what answered there ended with status 7\$"
 expect "one whose gate refuses the request" matches "$(line 'machine refuse-1')" \
   "^refused since $TIME $NEVER: the request names another home than the one this key may read\$"
-expect "no machine is called stopped or dead" lacks "$(printf '%s\n' "$OUT" | tr '[:upper:]' '[:lower:]')" "dead"
-expect "nor stopped" lacks "$(printf '%s\n' "$OUT" | tr '[:upper:]' '[:lower:]')" "stopped"
+# In small letters the folder's path is no longer the one lacks takes out, so
+# it is taken out here, before the letters change.
+PLACED=${OUT//"$TMP_ROOT"/<tmp>}
+expect "no machine is called stopped or dead" lacks "$(printf '%s\n' "$PLACED" | tr '[:upper:]' '[:lower:]')" "dead"
+expect "nor stopped" lacks "$(printf '%s\n' "$PLACED" | tr '[:upper:]' '[:lower:]')" "stopped"
 expect "only the read machines have digest lines" equal "$(printf '%s\n' "$OUT" | grep -c '^  ')" 10
 expect "summary" equal "$(summary)" "summary: 2 of 12 machines read, 2 not reachable, 1 refused, 7 not understood"
 expect "one ssh call per machine, in the list's order" equal "$(calls | sed 's/.*	--	\([^	]*\)	.*/\1/' | tr '\n' ' ')" \
@@ -1268,7 +1295,10 @@ expect "bytes that are not printable ASCII are shown as ?" has "$OUT" "
 # Only the line's start is compared: the canary's path may be longer than a shown line.
 expect "a substitution is only text" has "$OUT" "
   texty text: \$(touch /"
-expect "a long line is cut" equal "$(printf '%s\n' "$OUT" | awk '{ if (length($0) > longest) longest = length($0) } END { print longest }')" 254
+# Only the lines of a machine's text are measured: the lines above them print
+# the home's path and the list's, which are as long as the folder this run
+# was given.
+expect "a long line is cut" equal "$(printf '%s\n' "$OUT" | awk '/^  / { if (length($0) > longest) longest = length($0) } END { print longest }')" 254
 expect "the hold's text is shown the same way" has "$OUT" "
   texty hold: evil-hold - a [31mtitle (\$(touch x) ??2J)
 "
@@ -1482,6 +1512,33 @@ expect "a malformed list: the command stops on the same line" equal "$OUT" \
 expect "a malformed list: nothing contacted by either" equal "$(n_calls)" 0
 expect "no guard stub was run" no_guard_hit
 finish simulated "cortex status counts the machines of the same list, names the command that reads them, and contacts nothing"
+
+# 26. Where the temporary folder lies decides nothing: a calling home under a
+# folder whose name holds the fixture's own words gives a digest that passes
+# the search, and the same digest with a leak added still fails it.
+MARKED=$TMP_ROOT/claude.codex.no-mistakes.direct-PR.zebra-task.QUOKKA
+new_world marked "$MARKED"
+THERE=$(sample_home there)
+printf 'desk-1 local %s\n' "$THERE" > "$LIST"
+fleet status
+expect "exit 0" status_is 0
+expect "the digest prints the calling home, whose path holds the words" equal \
+  "$(printf '%s\n' "$OUT" | sed -n '1p')" "cortex fleet status: home $MARKED/w-marked/caller"
+expect "and the list's path" equal "$(line machines)" "1 listed in $MARKED/w-marked/private/machines"
+expect "searched as it is, this digest would be taken for one that holds free text" not no_secret_under "" "$OUT"
+expect "with the folder's own path taken out it holds none" no_secret_under "$MARKED" "$OUT" "$THERE"
+expect "a fixture's word beside the path is still found" not no_secret_under "$MARKED" "$OUT
+  desk-1 note: QUOKKA build the sample thing" "$THERE"
+expect "a word the folder's name also holds is still found outside the path" not no_secret_under "$MARKED" "$OUT
+  desk-1 worker tool: claude" "$THERE"
+expect "a fixture's word further down that path is still found" not no_secret_under "$MARKED" "$OUT
+  read $MARKED/w-marked/zebra-task.meta" "$THERE"
+expect "the path of the home that was read is still found" not no_secret_under "$MARKED" "$OUT
+  read $THERE/state" "$THERE"
+expect "and so is the path of a home that lies under that folder, in the text as it is" not no_secret_under "$MARKED" "$OUT
+  read $MARKED/h/there/state" "$MARKED/h/there"
+expect "no guard stub was run" no_guard_hit
+finish simulated "the free-text search does not depend on where the temporary folder lies, and still finds a fixture's words and the read home's path anywhere else"
 
 if [ "$FAILURES" -ne 0 ]; then
   printf '%s case(s) failed\n' "$FAILURES"
