@@ -68,11 +68,11 @@ That is safe only because they are read-only and the repository stores no secret
 
 ## The inherited workflows
 
-Audited at the original's commit `ed7ea46a`, by reading the files.
+Audited at the original's commit `707711ae`, by reading the files.
 
 | Workflow | Starts | Token permissions | Secrets | Code from outside the repository | In this repository | Decision |
 | --- | --- | --- | --- | --- | --- | --- |
-| `ci.yml` | Pushes to `main`; pull requests into `main` when opened, updated, reopened or labeled | `contents: read` for every job | None | GitHub's own actions at a version tag; tools downloaded by `bin/fm-install-*.sh` with pinned checksums; two npm packages at their latest version | About 32 jobs for each run, one of them on macOS. A pull request from another repository, by an author without write access, gets only two quick jobs until it carries the label `full-ci`, and the job `Full suite` fails until then. | Keep unchanged. |
+| `ci.yml` | Pushes to `main`; pull requests into `main` when opened, updated, reopened or labeled | `contents: read` for every job | None | GitHub's own actions at a version tag; tools downloaded by `bin/fm-install-*.sh` with pinned checksums; two npm packages and their dependencies at the versions and checksums of the lockfile under `.github/ci-npm/` | About 32 jobs for each run, one of them on macOS. A pull request from another repository, by an author without write access, gets only two quick jobs until it carries the label `full-ci`, and the job `Full suite` fails until then. | Keep unchanged. |
 | `no-mistakes-required.yml` | Pull requests into `main` when opened, edited, updated or reopened | `contents: read`, `pull-requests: read` | None | One third-party action, pinned to a full commit id | Fails every pull request that was not raised through the no-mistakes pipeline. It skips a pull request whose author is the Actions bot, so it skips both sync pull requests. It exempts the upstream owner's account by name, which matters here only if that account opens a pull request. | Keep unchanged. |
 | `windows-herdr-spike.yml` | By hand only | `contents: read` | None | GitHub's own actions at a version tag; an installer script fetched from the web and run as is; a package from Chocolatey | Never starts by itself. Only a person with write access can start it. | Leave it alone and do not start it. |
 
