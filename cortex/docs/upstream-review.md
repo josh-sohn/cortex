@@ -38,6 +38,8 @@ Read the pull request's commits and its changed files, and these first:
 - The upstream files Cortex edits, which the [index](../README.md#integration-points) lists: a change near a recorded edit deserves a look even when the report says kept.
 - `bin/fm-update.sh` and `bin/fm-ff-lib.sh`: they are what an update of a home runs, so the rehearsal in step 4 is the check that matters for them.
 - `bin/fm-config-inherit-lib.sh`: its list decides which switches belong in the primary; [private layer](private-layer.md#switches-for-a-home) reads it from each home's own code, so a change needs no edit, only a second look at the homes' lines.
+- Cortex's pages that name the original's commit they were checked at: search `cortex/` for the first eight characters of the commit Cortex was built on, the one on the left of the report's range, check each statement at the new commit, and name the new commit where it still holds.
+  No test reads those statements, so the tests keep passing while the statements go out of date.
 
 ### 3. Ask for the checks
 
