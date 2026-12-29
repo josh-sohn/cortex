@@ -28,7 +28,10 @@
 # could reach a terminal session, worktree pool, validation daemon, forge or
 # model is a stub that records its call and exits 1, so bin/fm-spawn.sh stops at
 # the stub terminal after it has rendered the launch file. The homes are new
-# and have no config/cortex-private, so no private layer exists.
+# and have no config/cortex-private, so no private layer exists. A home that
+# launches names the worker runtime in config/crew-harness, the same on both
+# sides: without it the launch script takes the runtime this test itself runs
+# under, and under none it renders no launch file.
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
@@ -137,6 +140,7 @@ worker() {
   done
   home=$(new_home "$variant")
   id=parity-$variant
+  printf 'claude\n' >"$home/config/crew-harness"
   if ! sealed "$home" bin/fm-brief.sh "$id" "${brief_args[@]}" >"$WORLD/$variant.brief.out" 2>&1; then
     note "$side" "$variant: fm-brief.sh failed: $(tr '\n' ' ' <"$WORLD/$variant.brief.out" | cut -c1-300)"
     return 0
