@@ -15,4 +15,5 @@ It is `updatefirstmate` with one check in front, and `updatefirstmate` stays its
 
 1. From this home's directory, run `cortex/bin/cortex doctor`.
    If it exits non-zero, stop and update nothing: report its `fail` lines, or its `not adopted` line, as the reason.
+   A `secondmate <id>` failure that names two commits is repaired by the update itself: "A home that is behind" in [`cortex/docs/second-mates.md`](../../../cortex/docs/second-mates.md#a-home-that-is-behind) gives the command.
 2. Otherwise load the `updatefirstmate` skill and follow it exactly, from its first step.
