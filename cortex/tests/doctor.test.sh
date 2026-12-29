@@ -6,7 +6,8 @@
 # repository standing in for the original, one standing in for Cortex (the
 # original plus Cortex-only commits, among them a provenance record naming the
 # two stand-ins), a primary checkout that has adopted Cortex the way the
-# cutover does, and a separate home folder with config/, data/ and state/.
+# cutover does or is a clone of the Cortex stand-in, and a separate home
+# folder with config/, data/ and state/.
 # The doctor runs through the launcher with FM_ROOT_OVERRIDE and FM_HOME
 # pointing at that world; the update cases run the real bin/fm-update.sh the
 # same way, with tmux and herdr replaced by stubs that do nothing. Prints one
@@ -142,6 +143,18 @@ EOF
   printf '%s\n' "$w"
 }
 
+# Build a world whose primary is a clone of the Cortex stand-in, as git clone
+# leaves it: origin is Cortex, there is no other remote, no setting beyond the
+# clone's own, and the home holds no config/self-update-source.
+new_cloned_world() {  # <name>
+  local w
+  w=$(new_world "$1")
+  rm -rf "$w/main"
+  git clone -q "$w/cortex.git" "$w/main"
+  rm "$w/home/config/self-update-source"
+  printf '%s\n' "$w"
+}
+
 # Advance a stand-in by one commit through its seed clone.
 advance() {  # <world> <useed|cseed> <message>
   local seed=$1/$2 remote=origin
@@ -158,6 +171,9 @@ register_local() {  # <world> <id> <home>
 
 OUT=
 RC=
+
+# What the doctor says, whole, of a home that does not update from Cortex.
+NOT_ADOPTED='not adopted: this home has no config/self-update-source and its repository has no remote named cortex, so its updates do not come from Cortex; cortex/docs/launcher.md describes what adoption adds'
 
 doctor() {  # <world>
   OUT=$(PATH="$FAKEBIN:$PATH" FM_ROOT_OVERRIDE="$1/main" FM_HOME="$1/home" "$LAUNCHER" doctor 2>&1)
@@ -210,10 +226,119 @@ test_not_adopted_home_says_so_once() {
   rm "$w/home/config/self-update-source"
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 3 ]
-  expect "says not adopted" has "$OUT" "not adopted: this home has no config/self-update-source"
-  expect "no failure lines" lacks "$OUT" "fail "
-  expect "no pass lines" lacks "$OUT" "pass "
-  finish "a home that has not adopted Cortex gets one plain line and exit 3, not a list of failures"
+  expect "the one line" [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$NOT_ADOPTED" ]
+
+  # The original's own code, which holds no provenance record to compare with.
+  git -C "$w/main" reset -q --hard origin/main
+  doctor "$w"
+  expect "without Cortex code: exit $RC" [ "$RC" -eq 3 ]
+  expect "without Cortex code: the same line" [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$NOT_ADOPTED" ]
+  finish "a clone of the original that has not adopted Cortex gets one plain line and exit 3, not a list of failures, whether or not it holds Cortex's code"
+}
+
+# --- a home cloned from the Cortex repository --------------------------------
+
+test_cloned_home_passes_every_check() {
+  local w
+  w=$(new_cloned_world cloned)
+  git -C "$w/main" worktree add -q --detach "$w/sm1" main
+  register_local "$w" sm1 "$w/sm1"
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "provenance" has "$OUT" "pass provenance: original path:$w/original.git main, Cortex path:$w/cortex.git main"
+  expect "source" has "$OUT" "pass source: config/self-update-source is absent, so the updater follows origin main, and origin is Cortex"
+  expect "address" has "$OUT" "pass address: remote origin is path:$w/cortex.git, as recorded"
+  expect "not-original" has "$OUT" "pass not-original: the update source, remote origin, is path:$w/cortex.git, not the original"
+  expect "lineage" has "$OUT" "pass lineage: the primary is at refs/remotes/origin/main"
+  expect "branch remote" has "$OUT" "pass git branch.main.remote: origin"
+  expect "branch merge" has "$OUT" "pass git branch.main.merge: refs/heads/main"
+  expect "pull.ff, which the cutover sets, is skipped by name" has "$OUT" "skip git pull.ff: unset, as git clone leaves it"
+  expect "local mate" has "$OUT" "pass secondmate sm1: at the primary's commit"
+  expect "integration point" has "$OUT" "pass integration IPT: AGENTS.md carries its marker"
+  expect "no failure" lacks "$OUT" "fail "
+  expect "summary" has "$OUT" "summary: 9 passed, 0 failed, 1 skipped"
+
+  git -C "$w/main" config pull.ff only
+  doctor "$w"
+  expect "pull.ff set: passes" has "$OUT" "pass git pull.ff: only"
+  expect "pull.ff set: summary" has "$OUT" "summary: 10 passed, 0 failed, 0 skipped"
+  # A remote for the original beside origin is not what the updater follows.
+  git -C "$w/main" remote add upstream "$w/original.git"
+  doctor "$w"
+  expect "with the original as a second remote: exit $RC" [ "$RC" -eq 0 ]
+  finish "a home cloned from the Cortex repository passes every doctor check on its remote origin, and the one setting only the cutover makes is skipped by name until it is set"
+}
+
+test_cloned_home_checks_fail() {
+  local w
+  w=$(new_cloned_world cloned-faults)
+  git -C "$w/main" config branch.main.remote elsewhere
+  git -C "$w/main" config branch.main.merge refs/heads/other
+  git -C "$w/main" config pull.ff false
+  doctor "$w"
+  expect "settings: exit $RC" [ "$RC" -eq 1 ]
+  expect "branch remote" has "$OUT" "fail git branch.main.remote: is 'elsewhere', expected 'origin'"
+  expect "branch merge" has "$OUT" "fail git branch.main.merge: is 'refs/heads/other', expected 'refs/heads/main'"
+  expect "a pull.ff of another value" has "$OUT" "fail git pull.ff: is 'false', expected 'only'"
+
+  w=$(new_cloned_world cloned-branch)
+  git -C "$w/main" push -q origin main:dev
+  git -C "$w/main" switch -q -c dev
+  git -C "$w/main" fetch -q origin
+  git -C "$w/main" remote set-head origin dev
+  doctor "$w"
+  expect "other default branch: exit $RC" [ "$RC" -eq 1 ]
+  expect "other default branch: named" has "$OUT" "follows origin dev, but Cortex's recorded branch is main"
+
+  w=$(new_cloned_world cloned-record)
+  printf '{"schema": 1, ' > "$w/main/cortex/provenance/firstmate.json"
+  doctor "$w"
+  expect "unreadable record: exit $RC" [ "$RC" -eq 1 ]
+  expect "unreadable record: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json"
+  expect "unreadable record: the source is not compared" line_has "$OUT" "fail source: " "not compared"
+  expect "unreadable record: nor the address" line_has "$OUT" "fail address: remote origin is " "not compared"
+  expect "unreadable record: not called unadopted" lacks "$OUT" "not adopted"
+  finish "in a home cloned from the Cortex repository a wrong git setting, another default branch and an unreadable provenance record each fail"
+}
+
+test_origin_that_is_not_cortex_is_not_a_clone_of_it() {
+  local w
+  w=$(new_cloned_world cloned-elsewhere)
+  git init -q --bare "$w/elsewhere.git"
+  git -C "$w/main" remote set-url origin "$w/elsewhere.git"
+  doctor "$w"
+  expect "another repository: exit $RC" [ "$RC" -eq 3 ]
+  expect "another repository: not adopted" has "$OUT" "$NOT_ADOPTED"
+  git -C "$w/main" remote set-url origin "$w/cortex.git"
+  git -C "$w/main" config "url.$w/original.git.insteadOf" "$w/cortex.git"
+  doctor "$w"
+  expect "insteadOf rewrite to the original: exit $RC" [ "$RC" -eq 3 ]
+  expect "insteadOf rewrite to the original: not adopted" has "$OUT" "$NOT_ADOPTED"
+  finish "a clone whose origin is another repository, or is rewritten to the original, is not taken for a clone of Cortex"
+}
+
+test_cloned_home_lineage() {
+  local w before
+  w=$(new_cloned_world cloned-lineage)
+  advance "$w" cseed "cortex c2"
+  git -C "$w/main" fetch -q origin
+  doctor "$w"
+  expect "ahead: exit $RC" [ "$RC" -eq 0 ]
+  expect "ahead: names the distance" has "$OUT" \
+    "pass lineage: refs/remotes/origin/main is 1 commit ahead of the primary, so the next update fast-forwards it"
+  update "$w"
+  # The original has not moved since Cortex forked, so its head is an
+  # ancestor of the primary.
+  git -C "$w/useed" push -q -f "$w/cortex.git" main:main
+  before=$(head_of "$w/main")
+  update "$w"
+  expect "overwritten: updater reports diverged" line_has "$OUT" diverged origin/main
+  expect "overwritten: updater did not move the primary" [ "$(head_of "$w/main")" = "$before" ]
+  doctor "$w"
+  expect "overwritten: exit $RC" [ "$RC" -eq 1 ]
+  expect "overwritten: names the branch going backwards" has "$OUT" \
+    "fail lineage: the primary is 2 commits ahead of refs/remotes/origin/main: the Cortex branch went backwards"
+  finish "in a home cloned from the Cortex repository lineage is read on origin: it passes when the fetched branch is ahead and fails when the branch was overwritten"
 }
 
 test_source_check_fails() {
@@ -460,6 +585,28 @@ test_both_update_commands_end_at_cortex() {
   finish "updatecortex and updatefirstmate both take the primary to the Cortex stand-in, not the original"
 }
 
+test_both_update_commands_follow_origin_in_a_cloned_home() {
+  local w
+  w=$(new_cloned_world cloned-routes)
+  advance "$w" cseed "cortex c2"
+  advance "$w" useed "upstream c2"
+  doctor "$w"
+  expect "updatecortex: doctor passes first (exit $RC)" [ "$RC" -eq 0 ]
+  update "$w"
+  expect "updatecortex: updater exit $RC" [ "$RC" -eq 0 ]
+  expect "updatecortex: no settings file is read" lacks "$OUT" "config/self-update-source"
+  expect "updatecortex: at the Cortex stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/cortex.git" main)" ]
+  expect "updatecortex: the original's new commit was not fetched" \
+    exits 128 git -C "$w/main" cat-file -e "$(head_of "$w/original.git" main)^{commit}"
+  advance "$w" cseed "cortex c3"
+  update "$w"
+  expect "updatefirstmate: updater exit $RC" [ "$RC" -eq 0 ]
+  expect "updatefirstmate: at the Cortex stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/cortex.git" main)" ]
+  doctor "$w"
+  expect "the doctor passes afterwards (exit $RC)" [ "$RC" -eq 0 ]
+  finish "in a home cloned from the Cortex repository both update commands follow origin to the Cortex stand-in"
+}
+
 test_settings_file_removed_reports_diverged() {
   local w before
   w=$(new_world removed)
@@ -480,6 +627,10 @@ test_settings_file_removed_reports_diverged() {
 
 test_adopted_world_passes_every_check
 test_not_adopted_home_says_so_once
+test_cloned_home_passes_every_check
+test_cloned_home_checks_fail
+test_origin_that_is_not_cortex_is_not_a_clone_of_it
+test_cloned_home_lineage
 test_source_check_fails
 test_address_check_fails
 test_not_original_check_fails
@@ -494,6 +645,7 @@ test_lineage_never_fetched_is_unknown
 test_doctor_changes_nothing
 test_doctor_usage
 test_both_update_commands_end_at_cortex
+test_both_update_commands_follow_origin_in_a_cloned_home
 test_settings_file_removed_reports_diverged
 
 if [ "$FAILURES" -ne 0 ]; then

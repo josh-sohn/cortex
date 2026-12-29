@@ -14,6 +14,16 @@
 # defaults to that root. Run it in the primary home: second-mate homes follow
 # the primary and carry no update source of their own.
 #
+# A home updates from Cortex in one of two layouts, told apart by the remote
+# the updater fetches, which the checks below call the update remote:
+#   adopted   a Firstmate home that went through the cutover: the update
+#             remote is cortex, named by config/self-update-source, and origin
+#             stays the original.
+#   cloned    a clone of the Cortex repository: there is no
+#             config/self-update-source, so the updater follows origin, and
+#             origin is Cortex's recorded repository. The update remote is
+#             origin.
+#
 # Checks, in order:
 #   provenance    cortex/provenance/firstmate.json in the code root names
 #                 the original's and Cortex's repository and branch, each
@@ -23,24 +33,28 @@
 #                 sync share.
 #   source        config/self-update-source in the home is the one line
 #                 "cortex <branch>", <branch> being Cortex's recorded branch,
-#                 under the same parsing rules as bin/fm-update.sh.
-#   address       the remote cortex resolves to Cortex's recorded repository.
+#                 under the same parsing rules as bin/fm-update.sh. In a
+#                 cloned home there is no such file, and the default branch,
+#                 which the updater then follows, is Cortex's recorded branch.
+#   address       the update remote resolves to Cortex's recorded repository.
 #   not-original  the remote the updater would fetch (the one the settings
 #                 file names, or origin when the file is absent) does not
 #                 resolve to the original's recorded repository.
 #   lineage       the primary's default-branch commit is the last fetched
-#                 refs/remotes/cortex/<Cortex branch> or an ancestor of it,
-#                 which is the fast-forward condition the updater moves on.
-#                 It fails when the primary is ahead of that branch (the
-#                 branch went backwards, for example by a forced sync) and,
+#                 refs/remotes/<update remote>/<Cortex branch> or an ancestor
+#                 of it, which is the fast-forward condition the updater
+#                 moves on. It fails when the primary is ahead of that branch
+#                 (the branch went backwards, for example by a forced sync) and,
 #                 with its own message, when the two share no line of
 #                 history (the branch was replaced by another history); in
 #                 both the updater reports the home diverged and leaves it.
 #                 A reference never fetched is an unknown skip, not a failure.
 #   git           three local git settings of the code root:
-#                 branch.<default>.remote = cortex,
+#                 branch.<default>.remote = <update remote>,
 #                 branch.<default>.merge = refs/heads/<Cortex branch>,
-#                 pull.ff = only.
+#                 pull.ff = only. The cutover sets pull.ff, so a cloned home
+#                 where it is unset gets a skip that says so; any other value
+#                 fails there too.
 #   secondmate    every home registered in the home's data/secondmates.md is
 #                 at the primary's default-branch commit; a remote home is
 #                 skipped, since only its own host can read it.
@@ -54,9 +68,11 @@
 # identity of that repository's own origin, so a local copy of the original
 # still counts as the original.
 #
-# A home with neither config/self-update-source nor a remote named cortex has
-# not adopted Cortex: the doctor prints one `not adopted:` line instead of
-# failing every check.
+# A home with neither config/self-update-source nor a remote named cortex,
+# whose origin is not Cortex either, has not adopted Cortex: the doctor prints
+# one `not adopted:` line instead of failing every check. When the provenance
+# record is there but cannot be read, whether origin is Cortex is unknown, so
+# the checks run and say so.
 #
 # Exit status: 0 when no check failed; 1 when at least one failed; 2 for a
 # usage error; 3 when the home has not adopted Cortex.
@@ -130,26 +146,22 @@ if ! git -C "$FM_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ ! -e "$SOURCE_FILE" ] && [ ! -L "$SOURCE_FILE" ] && ! has_remote cortex; then
-  echo "not adopted: this home has no config/self-update-source and its repository has no remote named cortex, so its updates do not come from Cortex; cortex/docs/launcher.md describes what adoption adds"
-  exit 3
-fi
-
 # --- provenance ------------------------------------------------------------
 
 PROVENANCE_OK=no
+PROVENANCE_REASON=
 ORIGINAL_ID=
 ORIGINAL_BRANCH=
 CORTEX_ID=
 CORTEX_BRANCH=
 
-check_provenance() {
+read_provenance() {
   if ! command -v jq >/dev/null 2>&1; then
-    report fail provenance "jq is not installed, so $CORTEX_PROVENANCE_FIRSTMATE cannot be read"
+    PROVENANCE_REASON="jq is not installed, so $CORTEX_PROVENANCE_FIRSTMATE cannot be read"
     return 0
   fi
   if ! cortex_provenance_firstmate "$PROVENANCE_FILE" "$CORTEX_PROVENANCE_FIRSTMATE"; then
-    report fail provenance "$CORTEX_PROVENANCE_REASON"
+    PROVENANCE_REASON=$CORTEX_PROVENANCE_REASON
     return 0
   fi
   ORIGINAL_ID=$CORTEX_PROVENANCE_ORIGINAL_ID
@@ -157,7 +169,38 @@ check_provenance() {
   CORTEX_ID=$CORTEX_PROVENANCE_CORTEX_ID
   CORTEX_BRANCH=$CORTEX_PROVENANCE_CORTEX_BRANCH
   PROVENANCE_OK=yes
-  report pass provenance "original $ORIGINAL_ID $ORIGINAL_BRANCH, Cortex $CORTEX_ID $CORTEX_BRANCH"
+}
+
+check_provenance() {
+  if [ "$PROVENANCE_OK" = yes ]; then
+    report pass provenance "original $ORIGINAL_ID $ORIGINAL_BRANCH, Cortex $CORTEX_ID $CORTEX_BRANCH"
+  else
+    report fail provenance "$PROVENANCE_REASON"
+  fi
+}
+
+# --- layout ----------------------------------------------------------------
+
+# The remote a home of this layout updates from; the header owns the two
+# layouts. Exits when the home has neither.
+UPDATE_REMOTE=cortex
+
+source_file_absent() {
+  [ ! -e "$SOURCE_FILE" ] && [ ! -L "$SOURCE_FILE" ]
+}
+
+choose_layout() {
+  source_file_absent || return 0
+  if [ "$PROVENANCE_OK" = yes ] && [ "$(remote_identity origin)" = "$CORTEX_ID" ]; then
+    UPDATE_REMOTE=origin
+    return 0
+  fi
+  ! has_remote cortex || return 0
+  if [ "$PROVENANCE_OK" = yes ] || [ ! -e "$PROVENANCE_FILE" ]; then
+    echo "not adopted: this home has no config/self-update-source and its repository has no remote named cortex, so its updates do not come from Cortex; cortex/docs/launcher.md describes what adoption adds"
+    exit 3
+  fi
+  UPDATE_REMOTE=origin
 }
 
 # --- source ----------------------------------------------------------------
@@ -167,9 +210,18 @@ SOURCE_REMOTE=
 
 check_source() {
   local content lines remote branch extra
-  if [ ! -e "$SOURCE_FILE" ] && [ ! -L "$SOURCE_FILE" ]; then
+  if source_file_absent; then
     SOURCE_STATE=absent
-    report fail source "config/self-update-source is absent, so the updater follows origin"
+    branch=$(default_branch "$FM_ROOT") || branch="(no default branch)"
+    if [ "$UPDATE_REMOTE" != origin ]; then
+      report fail source "config/self-update-source is absent, so the updater follows origin"
+    elif [ "$PROVENANCE_OK" != yes ]; then
+      report fail source "config/self-update-source is absent, so the updater follows origin; whether that is Cortex is not compared, the provenance record is unusable"
+    elif [ "$branch" != "$CORTEX_BRANCH" ]; then
+      report fail source "config/self-update-source is absent, so the updater follows origin $branch, but Cortex's recorded branch is $CORTEX_BRANCH"
+    else
+      report pass source "config/self-update-source is absent, so the updater follows origin $branch, and origin is Cortex"
+    fi
     return 0
   fi
   if [ -L "$SOURCE_FILE" ] || [ ! -f "$SOURCE_FILE" ] || [ ! -r "$SOURCE_FILE" ]; then
@@ -223,19 +275,19 @@ EOF
 
 check_address() {
   local id
-  if ! has_remote cortex; then
-    report fail address "the repository has no remote named cortex"
+  if ! has_remote "$UPDATE_REMOTE"; then
+    report fail address "the repository has no remote named $UPDATE_REMOTE"
     return 0
   fi
-  id=$(remote_identity cortex) || id=
+  id=$(remote_identity "$UPDATE_REMOTE") || id=
   if [ -z "$id" ]; then
-    report fail address "the address of remote cortex cannot be read as a repository"
+    report fail address "the address of remote $UPDATE_REMOTE cannot be read as a repository"
   elif [ "$PROVENANCE_OK" != yes ]; then
-    report fail address "remote cortex is $id; not compared, the provenance record is unusable"
+    report fail address "remote $UPDATE_REMOTE is $id; not compared, the provenance record is unusable"
   elif [ "$id" = "$CORTEX_ID" ]; then
-    report pass address "remote cortex is $id, as recorded"
+    report pass address "remote $UPDATE_REMOTE is $id, as recorded"
   else
-    report fail address "remote cortex is $id, but the provenance record names $CORTEX_ID"
+    report fail address "remote $UPDATE_REMOTE is $id, but the provenance record names $CORTEX_ID"
   fi
 }
 
@@ -288,7 +340,7 @@ check_lineage() {
     report fail lineage "not compared, the provenance record is unusable"
     return 0
   fi
-  ref=refs/remotes/cortex/$CORTEX_BRANCH
+  ref=refs/remotes/$UPDATE_REMOTE/$CORTEX_BRANCH
   if ! primary=$(primary_head_commit "$FM_ROOT"); then
     report fail lineage "the primary's default-branch commit cannot be resolved"
     return 0
@@ -340,13 +392,17 @@ check_git_settings() {
     report fail git "the default branch of the code root cannot be determined"
     return 0
   fi
-  check_git_setting "branch.$default.remote" cortex
+  check_git_setting "branch.$default.remote" "$UPDATE_REMOTE"
   if [ "$PROVENANCE_OK" = yes ]; then
     check_git_setting "branch.$default.merge" "refs/heads/$CORTEX_BRANCH"
   else
     report fail "git branch.$default.merge" "not compared, the provenance record is unusable"
   fi
-  check_git_setting pull.ff only
+  if [ "$UPDATE_REMOTE" = origin ] && ! git -C "$FM_ROOT" config --local --get pull.ff >/dev/null; then
+    report skip "git pull.ff" "unset, as git clone leaves it: the cutover sets it, which a clone of Cortex never goes through, and only a git pull typed by hand reads it, not the updater; \`git config pull.ff only\` sets it"
+  else
+    check_git_setting pull.ff only
+  fi
 }
 
 # --- second-mate homes -----------------------------------------------------
@@ -433,6 +489,8 @@ check_integration_points() {
   [ "$count" -gt 0 ] || report pass integration "no integration points recorded in cortex/integration-points/"
 }
 
+read_provenance
+choose_layout
 check_provenance
 check_source
 check_address
