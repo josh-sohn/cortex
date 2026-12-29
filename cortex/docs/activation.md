@@ -79,6 +79,8 @@ Three statements of the [cutover](cutover.md) page are about a converted home an
 - The step that closes the push address of `origin` is not applied, because worker copies of this folder carry Cortex work and share its settings; what protects Cortex's `main` is the hosted repository's [rule on that branch](workflows.md#set-up-once-after-publication).
 - A second mate may be created from the worker pool, because a pool copy of this folder is cut from Cortex; update first, so that it starts on the primary's commit.
 
+That page's [Leave Cortex](cutover.md#leave-cortex) is written for an adopted home and does not apply to a clone, and no runbook covers leaving from a clone.
+
 ## Step 1. What must exist first
 
 - The Cortex repository is published and its `main` branch holds the Cortex code this home will run.

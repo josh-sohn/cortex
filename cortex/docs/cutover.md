@@ -213,6 +213,7 @@ The revert is one more commit, so it reaches every home the way any update does.
 ## Leave Cortex
 
 This is a procedure by hand, run only on the owner's word.
+It is written for an adopted home and does not apply to [a clone of Cortex](activation.md#a-machine-or-folder-with-no-firstmate-to-convert).
 It takes every home back to the original commit Cortex was built on and restores the settings noted in step 5.
 Run it when no second mate is in the middle of work, and restart the second mates afterwards.
 
