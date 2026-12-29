@@ -53,6 +53,11 @@
 # for its own repository. No home has a live terminal session or a task in
 # flight.
 #
+# rehearsal_build_cloned_installation <name> builds one of the same shape whose
+# primary never was a Firstmate home: a clone of the Cortex stand-in, as git
+# clone leaves it, so its origin is Cortex. Every home of it is on Cortex's
+# head.
+#
 # rehearsal_build_private builds, once, $WORLD/private: a private folder
 # outside every working copy, as an owner would keep one, holding one skill,
 # the map that gives it to the primary and the three kinds of second-mate
@@ -287,15 +292,33 @@ rehearsal_seed_private() {  # <home> <label>
 }
 
 rehearsal_build_installation() {  # <name>
-  local inst=$WORLD/$1 primary slot id home
+  local primary
   primary=$(primary_of "$1")
-  mkdir -p "$inst/homes/linked" "$inst/homes/clone"
+  mkdir -p "$WORLD/$1/homes/linked" "$WORLD/$1/homes/clone"
   # The primary as first installed, the clone-kind home made from it then, and
   # the primary moved on since without the clone.
   git clone -q --no-checkout "$WORLD/original.git" "$primary"
   git -C "$primary" reset -q --hard "$REHEARSAL_LAGGING"
   git clone -q "$primary" "$(mate_home "$1" clone)"
   git -C "$primary" merge -q --ff-only "$REHEARSAL_INSTALLED"
+  rehearsal_furnish_installation "$1"
+}
+
+rehearsal_build_cloned_installation() {  # <name>
+  local primary
+  primary=$(primary_of "$1")
+  mkdir -p "$WORLD/$1/homes/linked" "$WORLD/$1/homes/clone"
+  git clone -q "$WORLD/cortex.git" "$primary"
+  git clone -q "$primary" "$(mate_home "$1" clone)"
+  rehearsal_furnish_installation "$1"
+}
+
+# What both kinds of installation share once the primary and the clone-kind
+# home are there: the two homes linked to the primary's repository, every
+# home's private folders and the mates' records.
+rehearsal_furnish_installation() {  # <name>
+  local inst=$WORLD/$1 primary slot id home
+  primary=$(primary_of "$1")
   git -C "$primary" worktree add -q --detach "$(mate_home "$1" linked)" main
   slot=$inst/pool/.treehouse/$(pool_name "$primary")/3/firstmate
   mkdir -p "$(dirname "$slot")"

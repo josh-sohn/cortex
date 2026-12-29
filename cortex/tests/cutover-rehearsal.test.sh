@@ -46,6 +46,9 @@
 #              validation pipeline names the one it adds: every step must
 #              print and do the same as in plain, and none may touch that
 #              remote or its branches
+#   cloned     never a Firstmate home: its primary is a clone of the Cortex
+#              stand-in, so there is no cutover, and the doctor, the update
+#              notice, the update and the status report all follow its origin
 #
 # Not rehearsed: restarting live second mates (the installations have none, so
 # no terminal session is involved), a second-mate home on another machine, and
@@ -1459,6 +1462,88 @@ test_a_third_remote_changes_nothing() {
   finish "an installation whose primary has a third remote, named as the validation pipeline names its own, goes through the cutover, the doctor, a later update and the way back exactly as one without it, and no step touches that remote or its branches"
 }
 
+# --- a home cloned from the Cortex repository --------------------------------
+
+test_a_clone_of_cortex_updates_from_its_origin() {
+  local primary start before id original_later
+  rehearsal_build_cloned_installation cloned
+  primary=$(primary_of cloned)
+  expect "its only remote is origin, the Cortex stand-in" \
+    [ "$(git -C "$primary" remote):$(git -C "$primary" remote get-url origin)" = "origin:$WORLD/cortex.git" ]
+  expect "it has no update source file" absent "$primary/config/self-update-source"
+  on_page cutover
+  step cloned doctor
+  expect "the doctor passes (exit $RC)" [ "$RC" -eq 0 ]
+  expect "the doctor names origin as the source" line_has "$OUT" "pass source: " "origin main"
+  for id in $REHEARSAL_MATES; do
+    expect "the doctor passes the $id home" has "$OUT" "pass secondmate $id: "
+  done
+
+  advance_cortex "a Cortex change made after the clone"
+  # A commit of the original's own, made after the clone: git clone of a local
+  # stand-in copies every object in it, and an earlier case left some of the
+  # original's there.
+  advance_original "an upstream change made after the clone"
+  original_later=$(head_of "$WORLD/original.git" main)
+  before=$(refs_of "$primary")$(head_of "$primary")
+  notice cloned
+  expect "the update notice, its entry left on origin, reports the Cortex commit" \
+    line_has "$OUT" origin/main "$(cortex_tip | cut -c1-12)"
+  expect "the notice moved nothing" [ "$before" = "$(refs_of "$primary")$(head_of "$primary")" ]
+
+  start=$(snapshot_installation cloned)
+  step cloned update
+  expect "the update: exit $RC" [ "$RC" -eq 0 ]
+  expect "it announces no source of its own" lacks "$OUT" "self-update source:"
+  expect "it moves the primary" has "$OUT" "firstmate: updated "
+  for id in $REHEARSAL_MATES; do
+    expect "it moves the $id home" has "$OUT" "secondmate $id: updated "
+  done
+  expect "every home is on the new Cortex commit" all_homes_at cloned "$(cortex_tip)"
+  expect "the original's later commit was not even fetched" fails git -C "$primary" cat-file -e "$original_later"
+  expect "no private folder of any home changed" [ -z "$(changed_paths "$start" "$(snapshot_installation cloned)")" ]
+
+  on_page activation
+  step cloned check
+  expect "the doctor and the status report: exit $RC" [ "$RC" -eq 0 ]
+  expect "no failure" lacks "$OUT" "fail "
+  expect "the status report finds Cortex under origin" line_has "$OUT" "cortex repository: " "in origin/main as"
+  expect "at the home's commit" line_has "$OUT" "cortex repository: " "the same commit as this home"
+  expect "and every home on the primary's commit" has "$OUT" "homes: 4 homes, none on another commit"
+
+  # An update that skips the primary still moves the homes that share its
+  # repository, so they are ahead until the next one, as the second-mate page says.
+  advance_cortex "a Cortex change made while the primary holds an edit"
+  before=$(head_of "$primary")
+  printf 'an edit nobody committed\n' >> "$primary/README.md"
+  on_page second-mates
+  step cloned update
+  expect "an edited primary is skipped and stays" [ "$(head_of "$primary")" = "$before" ]
+  step cloned fleet
+  expect "the doctor names the homes that went ahead" has "$OUT" "fail secondmate linked: "
+  git -C "$primary" checkout -q -- README.md
+  step cloned update
+  expect "once the edit is gone the next update levels every home" all_homes_at cloned "$(cortex_tip)"
+  step cloned fleet
+  expect "and the doctor passes again (exit $RC)" [ "$RC" -eq 0 ]
+  finish "an installation whose primary is a clone of the Cortex repository needs no cutover: the doctor, the update notice, the update and the status report follow its origin, for all three kinds of second-mate home"
+}
+
+test_worker_copies_of_a_clone_of_cortex_carry_cortex_work() {
+  local primary copy
+  primary=$(primary_of cloned)
+  typed "$(mate_home cloned linked)" git push --dry-run origin HEAD:refs/heads/some-work
+  expect "a copy that shares the primary's settings can push a branch to Cortex (exit $RC)" [ "$RC" -eq 0 ]
+  if ! command -v treehouse >/dev/null 2>&1; then
+    finish "a worker copy of a clone of Cortex can push its branch there; that a pool copy is cut from Cortex # SKIP needs treehouse on PATH"
+    return 0
+  fi
+  copy=$(cd "$primary" && treehouse --root "$WORLD/cloned/pool" get --lease --lease-holder rehearsal 2>/dev/null)
+  expect "the pool tool hands out a copy" [ -d "$copy" ]
+  expect "the copy is cut from Cortex" [ "$(head_of "$copy")" = "$(cortex_tip)" ]
+  finish "in a clone of the Cortex repository a pool copy is cut from Cortex, and a worker copy can push its branch there"
+}
+
 # --- the commits it rehearses from -------------------------------------------
 
 base_order_commit() {  # <repository> <date> <message>: commit everything with that date
@@ -1631,6 +1716,8 @@ test_original_past_the_base_goes_straight_to_cortex
 test_catch_up_past_the_base_blocks_the_cutover
 test_leaving_cortex_by_hand
 test_a_third_remote_changes_nothing
+test_a_clone_of_cortex_updates_from_its_origin
+test_worker_copies_of_a_clone_of_cortex_carry_cortex_work
 test_nothing_reached_for_a_live_session
 test_blocks_run_with_fm_home_where_their_page_asks
 test_runbook_and_rehearsal_agree
