@@ -11,7 +11,7 @@ metadata:
 # updatecortex
 
 The Cortex update command.
-It is `updatefirstmate` with one check in front, and `updatefirstmate` stays its legacy alias: both end in `bin/fm-update.sh`, which reads the same `config/self-update-source`.
+It is `updatefirstmate` with one check in front, and `updatefirstmate` stays its legacy alias: both end in `bin/fm-update.sh`, which reads the same `config/self-update-source`, or follows `origin` in a home cloned from the Cortex repository, which has no such file.
 
 1. From this home's directory, run `cortex/bin/cortex doctor`.
    If it exits non-zero, stop and update nothing: report its `fail` lines, or its `not adopted` line, as the reason.
