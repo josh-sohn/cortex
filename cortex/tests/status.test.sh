@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cortex/tests/status.test.sh - cortex status: every line of the report
-# online and offline, homes on another commit, no remote, malformed
-# provenance records, a run that changes nothing, and the sync's real report.
+# online and offline, homes on another commit, no remote, a home cloned from
+# the Cortex repository, malformed provenance records, a run that changes nothing, and the sync's real report.
 #
 # Run from the repository root: bash cortex/tests/status.test.sh
 #
@@ -469,6 +469,40 @@ expect "integrated from GitHub without any remote" starts "$(line 'firstmate int
 expect "Cortex repository from GitHub" starts "$(line 'cortex repository')" "github.com/example/cortex main at ${PRIMARY:0:12}, from GitHub"
 expect "nothing not checked" starts "$(printf '%s\n' "$OUT" | tail -n 1)" "summary: 0 lines not fully checked, 0 broken"
 finish simulated "no remote but GitHub reachable: the addresses come from the provenance record, not from a remote"
+
+# 3a. A home cloned from the Cortex repository: Cortex is found under origin by
+# its address, and there is no remote for the original.
+new_world cloned
+rm -rf "$W/root"
+git clone -q "$W/cortex.git" "$W/root" 2>/dev/null
+git -C "$W/root" remote set-url origin https://github.com/example/cortex.git
+add_mate mate-a main
+run --offline
+expect "exit 0" status_is 0
+expect "nothing on stderr" equal "$ERR" ""
+expect "every label, in order" labels_in_order
+expect "revision" equal "$(line 'cortex revision')" "${PRIMARY:0:12}, main of this home"
+expect "Cortex found under origin" equal "$(line 'cortex repository')" \
+  "github.com/example/cortex main at ${PRIMARY:0:12} in origin/main as last fetched; the same commit as this home; GitHub is not checked: --offline asks GitHub nothing"
+expect "the original is still named from the record" equal "$(line 'firstmate source')" "github.com/example/firstmate main"
+for item in integrated pending; do
+  expect "$item not checked, for want of a remote for the original" equal "$(line "firstmate $item")" \
+    "not checked: no remote of this repository is github.com/example/firstmate, and --offline asks GitHub nothing"
+done
+expect "detected not checked" equal "$(line 'firstmate detected')" "not checked: --offline asks GitHub nothing"
+expect "homes" equal "$(line homes)" "2 homes, none on another commit than the primary"
+expect "nothing broken" has "$(printf '%s\n' "$OUT" | tail -n 1)" ", 0 broken, "
+finish automated "a home cloned from the Cortex repository, offline: Cortex is read under origin, and what needs a remote for the original is not checked with that reason"
+
+github_online
+run
+expect "exit 0" status_is 0
+expect "Cortex repository from GitHub" equal "$(line 'cortex repository')" \
+  "github.com/example/cortex main at ${PRIMARY:0:12}, from GitHub; the same commit as this home"
+expect "integrated from GitHub" starts "$(line 'firstmate integrated')" "${MERGE_BASE:0:12}, the newest commit"
+expect "pending from GitHub" equal "$(line 'firstmate pending')" "2 commits of the original's main not in Cortex main, from GitHub"
+expect "nothing not checked" starts "$(printf '%s\n' "$OUT" | tail -n 1)" "summary: 0 lines not fully checked, 0 broken"
+finish simulated "a home cloned from the Cortex repository, online: every line of the report is read, the original's through the Cortex repository"
 
 # 3b. gh not installed: a PATH holding only the tools the script needs.
 NOGH=$TMP_ROOT/nogh-bin
