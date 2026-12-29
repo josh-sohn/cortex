@@ -9,6 +9,8 @@ The home keeps its folder, its name and its `origin` remote, which stays the ori
 What changes is one added remote, one settings file, three git settings, two push addresses and one field of `config/watched-tools.json`.
 The cutover itself writes nothing under `data/`, `state/` or `projects/` of any home, and nothing else under `config/`.
 
+A folder cloned from the Cortex repository needs no cutover; [activation](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) covers it.
+
 ## What the rehearsal shows, and what it cannot
 
 The rehearsal builds a primary home and one second-mate home of each kind: a linked copy of the primary's repository, a separate clone whose origin is the primary's path, and a linked copy in a worker pool slot.
@@ -137,7 +139,7 @@ No script acts on these three settings; the doctor in step 10 checks that they a
 
 ### Step 8. Close the push addresses and move the update notice
 
-An installation never pushes.
+An adopted installation never pushes; [a clone of Cortex](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) keeps its push address.
 
 <!-- rehearsed: no-push -->
 ```sh
@@ -200,7 +202,7 @@ The doctor reads local state only and fetches nothing, so it sees a change on th
 - A second-mate home has no update source of its own and needs none.
   An update started by mistake inside one moves nothing toward the original: a linked copy or pool slot home is skipped, and a clone follows the primary.
 - Create a new second mate as a clone of the primary at a path you name, never from the worker pool.
-  A pool copy is cut from the original's head, not from Cortex.
+  A pool copy of an adopted home is cut from the original's head, not from Cortex; in [a clone of Cortex](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) it is cut from Cortex.
 
 ## Roll back a Cortex change
 

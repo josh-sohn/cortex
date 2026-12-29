@@ -20,8 +20,8 @@ Every home has its own folder, and Firstmate copies none of these from the prima
 | `config/cortex-update-notice-dedupe` | `bin/fm-tool-update-check.sh`, through integration point IP5 | The [update notice](update-notice.md) is Firstmate's, unchanged. | Nothing: a switch, on while the file exists. | Off from the next sweep. |
 | `config/cortex-error-pause` | `bin/fm-claude-stop-autoarm.sh`, through integration point IP6 | The turn-end hook is Firstmate's, unchanged. | Nothing: a switch, on while the file exists. Its age is read, so switching it off and on again starts from a clean count. | Off at the next turn end; see [error pause](error-pause.md). |
 | `config/cortex-fleet-text` | `cortex/bin/cortex-fleet-gate.sh`, in the home that is read | A machine that reads this home with [`cortex fleet status`](fleet.md) gets counts, states, times and pull request links, and no text. | Nothing: a switch, on while the regular file exists. A symbolic link does not count. | Counts only from the next read; see [fleet](fleet.md#the-second-level-text). |
-| `config/self-update-source` | Firstmate's `bin/fm-update.sh`; `cortex doctor` checks it | The update follows `origin`, the original repository. | The one line `cortex main`: the remote named `cortex` and Cortex's recorded branch. A malformed line stops the update. | The update follows `origin` again, reports a home that holds a Cortex commit as diverged and moves nothing; [cutover](cutover.md#after-the-cutover) has the details. |
-| `config/watched-tools.json` | Firstmate's update notice; the [cutover](cutover.md) sets one field of this home's own entry | The cutover has nothing to change there and skips that step. | Firstmate's format; the cutover changes only `git.remote` of the entry for the home's own repository, to `cortex`. | Firstmate's behavior without the file. With the entry left on `origin`, the notice announces the original's commits. |
+| `config/self-update-source` | Firstmate's `bin/fm-update.sh`; `cortex doctor` checks it | The update follows `origin`: the original repository in an adopted home, Cortex in [a clone of it](activation.md#a-machine-or-folder-with-no-firstmate-to-convert). | The one line `cortex main`: the remote named `cortex` and Cortex's recorded branch. A malformed line stops the update. | The update follows `origin` again, reports a home that holds a Cortex commit as diverged and moves nothing; [cutover](cutover.md#after-the-cutover) has the details. |
+| `config/watched-tools.json` | Firstmate's update notice; the [cutover](cutover.md) sets one field of this home's own entry | The cutover has nothing to change there and skips that step. | Firstmate's format; the cutover changes only `git.remote` of the entry for the home's own repository, to `cortex`. | Firstmate's behavior without the file. In an adopted home, an entry left on `origin` announces the original's commits. |
 
 A switch is created by hand with `touch`, or from the private folder's `flags` file by [`cortex private switches`](private-layer.md#switches-for-a-home).
 That command also reads whether a home holds Firstmate's `config/supervision-handoff-ack`, for the one pairing rule its page describes.
@@ -30,6 +30,7 @@ That command also reads whether a home holds Firstmate's `config/supervision-han
 
 The [cutover](cutover.md) writes these once, and `cortex doctor` reads them.
 No script acts on the three `branch` and `pull` settings; they decide only where a `git pull` typed by hand goes.
+A [clone of Cortex](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) has no remote `cortex` and keeps its push address, and its two `branch` settings name `origin`.
 
 | Setting | Value after the cutover | Read by | Removing it |
 | --- | --- | --- | --- |

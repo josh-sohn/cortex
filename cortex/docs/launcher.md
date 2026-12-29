@@ -32,7 +32,9 @@ It verifies:
 - every registered second-mate home is at the primary's commit;
 - every integration point under `cortex/integration-points/` still finds its marker text in its upstream file.
 
-A home that has adopted none of this gets one `not adopted` line instead of a list of failures.
+In a [clone of the Cortex repository](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) there is no settings file and no remote `cortex`: the same checks read `origin` instead, and `pull.ff`, which the cutover sets, is skipped while it is unset.
+
+A home that has adopted none of this and is no such clone gets one `not adopted` line instead of a list of failures.
 Adoption is the added remote `cortex` and the settings file holding `cortex main`, plus the three git settings above.
 
 The provenance record names two repositories, each with its branch: `original`, the Firstmate repository Cortex is forked from, and `cortex`, the Cortex repository itself.
@@ -43,8 +45,8 @@ The [`updatecortex`](../../.agents/skills/updatecortex/SKILL.md) skill runs the 
 `updatefirstmate` stays as the legacy name.
 Both end in `bin/fm-update.sh`, which reads `config/self-update-source`, so either name updates from Cortex once that file names it.
 
-Without the settings file, the updater follows `origin`, the original repository.
-Its fast-forward-only rule then reports a home that holds any Cortex commit as diverged and leaves it where it is, so neither name can put the original in place of Cortex.
+Without the settings file, the updater follows `origin`: Cortex in a clone of it, and the original repository in an adopted home.
+There its fast-forward-only rule reports a home that holds any Cortex commit as diverged and leaves it where it is, so neither name can put the original in place of Cortex.
 
 ## Putting `cortex` on the PATH
 

@@ -8,6 +8,7 @@ Two kinds of step cannot be rehearsed offline, the settings on the hosted reposi
 This page takes a home from the original Firstmate to Cortex with the features its owner chose, one step at a time.
 Each step says what to check before, the exact command, what to read back after, and the way back for that step alone.
 Nothing here is done by a script on its own: every step is a person's decision.
+A machine or folder with no Firstmate to convert starts from [a clone of Cortex](#a-machine-or-folder-with-no-firstmate-to-convert) instead.
 
 ## The order
 
@@ -32,6 +33,51 @@ A worker's shell has `FM_HOME` exported, naming the home that launched the worke
 Type each command of this page with `FM_HOME` set to the folder of the home the command is meant for.
 The steps need `git` and `jq`.
 A block's variables are named in the text above it; set them before running the block.
+
+## A machine or folder with no Firstmate to convert
+
+Clone the Cortex repository and start a session in the clone.
+Steps 1 and 2 are for a home that is converted and do not apply; steps 3 to 8 do.
+
+Set `CORTEX_URL` to the repository's address and `CLONE_DIR` to the folder to make:
+
+<!-- rehearsed: clone -->
+```sh
+git clone "$CORTEX_URL" "$CLONE_DIR"
+```
+
+Then set two things in the clone:
+
+<!-- rehearsed: clone-settings -->
+```sh
+git -C "$CLONE_DIR" config pull.ff only
+git -C "$CLONE_DIR" config remote.origin.gh-resolved base
+```
+
+The first keeps a `git pull` typed by hand to a fast-forward.
+The second marks `origin` as the repository a pull request goes to, so that `gh` and a task that publishes do not choose the original, which is the fork's parent.
+
+Check, with `FM_HOME` set to the clone's folder:
+
+<!-- rehearsed: clone-check -->
+```sh
+"$CLONE_DIR/cortex/bin/cortex" doctor
+```
+
+It must report `0 failed`.
+Its `source`, `address`, `not-original` and `lineage` lines name `origin`, the only remote such a home needs; without the first setting the `pull.ff` line reads `skip`, which is no fault.
+Then start a session in that folder, by hand or with [the launcher](launcher.md#the-launcher-cortex).
+
+Updates arrive with `updatecortex`, as in every Cortex home: the doctor, then Firstmate's updater, which follows `origin` where a home has no `config/self-update-source`.
+
+A clone brings the code and nothing private.
+`config/`, `data/`, `state/` and `projects/` are ignored by git, and a harness's own memory, such as Claude Code's, lives outside the repository, so none of them comes with it.
+
+Three statements of the [cutover](cutover.md) page are about a converted home and differ here:
+
+- If `config/watched-tools.json` watches this installation's own repository, its entry keeps the remote `origin` and names this folder, where step 8 of that page sets `cortex`.
+- The step that closes the push address of `origin` is not applied, because worker copies of this folder carry Cortex work and share its settings; what protects Cortex's `main` is the hosted repository's [rule on that branch](workflows.md#set-up-once-after-publication).
+- A second mate may be created from the worker pool, because a pool copy of this folder is cut from Cortex; update first, so that it starts on the primary's commit.
 
 ## Step 1. What must exist first
 
@@ -68,8 +114,8 @@ cortex/bin/cortex status --offline
 
 The doctor passes every `secondmate` line, and the status report's `homes` line counts no home on another commit than the primary; [status](status.md) says what each line means.
 The same block is the check after every later step.
-It checks a home that has been through the cutover.
-In a clone that has not, the doctor prints one `not adopted:` line and exits 3 whatever the step did, so there each step's own read-back is the check; the status report reads such a clone all the same.
+It checks a home that has been through the cutover or is a clone of Cortex.
+In a clone of the original that has not, the doctor prints one `not adopted:` line and exits 3 whatever the step did, so there each step's own read-back is the check; the status report reads such a clone all the same.
 
 - One home first: not possible for this step, as said above.
   What stands in for it is the rehearsal, which runs this cutover from an installed commit you can name, and the fact that the new code is inert until steps 4 to 6.

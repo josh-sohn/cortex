@@ -66,7 +66,7 @@ Each script's header and `--help` own what it does; `cortex --help` lists the su
 The pages a person works from.
 A runbook gives each step with the check before, the exact command, what to read back and the way back; the last two pages are references, one for every setting and one for every decision that is still a person's.
 
-- Installation and activation: [`docs/activation.md`](docs/activation.md), which starts from the [cutover](docs/cutover.md).
+- Installation and activation: [`docs/activation.md`](docs/activation.md), which starts from the [cutover](docs/cutover.md) or, with no Firstmate to convert, from [a clone of Cortex](docs/activation.md#a-machine-or-folder-with-no-firstmate-to-convert).
 - Second-mate migration: [`docs/second-mates.md`](docs/second-mates.md).
 - Rollback: [each step's own way back](docs/activation.md#rollback), [one Cortex change](docs/cutover.md#roll-back-a-cortex-change) and [Cortex as a whole](docs/cutover.md#leave-cortex).
 - Maintenance: [`docs/maintenance.md`](docs/maintenance.md).

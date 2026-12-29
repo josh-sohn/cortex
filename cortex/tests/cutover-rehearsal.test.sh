@@ -1529,6 +1529,45 @@ test_a_clone_of_cortex_updates_from_its_origin() {
   finish "an installation whose primary is a clone of the Cortex repository needs no cutover: the doctor, the update notice, the update and the status report follow its origin, for all three kinds of second-mate home"
 }
 
+# The page's own way to such a home, from nothing, in a folder that has no
+# private part yet.
+test_activation_starts_from_a_clone() {
+  local fresh=$WORLD/fresh/some-folder folder
+  on_page activation
+  mkdir -p "$WORLD/fresh"
+  step_in "$WORLD" clone "FM_HOME=$fresh" "CORTEX_URL=$WORLD/cortex.git" "CLONE_DIR=$fresh"
+  expect "the clone: exit $RC" [ "$RC" -eq 0 ]
+  expect "it is on Cortex's commit" [ "$(head_of "$fresh")" = "$(cortex_tip)" ]
+  for folder in config data state projects; do
+    expect "it brings no $folder folder" absent "$fresh/$folder"
+    expect "git ignores a $folder folder made there" git -C "$fresh" check-ignore -q "$folder/some-file"
+  done
+  step_in "$WORLD" clone-check "FM_HOME=$fresh" "CLONE_DIR=$fresh"
+  expect "before the two settings the doctor passes (exit $RC)" [ "$RC" -eq 0 ]
+  expect "and skips pull.ff by name" has "$OUT" "skip git pull.ff: "
+
+  # With the original as a remote named upstream, as gh adds a fork's parent,
+  # only the second setting keeps a publishing task on Cortex.
+  git -C "$fresh" remote add upstream "$WORLD/original.git"
+  expect "without the setting a publishing task would choose the original" \
+    [ "$(publication_target "$fresh")" = "path:$WORLD/original.git" ]
+  step_in "$WORLD" clone-settings "FM_HOME=$fresh" "CLONE_DIR=$fresh"
+  expect "the two settings: exit $RC" [ "$RC" -eq 0 ]
+  expect "with it a publishing task chooses Cortex" \
+    [ "$(publication_target "$fresh")" = "path:$WORLD/cortex.git" ]
+  git -C "$fresh" remote remove upstream
+
+  step_in "$WORLD" clone-check "FM_HOME=$fresh" "CLONE_DIR=$fresh"
+  expect "after them the doctor passes (exit $RC)" [ "$RC" -eq 0 ]
+  expect "every line of it" line_has "$OUT" "summary: " " 0 failed, 0 skipped"
+  expect "its lines name origin" line_has "$OUT" "pass address: " "remote origin"
+  finish "activation from a clone of the Cortex repository: the clone brings no private folder, the doctor passes in it before and after the page's two settings, and with them a publishing task goes to Cortex and not to the original"
+}
+
+publication_target() {  # <repository>: where a task that publishes from it goes
+  bash -c '. "$1/bin/fm-role-lib.sh" && fm_role_publication_target "$2"' _ "$ROOT" "$1"
+}
+
 test_worker_copies_of_a_clone_of_cortex_carry_cortex_work() {
   local primary copy
   primary=$(primary_of cloned)
@@ -1717,6 +1756,7 @@ test_catch_up_past_the_base_blocks_the_cutover
 test_leaving_cortex_by_hand
 test_a_third_remote_changes_nothing
 test_a_clone_of_cortex_updates_from_its_origin
+test_activation_starts_from_a_clone
 test_worker_copies_of_a_clone_of_cortex_carry_cortex_work
 test_nothing_reached_for_a_live_session
 test_blocks_run_with_fm_home_where_their_page_asks

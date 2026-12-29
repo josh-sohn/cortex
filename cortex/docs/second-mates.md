@@ -88,6 +88,7 @@ Then read the home's features with the two read-only commands of activation: `co
 
 The doctor fails that home's line and names both commits.
 This happens after a `git pull` typed in the primary, which moves no second-mate home, or when an update skipped the home.
+In a [clone of Cortex](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) it also happens when an update skipped the primary, for an uncommitted edit for example: a home that shares its repository then went ahead of it.
 
 Run the update again, in the primary:
 
@@ -143,9 +144,9 @@ Prefer a moment when the second mates are between tasks all the same: each live 
 ## A home on another machine
 
 Firstmate's updater does not move a second mate's home on another machine from here.
-That machine runs its own copy of the update, which reads the settings of its own code root, so the home follows Cortex only once that code root has been through the [cutover](cutover.md) as well, with the same Cortex address.
+That machine runs its own copy of the update, which reads the settings of its own code root, so the home follows Cortex only once that code root has been through the [cutover](cutover.md) as well, with the same Cortex address, or is itself a [clone of Cortex](activation.md#a-machine-or-folder-with-no-firstmate-to-convert).
 
-- Run the cutover on that machine, in its own primary folder.
+- Run the cutover on that machine, in its own primary folder, unless that folder is a clone of Cortex.
 - The private folder is named by a path on the machine, so that machine needs its own copy of it before step 4 of activation.
 - The doctor and the status report skip such a home, because only its own machine can read it; run them there.
 
@@ -154,7 +155,7 @@ It is read from the updater's own description of a remote home.
 
 ## A second mate created after the cutover
 
-Create it as a clone of the primary at a path you name, never from the worker pool, which cuts copies from the original's head; [cutover](cutover.md#after-the-cutover) has the reason.
+In an adopted home, create it as a clone of the primary at a path you name, never from the worker pool, which cuts copies from the original's head; [cutover](cutover.md#after-the-cutover) has the reason.
 Then give it its lines in the private folder's files and do steps 4 and 6 of activation in its home.
 
 ## A second home that is not a second mate
