@@ -1,10 +1,10 @@
-# Cortex CI: the checks Cortex adds to upstream's own CI, on every pull request
+# Nexus CI: the checks Nexus adds to upstream's own CI, on every pull request
 # into main and every push to main.
 #
 #   lint           ShellCheck, at upstream's pinned version, over every shell
-#                  file under cortex/
-#   tests          every Cortex test, through cortex/tests/run.sh
-#   publish-check  the public rules of cortex/bin/cortex-publish-check.sh over
+#                  file under nexus/
+#   tests          every Nexus test, through nexus/tests/run.sh
+#   publish-check  the public rules of nexus/bin/nexus-publish-check.sh over
 #                  the commits the change adds, leaving out the original's own
 #                  history
 #
@@ -12,8 +12,8 @@
 # and no checkout keeps a credential. A pull request from another repository,
 # which includes the Firstmate sync pull request, runs these jobs on its own
 # code, so nothing here may ever need more than that.
-# cortex/docs/workflows.md owns what each Cortex workflow may touch.
-name: Cortex CI
+# nexus/docs/workflows.md owns what each Nexus workflow may touch.
+name: Nexus CI
 
 on:
   push:
@@ -26,7 +26,7 @@ permissions: {}
 
 # A newer push to the same pull request, or to main, replaces the older run.
 concurrency:
-  group: cortex-ci-${{ github.event.pull_request.number || github.ref }}
+  group: nexus-ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -50,12 +50,12 @@ jobs:
       - name: Install the pinned ShellCheck
         id: tools
         run: |
-          bin/fm-install-shellcheck.sh "$RUNNER_TEMP/cortex-ci-tools"
-          echo "$RUNNER_TEMP/cortex-ci-tools" >>"$GITHUB_PATH"
+          bin/fm-install-shellcheck.sh "$RUNNER_TEMP/nexus-ci-tools"
+          echo "$RUNNER_TEMP/nexus-ci-tools" >>"$GITHUB_PATH"
 
-      # A shell file is a tracked file under cortex/ named *.sh, or one whose
+      # A shell file is a tracked file under nexus/ named *.sh, or one whose
       # first line is a sh or bash interpreter line.
-      - name: Lint every shell file under cortex/
+      - name: Lint every shell file under nexus/
         id: lint
         run: |
           files=()
@@ -77,17 +77,17 @@ jobs:
             if [ "$shell" = yes ]; then
               files+=("$file")
             fi
-          done < <(git ls-files -z -- cortex)
+          done < <(git ls-files -z -- nexus)
           if [ "${#files[@]}" -eq 0 ]; then
-            echo "::error title=Cortex lint::No shell file was found under cortex/."
+            echo "::error title=Nexus lint::No shell file was found under nexus/."
             exit 1
           fi
-          echo "Linting ${#files[@]} shell files under cortex/."
+          echo "Linting ${#files[@]} shell files under nexus/."
           shellcheck --version
           shellcheck --external-sources "${files[@]}"
 
   tests:
-    name: Cortex tests
+    name: Nexus tests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -105,24 +105,24 @@ jobs:
       - name: Install the pinned ShellCheck and actionlint
         id: tools
         run: |
-          bin/fm-install-shellcheck.sh "$RUNNER_TEMP/cortex-ci-tools"
-          bin/fm-install-actionlint.sh "$RUNNER_TEMP/cortex-ci-tools"
-          echo "$RUNNER_TEMP/cortex-ci-tools" >>"$GITHUB_PATH"
+          bin/fm-install-shellcheck.sh "$RUNNER_TEMP/nexus-ci-tools"
+          bin/fm-install-actionlint.sh "$RUNNER_TEMP/nexus-ci-tools"
+          echo "$RUNNER_TEMP/nexus-ci-tools" >>"$GITHUB_PATH"
 
-      # cortex/tests/run.sh runs every test file, even after one fails, so one
+      # nexus/tests/run.sh runs every test file, even after one fails, so one
       # run names every failure. Its report goes to the log and the job summary,
       # and each failed test file becomes an error annotation.
-      - name: Run every Cortex test
+      - name: Run every Nexus test
         id: tests
         env:
-          CORTEX_TEST_REQUIRE_TOOLS: '1'
+          NEXUS_TEST_REQUIRE_TOOLS: '1'
         run: |
-          report=$RUNNER_TEMP/cortex-tests.out
+          report=$RUNNER_TEMP/nexus-tests.out
           status=0
-          bash cortex/tests/run.sh >"$report" || status=$?
+          bash nexus/tests/run.sh >"$report" || status=$?
           cat "$report"
           {
-            echo "### Cortex tests"
+            echo "### Nexus tests"
             echo
             echo '```text'
             cat "$report"
@@ -131,10 +131,10 @@ jobs:
           failed=0
           while IFS= read -r line; do
             failed=$((failed + 1))
-            echo "::error title=Cortex test failed::${line//'%'/%25}"
+            echo "::error title=Nexus test failed::${line//'%'/%25}"
           done < <(grep '^not ok - ' "$report" || true)
           if [ "$status" -ne 0 ] && [ "$failed" -eq 0 ]; then
-            echo "::error title=Cortex tests::cortex/tests/run.sh exited with status $status; its log says why."
+            echo "::error title=Nexus tests::nexus/tests/run.sh exited with status $status; its log says why."
           fi
           exit "$status"
 
@@ -162,21 +162,21 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: |
-          record=cortex/provenance/firstmate.json
+          record=nexus/provenance/firstmate.json
           original=$(jq -r '.original.repository // empty' "$record")
           branch=$(jq -r '.original.branch // empty' "$record")
           original=${original#https://}
           original=${original%/}
           original=${original%.git}
           if [ -z "$original" ] || [ -z "$branch" ]; then
-            echo "::error title=Cortex publish check::$record does not name the original repository and its branch."
+            echo "::error title=Nexus publish check::$record does not name the original repository and its branch."
             exit 1
           fi
-          git fetch --quiet --no-tags "https://$original.git" "+refs/heads/$branch:refs/cortex-ci/original"
+          git fetch --quiet --no-tags "https://$original.git" "+refs/heads/$branch:refs/nexus-ci/original"
           # A push that creates the branch has no earlier commit to compare with.
           if [ -z "$BASE" ] || [ -z "${BASE//0/}" ]; then
             range=$HEAD
           else
             range=$BASE..$HEAD
           fi
-          bash cortex/bin/cortex-publish-check.sh --public --upstream refs/cortex-ci/original -- "$range"
+          bash nexus/bin/nexus-publish-check.sh --public --upstream refs/nexus-ci/original -- "$range"

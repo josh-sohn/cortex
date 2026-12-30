@@ -1,22 +1,22 @@
-# Cortex sync, pstack: once a day and on request, compare upstream's pstack
+# Nexus sync, pstack: once a day and on request, compare upstream's pstack
 # directory with the last detected one. When it changed, record the change
 # inventory on the branch sync/pstack of this repository and keep one proposal
 # pull request for it.
 #
-# cortex/bin/cortex-sync.sh does the work, and cortex/docs/sync.md owns what it
-# reads, writes and guarantees. cortex/docs/workflows.md owns what this workflow
+# nexus/bin/nexus-sync.sh does the work, and nexus/docs/sync.md owns what it
+# reads, writes and guarantees. nexus/docs/workflows.md owns what this workflow
 # may touch, the one-time setup, and what to do when a run fails.
 #
-# Inert unless the repository variable CORTEX_SYNC is "on": without it, here or
+# Inert unless the repository variable NEXUS_SYNC is "on": without it, here or
 # in any fork, the job is skipped and no runner starts. It shares nothing with
-# cortex-sync-firstmate.yml, so neither can stop or delay the other.
+# nexus-sync-firstmate.yml, so neither can stop or delay the other.
 #
 # Safety: the job may write one branch, sync/pstack, and uses no secret. It
 # checks out only this repository's default branch and runs only the script
 # from it. pstack is read as commit and tree hashes; no pstack file is
 # downloaded, checked out or executed.
-name: Cortex sync - pstack
-run-name: "Cortex sync - pstack${{ vars.CORTEX_SYNC != 'on' && ' (off: repository variable CORTEX_SYNC is not on)' || '' }}"
+name: Nexus sync - pstack
+run-name: "Nexus sync - pstack${{ vars.NEXUS_SYNC != 'on' && ' (off: repository variable NEXUS_SYNC is not on)' || '' }}"
 
 on:
   schedule:
@@ -29,7 +29,7 @@ permissions: {}
 
 # One run at a time, so two runs can never both push the proposal branch.
 concurrency:
-  group: cortex-sync-pstack
+  group: nexus-sync-pstack
   cancel-in-progress: false
 
 defaults:
@@ -39,7 +39,7 @@ defaults:
 jobs:
   sync:
     name: Check the pstack directory
-    if: vars.CORTEX_SYNC == 'on'
+    if: vars.NEXUS_SYNC == 'on'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -54,7 +54,7 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          echo "::error title=Cortex sync refused::Start this workflow from $DEFAULT_BRANCH, not from $GITHUB_REF_NAME: it reports on the default branch and runs only that branch's code."
+          echo "::error title=Nexus sync refused::Start this workflow from $DEFAULT_BRANCH, not from $GITHUB_REF_NAME: it reports on the default branch and runs only that branch's code."
           exit 1
 
       # The built-in token stays available to git for this job only, so the
@@ -82,31 +82,31 @@ jobs:
           }
           lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
-          # Act only in the repository the provenance record names as Cortex.
-          record=cortex/provenance/firstmate.json
-          named=$(jq -r '.cortex.repository // empty' "$record" 2>/dev/null) || named=
+          # Act only in the repository the provenance record names as Nexus.
+          record=nexus/provenance/firstmate.json
+          named=$(jq -r '.nexus.repository // empty' "$record" 2>/dev/null) || named=
           named=${named#https://}
           named=${named%/}
           named=${named%.git}
           here=${GITHUB_SERVER_URL#https://}/$GITHUB_REPOSITORY
           if [ "$(lower "$named")" != "$(lower "$here")" ]; then
-            echo "::error title=Cortex sync $SYNC_UPSTREAM refused::$(escape "$record names '${named:-no repository}' as the Cortex repository, but this run is in $here. Nothing was fetched and nothing was changed.")"
+            echo "::error title=Nexus sync $SYNC_UPSTREAM refused::$(escape "$record names '${named:-no repository}' as the Nexus repository, but this run is in $here. Nothing was fetched and nothing was changed.")"
             exit 1
           fi
 
           # RUNNER_TEMP is new for each job, so the report file starts absent
           # and holds only what this run's script wrote there.
-          out=$RUNNER_TEMP/cortex-sync-$SYNC_UPSTREAM.out
-          err=$RUNNER_TEMP/cortex-sync-$SYNC_UPSTREAM.err
-          report=$RUNNER_TEMP/cortex-sync-$SYNC_UPSTREAM.report.md
+          out=$RUNNER_TEMP/nexus-sync-$SYNC_UPSTREAM.out
+          err=$RUNNER_TEMP/nexus-sync-$SYNC_UPSTREAM.err
+          report=$RUNNER_TEMP/nexus-sync-$SYNC_UPSTREAM.report.md
           status=0
-          CORTEX_SYNC_REPORT=$report bash cortex/bin/cortex-sync.sh "$SYNC_UPSTREAM" >"$out" 2>"$err" || status=$?
+          NEXUS_SYNC_REPORT=$report bash nexus/bin/nexus-sync.sh "$SYNC_UPSTREAM" >"$out" 2>"$err" || status=$?
           # Indented, so no line of the script's output can read as a workflow command.
           sed 's/^/  /' "$out"
           sed 's/^/  /' "$err" >&2
 
           {
-            echo "### Cortex sync: $SYNC_UPSTREAM"
+            echo "### Nexus sync: $SYNC_UPSTREAM"
             echo
             if [ "$status" -eq 0 ]; then
               echo '```text'
@@ -119,7 +119,7 @@ jobs:
               cat "$err"
               echo '```'
               echo
-              echo 'What each failure means and what to do about it: cortex/docs/workflows.md, "When a run fails".'
+              echo 'What each failure means and what to do about it: nexus/docs/workflows.md, "When a run fails".'
               # A run that failed after computing its report, such as one whose
               # pull request GitHub refused, still delivers the report here.
               if [ -s "$report" ]; then
@@ -133,6 +133,6 @@ jobs:
 
           if [ "$status" -ne 0 ]; then
             message=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1 || true)
-            echo "::error title=Cortex sync $SYNC_UPSTREAM failed::$(escape "${message:-no message, exit status $status}") See cortex/docs/workflows.md, \"When a run fails\"."
+            echo "::error title=Nexus sync $SYNC_UPSTREAM failed::$(escape "${message:-no message, exit status $status}") See nexus/docs/workflows.md, \"When a run fails\"."
             exit "$status"
           fi
