@@ -1,0 +1,1 @@
+bin/backends/herdr.sh	nexus:IP8	Hook that sends the adapter's workspace commands through nexus/bin/nexus-herdr-labels-lib.sh, so herdr shows a home's workspace as nexus or archon-<id> while the original's code goes on finding it by the original's label, under either name	nexus/tests/herdr-labels.test.sh

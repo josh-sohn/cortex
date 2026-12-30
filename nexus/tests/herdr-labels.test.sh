@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+# nexus/tests/herdr-labels.test.sh - integration point IP8: the names Nexus
+# gives the herdr workspaces of its homes, and the command that renames one.
+#
+# Run from the repository root: bash nexus/tests/herdr-labels.test.sh
+# Offline. Prints one line per case and stops at the first that fails.
+#
+# What these cases protect is a running installation: a home's workspace is
+# found by its label, so a home that looked for the new name alone would make a
+# second workspace and lose sight of its sessions. They run the real adapter,
+# bin/backends/herdr.sh, and the real command against the stand-in for herdr of
+# nexus/tests/herdr-lib.sh. No herdr runs, and every home is temporary.
+set -u
+
+# shellcheck source=tests/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../tests/lib.sh"
+# shellcheck source=nexus/tests/herdr-lib.sh
+. "$ROOT/nexus/tests/herdr-lib.sh"
+
+TMP_ROOT=$(fm_test_tmproot nexus-herdr-labels)
+TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
+COMMAND=$ROOT/nexus/bin/nexus-herdr-labels.sh
+TOKEN=AbCdEfGhIjKlMnOpQrStUv
+unset HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH HERDR_SESSION
+
+# world <name>: a fresh stand-in with no workspace; sets WORLD.
+world() {
+  WORLD=$TMP_ROOT/$1
+  herdr_stand_in "$WORLD"
+}
+
+# home <name> [<second mate's id> [<launching home>]]: a home on this code;
+# sets HOME_DIR.
+home() {
+  HOME_DIR=$WORLD/homes/$1
+  mkdir -p "$HOME_DIR/bin/backends" "$HOME_DIR/nexus/bin"
+  cp "$ROOT/bin/backends/herdr.sh" "$HOME_DIR/bin/backends/"
+  cp "$ROOT/nexus/bin/nexus-herdr-labels-lib.sh" "$HOME_DIR/nexus/bin/"
+  [ "$#" -lt 2 ] || printf '%s\n' "$2" > "$HOME_DIR/.fm-secondmate-home"
+  [ "$#" -lt 3 ] || printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' "$3" > "$HOME_DIR/.fm-secondmate-parent"
+}
+
+seed() { herdr_seed "$WORLD" "$@"; }
+shown() { herdr_shown "$WORLD"; }
+in_world() { env PATH="$WORLD/bin:$PATH" "$@"; }
+
+# adapter <home> <script> [<argument>...]: shell code run with the adapter
+# loaded, from the code root CODE, for that home.
+CODE=$ROOT
+adapter() {
+  local at=$1 script=$2
+  shift 2
+  # shellcheck disable=SC2016 # expanded by the shell the adapter runs in
+  in_world env FM_HOME="$at" "$BASH" -c '. "$0/bin/backends/herdr.sh"; '"$script" "$CODE" "$@"
+}
+
+# container <home>: the workspace a launch into that home's own container gets.
+container() {
+  local answer
+  answer=$(adapter "$1" 'fm_backend_herdr_container_ensure /tmp other-home') || return 1
+  answer=${answer%%$'\t'*}
+  printf '%s' "${answer#*:}"
+}
+
+relabel() { in_world "$BASH" "$COMMAND" "$@" 2>&1; }
+
+test_a_fresh_home_gets_the_new_name() {
+  world fresh
+  home main
+  container "$HOME_DIR" >/dev/null || fail "no container for the primary"
+  home mate bugs-b2
+  container "$HOME_DIR" >/dev/null || fail "no container for the second mate"
+  assert_equals "new-ws-1=nexus new-ws-2=archon-bugs-b2" "$(shown)" "the workspaces made"
+  assert_equals new-ws-2 "$(container "$HOME_DIR")" "a second launch into the second mate's home"
+  pass "a home without a workspace gets one named nexus, a second mate's home one named archon-<id>, and the next launch finds it"
+}
+
+test_every_order_of_the_changeover_is_safe() {
+  local order step at id before
+  for order in 'alpha main bravo' 'main bravo alpha'; do
+    world "order-${order// /-}"
+    home main
+    home alpha alpha-a1 "$WORLD/homes/main"
+    home bravo bravo-b2 "$WORLD/homes/main"
+    seed w1 firstmate
+    seed w2 2ndmate-alpha-a1
+    seed w3 2ndmate-bravo-b2
+    seed w4 "└ job · p:$TOKEN"
+    before=$(jq -c '[.tabs, .panes]' "$WORLD/model.json")
+    for step in none $order; do
+      if [ "$step" != none ]; then
+        at=$(shown)
+        assert_contains "$(relabel "$WORLD/homes/$step")" "would rename workspace " "$order, $step: the dry run"
+        assert_equals "$at" "$(shown)" "$order, $step: the workspaces after the dry run"
+        assert_contains "$(relabel "$WORLD/homes/$step" --apply)" "way back: herdr workspace rename " "$order, $step: the rename"
+        assert_contains "$(relabel "$WORLD/homes/$step" --apply)" "nothing to rename" "$order, $step: the second run"
+      fi
+      for id in main=w1 alpha=w2 bravo=w3; do
+        assert_equals "${id#*=}" "$(container "$WORLD/homes/${id%=*}")" "$order, after $step: the workspace of ${id%=*}"
+        assert_equals "default:${id#*=}:p1"$'\t'fm-job "$(adapter "$WORLD/homes/${id%=*}" 'fm_backend_herdr_list_live default')" "$order, after $step: the live tasks of ${id%=*}"
+      done
+    done
+    assert_equals "w1=nexus w2=archon-alpha-a1 w3=archon-bravo-b2 w4=└ job · p:$TOKEN" "$(shown)" "$order: the names at the end"
+    assert_equals "$before" "$(jq -c '[.tabs, .panes]' "$WORLD/model.json")" "$order: the tabs and panes"
+    assert_no_grep 'workspace create' "$WORLD/herdr-log" "$order: a second workspace was made"
+    assert_equals 3 "$(grep -c 'workspace rename' "$WORLD/herdr-log")" "$order: the renames herdr was asked for"
+  done
+  pass "in any order, and after every step, each home finds its own workspace and tasks under either name, and only the command renames, once"
+}
+
+# A task's own workspace is tied to its parent by the parent's label, which
+# the task's record keeps in upstream's form.
+test_a_task_workspace_keeps_its_parent() {
+  local name
+  # shellcheck disable=SC2016 # expanded by the shell the adapter runs in
+  local bound='parent=$(fm_backend_herdr_projection_parent_workspace_exact default "$(fm_backend_herdr_workspace_label)") &&
+    fm_backend_herdr_projection_live_binding_matches default "$1" w2 w2:t1 w2:p1 "$parent" firstmate "└ job · p:$1" fm-job'
+  for name in firstmate nexus; do
+    world "parent-$name"
+    home main
+    seed w1 "$name"
+    seed w2 "└ job · p:$TOKEN"
+    seed w3 archon-alpha
+    adapter "$HOME_DIR" "$bound" "$TOKEN" || fail "under $name the task workspace lost its parent"
+    assert_equals "firstmate └ job · p:$TOKEN 2ndmate-alpha" "$(adapter "$HOME_DIR" 'fm_backend_herdr_cli default workspace list' | jq -r '[.result.workspaces[].label] | join(" ")')" "the names upstream's code reads under $name"
+  done
+  pass "a task workspace made under the old name still belongs to its parent under the new one, and its own label passes through unchanged"
+}
+
+test_two_candidates_are_refused() {
+  local out
+  world both
+  home main
+  seed w1 firstmate
+  seed w2 nexus
+  out=$(container "$HOME_DIR" 2>&1) && fail "a launch chose between two workspaces: $out"
+  assert_contains "$out" "(w1 w2)" "the launch does not name both"
+  out=$(relabel "$HOME_DIR" --apply) && fail "the command chose between two workspaces: $out"
+  assert_contains "$out" "w1 firstmate, w2 nexus" "the command does not name both"
+  assert_equals "w1=firstmate w2=nexus" "$(shown)" "the workspaces"
+  pass "two workspaces that carry the two names of one home are refused by a launch and by the command, which name both"
+}
+
+test_a_home_on_older_code_keeps_the_old_name() {
+  local out half
+  for half in library adapter; do
+    world "older-$half"
+    home main
+    home mate bugs-b2 "$WORLD/homes/main"
+    case $half in
+      library) rm "$HOME_DIR/nexus/bin/nexus-herdr-labels-lib.sh" ;;
+      adapter) printf '# an adapter without the hook\n' > "$HOME_DIR/bin/backends/herdr.sh" ;;
+    esac
+    container "$HOME_DIR" >/dev/null || fail "no container for a home on older code"
+    assert_equals "new-ws-1=2ndmate-bugs-b2" "$(shown)" "the workspace made for a home whose $half is older"
+    out=$(relabel "$HOME_DIR" --apply) && fail "the command renamed the workspace of a home on older code: $out"
+    assert_contains "$out" "$HOME_DIR does not know" "the refusal does not name the home"
+
+    home mate bugs-b2 "$WORLD/homes/main"
+    rm "$WORLD/homes/main/nexus/bin/nexus-herdr-labels-lib.sh"
+    out=$(relabel "$HOME_DIR" --apply) && fail "the command renamed a workspace its launching home would not find: $out"
+    assert_contains "$out" "$WORLD/homes/main, which launches this second mate" "the refusal does not name the launching home"
+    assert_equals "new-ws-1=2ndmate-bugs-b2" "$(shown)" "the workspace after the refusals"
+  done
+  pass "a home on older code gets the only name its code can find, and the command refuses it, and a second mate whose launching home is on older code"
+}
+
+test_without_the_layer_every_name_is_upstreams() {
+  world plain
+  mkdir -p "$WORLD/code"
+  cp -R "$ROOT/bin" "$WORLD/code/bin"
+  home main
+  CODE=$WORLD/code
+  container "$HOME_DIR" >/dev/null || fail "no container for the primary"
+  home mate bugs-b2
+  container "$HOME_DIR" >/dev/null || fail "no container for the second mate"
+  seed w9 nexus
+  assert_equals "$(in_world herdr workspace list)" "$(adapter "$HOME_DIR" 'fm_backend_herdr_cli default workspace list')" "herdr's answer"
+  CODE=$ROOT
+  assert_equals "new-ws-1=firstmate new-ws-2=2ndmate-bugs-b2 w9=nexus" "$(shown)" "the workspaces made"
+  pass "with nexus/ absent the adapter names, finds and lists workspaces exactly as upstream's"
+}
+
+test_the_command_says_what_it_cannot_do() {
+  local out code
+  world failures
+  home main
+  assert_contains "$(relabel "$HOME_DIR" --apply)" "no workspace in herdr session default" "a home without a workspace"
+  seed w1 firstmate
+  touch "$WORLD/rename-fails"
+  out=$(relabel "$HOME_DIR" --apply) && fail "a failed rename was reported as done: $out"
+  assert_contains "$out" "did not rename workspace w1" "the failed rename"
+  touch "$WORLD/down"
+  out=$(relabel "$HOME_DIR") && fail "an unreadable session was accepted: $out"
+  assert_contains "$out" "cannot read the workspaces" "the unreadable session"
+  assert_equals "w1=firstmate" "$(shown)" "the workspaces"
+  for out in '' "$TMP_ROOT/absent" "$HOME_DIR --aply" "$HOME_DIR $HOME_DIR"; do
+    # shellcheck disable=SC2086 # each word is one argument
+    relabel $out >/dev/null
+    code=$?
+    expect_code 2 "$code" "the arguments '$out'"
+  done
+  pass "the command says when there is nothing to rename, when herdr fails and when its arguments are wrong, and renames nothing"
+}
+
+test_a_fresh_home_gets_the_new_name
+test_every_order_of_the_changeover_is_safe
+test_a_task_workspace_keeps_its_parent
+test_two_candidates_are_refused
+test_a_home_on_older_code_keeps_the_old_name
+test_without_the_layer_every_name_is_upstreams
+test_the_command_says_what_it_cannot_do

@@ -70,11 +70,12 @@ The folder may hold other files that no script reads, such as the review instruc
 
 The three `NEXUS_PRIVATE_*` and `NEXUS_QUALITY_DIR` variables exist so that tests never read a real home or private folder.
 
-Nexus scripts also honor four of Firstmate's variables, with Firstmate's meaning:
+Nexus scripts also honor four of Firstmate's variables and one of herdr's, with the meaning they have there:
 
 - `FM_HOME`, the home a script acts on: the doctor, the status command, the fleet command, the quality script, the launch hook and the update notice fix read it, and the launcher refuses to start when it names another home than its own; for the fleet command it is the home whose machine list and record of reached machines are used.
 - `FM_ROOT_OVERRIDE`, the code root: the doctor, the status command and the fleet command.
 - `FM_CONFIG_OVERRIDE`, the home's config folder: the quality script, the launch hook and the update notice fix.
+- `HERDR_SESSION`, the herdr session: `nexus herdr-labels` looks in it for the home's workspace, as a launch does, and in `default` without it.
 - `FM_SUPERVISION_HANDOFF_RETRY_SECONDS`, how often Firstmate's hand-back owner rings the primary again: the error pause reads it at a turn end that follows a failed turn and exports a longer one to what that turn end starts, never a shorter one; see [error pause](error-pause.md#with-firstmates-acknowledged-hand-back).
 
 ### For the tests

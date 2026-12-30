@@ -50,6 +50,9 @@
 #              stand-in, so there is no cutover, and the doctor, the update
 #              notice, the update and the status report all follow its origin
 #
+# The two steps that name the homes' herdr workspaces run against the stand-in
+# for herdr of nexus/tests/herdr-lib.sh, put on the PATH for them alone.
+#
 # Not rehearsed: restarting live second mates (the installations have none, so
 # no terminal session is involved), a second-mate home on another machine, and
 # the branch rule on the hosted Nexus repository.
@@ -83,6 +86,8 @@ fi
 
 # shellcheck source=nexus/tests/cutover-rehearsal-fixture.sh
 . "$ROOT/nexus/tests/cutover-rehearsal-fixture.sh"
+# shellcheck source=nexus/tests/herdr-lib.sh
+. "$ROOT/nexus/tests/herdr-lib.sh"
 
 FAILURES=0
 CASE_ERRORS=
@@ -1031,6 +1036,36 @@ test_second_mate_home_with_an_uncommitted_edit_is_left_alone() {
   finish "a second-mate home with an uncommitted edit to a tracked file is skipped and named, its edit is untouched, and it follows again once a person has dealt with the edit"
 }
 
+test_the_homes_workspaces_get_the_names_herdr_shows() {
+  local stand_in=$WORLD/herdr home id before back
+  on_page second-mates
+  herdr_stand_in "$stand_in"
+  herdr_seed "$stand_in" w-primary firstmate
+  for id in $REHEARSAL_MATES; do
+    herdr_seed "$stand_in" "w-$id" "2ndmate-$id"
+  done
+  for id in linked primary clone slot; do
+    home=$(primary_of main)
+    [ "$id" = primary ] || home=$(mate_home main "$id")
+    before=$(herdr_shown "$stand_in")
+    step main labels-look "ONE_HOME=$home" "PATH=$stand_in/bin:$PATH"
+    expect "$id: looking: exit $RC" [ "$RC" -eq 0 ]
+    expect "$id: it names the workspace" has "$OUT" "w-$id "
+    expect "$id: looking renamed nothing" [ "$(herdr_shown "$stand_in")" = "$before" ]
+    step main labels-rename "ONE_HOME=$home" "PATH=$stand_in/bin:$PATH"
+    expect "$id: renaming: exit $RC" [ "$RC" -eq 0 ]
+    expect "$id: it says so" has "$OUT" "renamed workspace w-$id "
+  done
+  before=$(herdr_shown "$stand_in")
+  expect "every home has its name: $before" \
+    [ "$before" = "w-primary=nexus w-linked=archon-linked w-clone=archon-clone w-slot=archon-slot" ]
+  back=$(printf '%s\n' "$OUT" | sed -n 's/^way back: //p')
+  typed "$home" env "PATH=$stand_in/bin:$PATH" bash -c "$back"
+  expect "the way back it printed gives the last one its old label" \
+    [ "$(herdr_shown "$stand_in")" = "${before/archon-slot/2ndmate-slot}" ]
+  finish "the page's two blocks name the workspace of the primary and of every kind of second-mate home, looking first changes nothing, and the printed way back undoes it"
+}
+
 # --- maintenance and an upstream update, in a development copy ----------------
 # (nexus/docs/maintenance.md and nexus/docs/upstream-review.md)
 
@@ -1743,6 +1778,7 @@ test_activation_touches_nothing_else_and_can_be_undone
 test_second_mate_homes_are_checked_and_a_lagging_one_catches_up
 test_second_mate_home_that_diverged_keeps_its_commits
 test_second_mate_home_with_an_uncommitted_edit_is_left_alone
+test_the_homes_workspaces_get_the_names_herdr_shows
 rehearsal_build_review
 test_a_new_part_is_held_to_its_lines_by_the_registry_tests
 test_a_clean_update_from_the_original_is_merged_locally_and_tested
