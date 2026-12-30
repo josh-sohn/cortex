@@ -33,7 +33,7 @@ world() {
 # sets HOME_DIR.
 home() {
   HOME_DIR=$WORLD/homes/$1
-  mkdir -p "$HOME_DIR/bin/backends" "$HOME_DIR/nexus/bin"
+  mkdir -p "$HOME_DIR/state" "$HOME_DIR/bin/backends" "$HOME_DIR/nexus/bin"
   cp "$ROOT/bin/backends/herdr.sh" "$HOME_DIR/bin/backends/"
   cp "$ROOT/nexus/bin/nexus-herdr-labels-lib.sh" "$HOME_DIR/nexus/bin/"
   [ "$#" -lt 2 ] || printf '%s\n' "$2" > "$HOME_DIR/.fm-secondmate-home"
@@ -165,6 +165,47 @@ test_a_home_on_older_code_keeps_the_old_name() {
   pass "a home on older code gets the only name its code can find, and the command refuses it, and a second mate whose launching home is on older code"
 }
 
+# Upstream's real-herdr tests name no home, so the adapter falls back to the
+# folder its code is in.
+test_a_checkout_that_is_no_home_keeps_the_old_name() {
+  local code out folder
+  # shellcheck disable=SC2016 # expanded by the shell the adapter runs in
+  local launch='. "$0/bin/backends/herdr.sh"; fm_backend_herdr_container_ensure /tmp other-home'
+  for folder in checkout home; do
+    world "no-home-$folder"
+    code=$WORLD/code
+    mkdir -p "$code"
+    cp -R "$ROOT/bin" "$ROOT/nexus" "$code/"
+    [ "$folder" = checkout ] || mkdir "$code/state"
+    in_world env -u FM_HOME -u FM_ROOT_OVERRIDE "$BASH" -c "$launch" "$code" >/dev/null || fail "no container for a $folder"
+    case $folder in
+      checkout)
+        assert_equals new-ws-1=firstmate "$(shown)" "the workspace made from a checkout"
+        out=$(relabel "$code" --apply) && fail "the command renamed a workspace for a checkout: $out"
+        assert_contains "$out" "$code is not a home" "the refusal does not say why"
+        assert_equals new-ws-1=firstmate "$(shown)" "the workspace after the refusal"
+        ;;
+      home) assert_equals new-ws-1=nexus "$(shown)" "the workspace made from a home's own folder" ;;
+    esac
+  done
+  pass "a checkout that is nobody's home keeps the original's name and the command refuses it, while a home that is its own code folder gets the new one"
+}
+
+# An aborted launch reads the workspaces in its exit trap before it closes
+# what it made. A `return` without a value answers there with the status from
+# before the trap in some versions of bash, 5.2 among them but not 3.2 or 5.3,
+# so only such a version can fail this case for that reason.
+test_an_exit_trap_gets_herdrs_own_status() {
+  # shellcheck disable=SC2016 # expanded by the shell the adapter runs in
+  local script='trap '\''fm_backend_herdr_cli default workspace list >/dev/null 2>&1 && echo read || echo failed'\'' EXIT; exit "$1"'
+  world trap
+  home main
+  assert_equals read "$(adapter "$HOME_DIR" "$script" 1)" "the list, read while a failed launch ends"
+  touch "$WORLD/down"
+  assert_equals failed "$(adapter "$HOME_DIR" "$script" 0)" "the list herdr did not give, while a launch that worked ends"
+  pass "a workspace command run in an exit trap answers with herdr's status, not with the status the shell is ending with"
+}
+
 test_without_the_layer_every_name_is_upstreams() {
   world plain
   mkdir -p "$WORLD/code"
@@ -208,5 +249,7 @@ test_every_order_of_the_changeover_is_safe
 test_a_task_workspace_keeps_its_parent
 test_two_candidates_are_refused
 test_a_home_on_older_code_keeps_the_old_name
+test_a_checkout_that_is_no_home_keeps_the_old_name
+test_an_exit_trap_gets_herdrs_own_status
 test_without_the_layer_every_name_is_upstreams
 test_the_command_says_what_it_cannot_do

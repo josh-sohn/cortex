@@ -20,6 +20,7 @@
 # HERDR_SESSION, or `default`.
 #
 # It refuses, and changes nothing, when:
+#   - the folder is not a home, which it tells by the state folder;
 #   - the home's folder does not hold code that knows the names, or, for a
 #     second mate, the folder of the home that launches it does not: that code
 #     would not find the renamed workspace and would make a second one. A
@@ -75,6 +76,7 @@ FM_HOME=$(CDPATH='' cd -- "$HOME_ARG" 2>/dev/null && pwd -P) || die_usage "$HOME
 # shellcheck source=bin/fm-secondmate-parent-lib.sh
 . "$CODE_ROOT/bin/fm-secondmate-parent-lib.sh"
 
+[ -d "$FM_HOME/state" ] || refuse "$FM_HOME is not a home: it has no state folder"
 nexus_herdr_labels_home "$FM_HOME" ||
   refuse "the code in $FM_HOME does not know Nexus's names; update that home first"
 if [ -f "$FM_HOME/$FM_BACKEND_HERDR_SECONDMATE_MARKER" ]; then

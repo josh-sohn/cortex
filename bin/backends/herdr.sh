@@ -384,7 +384,7 @@ fm_backend_herdr_workspace_label() {
 fm_backend_herdr_cli() {  # <session> <herdr-subcommand-and-args...>
   local session=$1 rc=0 err failed_bin selected_bin client_bin
   shift
-  [ -z "${NEXUS_HERDR_LABELS:-}" ] || [ "${1:-}" != workspace ] || { nexus_herdr_labels_workspace "$session" "$@"; return; } # nexus:IP8
+  [ -z "${NEXUS_HERDR_LABELS:-}" ] || [ "${1:-}" != workspace ] || { nexus_herdr_labels_workspace "$session" "$@"; return $?; } # nexus:IP8
   client_bin=$(fm_backend_herdr_cli_client "$session")
   # stderr is buffered (stdout streams untouched) so a protocol_mismatch
   # refusal can be recognized and retried once on a compatible client; see
