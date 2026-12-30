@@ -39,7 +39,7 @@ New scripts are `nexus/bin/nexus-<name>.sh`, new settings start with `nexus-`, a
 | Skill names that contain Firstmate: `firstmate-calm`, `firstmate-codexapp`, `firstmate-coding-guidelines`, `firstmate-orca`, `firstmate-self-repo` and the legacy update command `updatefirstmate` | `.agents/skills/` and `.claude/mods/` | They are named in `AGENTS.md`'s load triggers, in other skills and in charters, and `updatefirstmate` stays as the alias of `updatenexus` so both names reach the same updater and the same settings file. |
 | Upstream's `README.md`, its translations, and the rest of upstream's prose under `docs/`, `CONTRIBUTING.md` and skill descriptions | The repository root, `docs/` and `.agents/skills/` | Upstream rewrites these often and in twelve languages, so Nexus leaves them as upstream's guide to everything it inherits and puts its own landing page in `.github/README.md`, which GitHub shows first. |
 | Messages and help text printed by scripts in `bin/`, and the test assertions that check them | `bin/` and `tests/` | The tests assert the exact text and the owner reads outcomes in chat rather than in script output, so renaming them would add merge conflicts and change nothing anyone reads. |
-| The crew vocabulary: captain, first mate, second mate, crewmate, ship and scout | `AGENTS.md`, the skills and generated worker instructions | The terms are what the contract, the skills and the scripts are written in. Only chat with the owner differs: there the product is Nexus, a worker is a probe and a scout is an observer, while the owner stays "captain" and each second mate keeps its own name. |
+| The crew vocabulary: captain, first mate, second mate, crewmate, ship and scout | `AGENTS.md`, the skills and generated worker instructions | The terms are what the contract, the skills and the scripts are written in. Only chat with the owner differs: there the product is Nexus, the owner is addressed as "Hierarch", a worker is a probe and a scout is an observer, while each second mate keeps its own name. |
 
 ## The identity section in `AGENTS.md`
 
@@ -49,7 +49,7 @@ Claude Code reads that file through the import line in `CLAUDE.md` and Pi reads 
 
 The section is appended at the very end and begins with the marker line `<!-- nexus:IP2 - keep this section last -->`.
 Appended text conflicts least with upstream's frequent edits, and if a harness ever truncates the file, the product name is the only thing lost.
-It adds eleven lines to the always-loaded instructions: 1,035 bytes and 173 words, counting the blank line before the marker.
+It adds twelve lines to the always-loaded instructions: 1,215 bytes and 205 words, counting the blank line before the marker.
 
 When an upstream merge touches the end of `AGENTS.md`, keep upstream's text byte for byte and the Nexus section after it.
 [`nexus/tests/identity.test.sh`](../tests/identity.test.sh) checks that the marker appears exactly once and opens the file's last section, that everything above it is upstream's file unchanged, and that `LICENSE` is upstream's file unchanged.
