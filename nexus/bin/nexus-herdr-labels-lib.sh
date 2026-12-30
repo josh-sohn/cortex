@@ -16,8 +16,9 @@
 #     that home's own folder holds this layer, whichever home launches it. A
 #     home on older code, or a home folder without code such as a lab home,
 #     keeps upstream's label, which is the only one its code can find. So does
-#     a checkout that is nobody's home, which has no state folder: upstream's
-#     tests fall back to one, and it must not take the primary's name.
+#     a call whose environment names no home in FM_HOME: every launch names
+#     one, while upstream's tests fall back to the checkout they run from,
+#     which must not take the primary's name.
 #   - Listing. Each of Nexus's labels reads as upstream's. A workspace is
 #     therefore found under either name, a second one is never made because the
 #     name differs, and two workspaces that carry the two names of one home
@@ -32,9 +33,9 @@
 # Functions, bash 3.2 compatible and safe under `set -eu`:
 #   nexus_herdr_labels_name <upstream's label>
 #       prints Nexus's label for it, or any other text as it is.
-#   nexus_herdr_labels_home <folder>
-#       0 when that folder is a home whose code holds this layer: a state
-#       folder, this file, and an adapter that calls it.
+#   nexus_herdr_labels_home <home>
+#       0 when that home's folder holds this layer: this file, and an adapter
+#       that calls it.
 #   nexus_herdr_labels_workspace <session> workspace <argument>...
 #       the hook: runs that herdr command through fm_backend_herdr_cli with the
 #       labels translated, and returns its status. The line that calls it
@@ -67,9 +68,8 @@ nexus_herdr_labels_name() {  # <upstream's label>
   esac
 }
 
-nexus_herdr_labels_home() {  # <folder>
-  [ -d "$1/state" ] &&
-    [ -f "$1/nexus/bin/nexus-herdr-labels-lib.sh" ] &&
+nexus_herdr_labels_home() {  # <home>
+  [ -f "$1/nexus/bin/nexus-herdr-labels-lib.sh" ] &&
     grep -q -F nexus_herdr_labels_workspace "$1/bin/backends/herdr.sh" 2>/dev/null
 }
 
@@ -99,7 +99,8 @@ nexus_herdr_labels_workspace() {  # <session> workspace <argument>...
     create)
       own=$(fm_backend_herdr_workspace_label)
       for arg in "$@"; do
-        if [ "$previous" = --label ] && [ "$arg" = "$own" ] && nexus_herdr_labels_home "$FM_HOME"; then
+        # The adapter sets FM_HOME itself when nobody named a home, but does not export it.
+        if [ "$previous" = --label ] && [ "$arg" = "$own" ] && printenv FM_HOME >/dev/null && nexus_herdr_labels_home "$FM_HOME"; then
           arg=$(nexus_herdr_labels_name "$own")
         fi
         args+=("$arg")

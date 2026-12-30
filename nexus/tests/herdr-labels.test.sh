@@ -165,30 +165,37 @@ test_a_home_on_older_code_keeps_the_old_name() {
   pass "a home on older code gets the only name its code can find, and the command refuses it, and a second mate whose launching home is on older code"
 }
 
-# Upstream's real-herdr tests name no home, so the adapter falls back to the
-# folder its code is in.
-test_a_checkout_that_is_no_home_keeps_the_old_name() {
-  local code out folder
+# Two of upstream's real-herdr tests name no home, so the adapter falls back to
+# the folder its code is in. A state folder there says nothing: the tests that
+# ran before leave one behind.
+test_a_call_that_names_no_home_keeps_the_old_name() {
+  local caller out want
   # shellcheck disable=SC2016 # expanded by the shell the adapter runs in
-  local launch='. "$0/bin/backends/herdr.sh"; fm_backend_herdr_container_ensure /tmp other-home'
-  for folder in checkout home; do
-    world "no-home-$folder"
-    code=$WORLD/code
-    mkdir -p "$code"
-    cp -R "$ROOT/bin" "$ROOT/nexus" "$code/"
-    [ "$folder" = checkout ] || mkdir "$code/state"
-    in_world env -u FM_HOME -u FM_ROOT_OVERRIDE "$BASH" -c "$launch" "$code" >/dev/null || fail "no container for a $folder"
-    case $folder in
-      checkout)
-        assert_equals new-ws-1=firstmate "$(shown)" "the workspace made from a checkout"
-        out=$(relabel "$code" --apply) && fail "the command renamed a workspace for a checkout: $out"
-        assert_contains "$out" "$code is not a home" "the refusal does not say why"
-        assert_equals new-ws-1=firstmate "$(shown)" "the workspace after the refusal"
+  local load='. "$0/bin/fm-backend.sh"; fm_backend_source herdr; '
+  for caller in nobody environment launch; do
+    world "named-by-$caller"
+    mkdir -p "$WORLD/code/state"
+    cp -R "$ROOT/bin" "$ROOT/nexus" "$WORLD/code/"
+    want=nexus
+    # shellcheck disable=SC2016 # expanded by the shell the adapter runs in
+    case $caller in
+      nobody)
+        want=firstmate
+        in_world env -u FM_HOME -u FM_ROOT_OVERRIDE "$BASH" -c "$load"'fm_backend_herdr_container_ensure /tmp other-home' "$WORLD/code"
         ;;
-      home) assert_equals new-ws-1=nexus "$(shown)" "the workspace made from a home's own folder" ;;
-    esac
+      environment)
+        in_world env -u FM_ROOT_OVERRIDE FM_HOME="$WORLD/code" "$BASH" -c "$load"'fm_backend_herdr_container_ensure /tmp other-home' "$WORLD/code"
+        ;;
+      launch) # as bin/fm-spawn.sh names the home, for the one call
+        in_world env -u FM_HOME -u FM_ROOT_OVERRIDE "$BASH" -c "$load"'answer=$(FM_HOME="$0" fm_backend_herdr_container_ensure /tmp other-home)' "$WORLD/code"
+        ;;
+    esac >/dev/null || fail "no container for a home named by $caller"
+    assert_equals "new-ws-1=$want" "$(shown)" "the workspace made for a home named by $caller"
   done
-  pass "a checkout that is nobody's home keeps the original's name and the command refuses it, while a home that is its own code folder gets the new one"
+  rm -r "$WORLD/code/state"
+  out=$(relabel "$WORLD/code" --apply) && fail "the command took a folder without state for a home: $out"
+  assert_contains "$out" "$WORLD/code is not a home" "the refusal does not say why"
+  pass "a call that names no home keeps the original's name, a home named in the environment or for the one call gets the new one, and the command refuses a folder that is no home"
 }
 
 # An aborted launch reads the workspaces in its exit trap before it closes
@@ -249,7 +256,7 @@ test_every_order_of_the_changeover_is_safe
 test_a_task_workspace_keeps_its_parent
 test_two_candidates_are_refused
 test_a_home_on_older_code_keeps_the_old_name
-test_a_checkout_that_is_no_home_keeps_the_old_name
+test_a_call_that_names_no_home_keeps_the_old_name
 test_an_exit_trap_gets_herdrs_own_status
 test_without_the_layer_every_name_is_upstreams
 test_the_command_says_what_it_cannot_do
