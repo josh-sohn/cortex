@@ -51,6 +51,10 @@
 # shell: /usr/bin:/bin:/usr/sbin:/sbin, then each of /opt/homebrew/bin,
 # /usr/local/bin, /home/linuxbrew/.linuxbrew/bin, /run/current-system/sw/bin
 # and /nix/var/nix/profiles/default/bin that exists.
+# Of the caller's other variables only HOME and SSH_ORIGINAL_COMMAND are read.
+# The rest are dropped first, because the bounding library runs in this shell
+# and not in a view's clean environment: it takes a scratch folder and a
+# mechanism from variables, and so does the perl it may run.
 #
 # The level decides what crosses, and it is set on this machine only: the
 # request cannot raise it.
@@ -100,6 +104,13 @@
 # Exit status: 0 the request was served, whatever each view returned;
 # 2 refused, or a usage error.
 set -u
+# Before any variable of this script's own is set, so none of them is dropped.
+for NAME in $(compgen -e); do
+  case $NAME in
+    PATH | HOME | SSH_ORIGINAL_COMMAND) ;;
+    *) unset "$NAME" 2> /dev/null || : ;; # a shell's own read-only one stays
+  esac
+done
 LC_ALL=C
 export LC_ALL
 

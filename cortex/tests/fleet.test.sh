@@ -565,7 +565,9 @@ expect "no state folder: no view ran" equal "$(ran stateless)" ""
 finish automated "a folder that is not a home, or has no state folder, is refused before any view runs and nothing is created"
 
 # 7. From a bare non-interactive shell with a minimal PATH, with nothing of
-# the caller's environment reaching a view.
+# the caller's environment reaching a view. The hostile call asks the bounding
+# library for the mechanism every host has that needs a scratch file, and
+# names a scratch folder that is not there.
 TRAP=$TMP_ROOT/trap
 mkdir -p "$TRAP"
 for tool in jq awk sed date head sort python3 perl timeout env; do
@@ -597,6 +599,7 @@ RC=0
 OUT=$(cd / && env -i "HOME=$FAKE_FAR_HOME" "PATH=$FAR_PATH" "SSH_ORIGINAL_COMMAND=$WORD $SAMPLE" \
   "FM_HOME=$HOMES/other" "FM_STATE_OVERRIDE=$HOMES/other/state" "FM_DATA_OVERRIDE=$HOMES/other/data" \
   "FM_ROOT_OVERRIDE=$HOMES/other" FM_SUPERVISION_MODEL=autoarm "TMPDIR=$TMP_ROOT/no-such-folder" \
+  FM_TIMEOUT_MECHANISM_OVERRIDE=bash \
   /bin/sh -c "PATH=$TRAP:\$PATH; export PATH; $GATE $SAMPLE" 2> "$TMP_ROOT/stderr") || RC=$?
 ERR=$(cat "$TMP_ROOT/stderr")
 expect "a hostile environment: exit 0" status_is 0
@@ -604,6 +607,30 @@ expect "a hostile environment: still the sample home's records" equal "$(records
 expect "a hostile environment: no tool of the caller's PATH was used" absent "$CANARY"
 expect "a hostile environment: no view ran in the other home" equal "$(ran other)" ""
 finish automated "the gate works from a bare non-interactive shell with a minimal PATH, alone in a folder of its own, and gives its views a PATH and a home of its own"
+
+# 7b. The library that bounds the views runs in the gate's own shell, so what
+# it could read there is checked by itself, whichever mechanism this host has:
+# a stand-in for it writes down the names of the variables a command it starts
+# would get.
+BOUNDS=$(fake_home bounds)
+cat > "$BOUNDS/bin/fm-timeout-lib.sh" << EOF
+fm_run_timed() {
+  shift
+  env | sed 's/=.*//' >> "$HOMES/bounds.views/variables"
+  "\$@"
+}
+EOF
+RC=0
+OUT=$(env -i "HOME=$FAKE_FAR_HOME" "PATH=$FAR_PATH" "SSH_ORIGINAL_COMMAND=$WORD $BOUNDS" \
+  "TMPDIR=$TMP_ROOT/no-such-folder" FM_TIMEOUT_MECHANISM_OVERRIDE=bash PERL5OPT=-MNo::Such::Module \
+  "PERL5LIB=$TMP_ROOT/no-such-folder" HOME_DIR=/ VIEW_SECONDS=0 /bin/sh -c "$GATE $BOUNDS" 2> "$TMP_ROOT/stderr") || RC=$?
+ERR=$(cat "$TMP_ROOT/stderr")
+expect "exit 0" status_is 0
+expect "nothing on standard error" equal "$ERR" ""
+expect "the three views were read" equal "$(records | grep -c '^view [a-z]* ok$')" 3
+expect "only the gate's own variables, the home folder and the request, beside the shell's _" equal \
+  "$(LC_ALL=C sort -u "$HOMES/bounds.views/variables" | grep -v '^_$' | tr '\n' ' ')" "HOME LC_ALL PATH SSH_ORIGINAL_COMMAND "
+finish simulated "no other variable of the caller's reaches the library that bounds the views"
 
 # 8. The three views themselves never call ssh: with guard stubs first on the
 # PATH they are run directly, as the gate runs them but for the PATH.
