@@ -1,14 +1,14 @@
 # Second-mate migration
 
 **Not yet run on any real installation.**
-Every command block on this page has only been run by the rehearsal, [`cortex/tests/cutover-rehearsal.test.sh`](../tests/cutover-rehearsal.test.sh), against disposable homes in a temporary folder: one second-mate home that is a linked copy of the primary's repository, one that is a separate clone, and one in a worker pool slot.
+Every command block on this page has only been run by the rehearsal, [`nexus/tests/cutover-rehearsal.test.sh`](../tests/cutover-rehearsal.test.sh), against disposable homes in a temporary folder: one second-mate home that is a linked copy of the primary's repository, one that is a separate clone, and one in a worker pool slot.
 The rehearsal has no live session, so everything this page says about a running second mate is read from Firstmate's updater and not from a run.
 
-A second mate keeps its name, its home, its charter and its work when the installation moves to Cortex.
+A second mate keeps its name, its home, its charter and its work when the installation moves to Nexus.
 This page says what moves its home, what has to be done in each home, what never changes, how to check a home, and what to do with one that is behind, has diverged, is in the middle of a task or lives on another machine.
 
 It covers the time from the cutover on.
-A second mate whose home runs Cortex code while the primary still runs the original is not covered, and three things about it are read from Firstmate's code, `bin/fm-ff-lib.sh` and `bin/fm-home-seed.sh`, and not from a run:
+A second mate whose home runs Nexus code while the primary still runs the original is not covered, and three things about it are read from Firstmate's code, `bin/fm-ff-lib.sh` and `bin/fm-home-seed.sh`, and not from a run:
 
 - The primary compares that home with its own commit before each launch of the second mate and, while it holds the second mate's launch record, at each session start and in each update; it finds the home diverged, moves nothing, and writes a record under `state/.secondmate-update-reconcile/` in the primary.
 - Nothing removes that record when the second mate is retired: only a later comparison that finds the home on the primary's commit clears it.
@@ -20,7 +20,7 @@ A worker's shell has `FM_HOME` exported, naming the home that launched the worke
 
 ## What moves a second-mate home
 
-One thing: the update, run in the primary home, as [`updatecortex`](launcher.md#the-update-command-updatecortex) or its legacy name.
+One thing: the update, run in the primary home, as [`updatenexus`](launcher.md#the-update-command-updatenexus) or its legacy name.
 It moves the primary's code and then every registered local second-mate home, of every kind, in the same pass.
 Nothing is run inside a second mate's home to move its code, and a home has no update source of its own; [cutover](cutover.md#after-the-cutover) owns what each update route does.
 
@@ -38,7 +38,7 @@ Each of these is done once per home, the second mates' homes included, and [acti
 | Per home | Step | Why it is per home |
 | --- | --- | --- |
 | The private pointer and the private skill links | [Step 4](activation.md#step-4-give-a-home-the-private-layer) | The pointer is a file in that home's `config/`, and the links are in that home's `.agents/skills/`. |
-| The switches | [Step 6](activation.md#step-6-create-a-homes-switches) | Each home has its own `config/`. Firstmate copies none of Cortex's settings from the primary, and a switch it does copy belongs in the primary's line. |
+| The switches | [Step 6](activation.md#step-6-create-a-homes-switches) | Each home has its own `config/`. Firstmate copies none of Nexus's settings from the primary, and a switch it does copy belongs in the primary's line. |
 
 The quality mode is not a file in the home: it is a line by home id in the private folder, [step 5](activation.md#step-5-set-the-quality-mode), which a home reads through its pointer.
 
@@ -68,7 +68,7 @@ For the whole installation, the check after every activation step reads all home
 
 <!-- rehearsed: fleet -->
 ```sh
-cortex/bin/cortex doctor
+nexus/bin/nexus doctor
 ```
 
 For one home, with `ONE_HOME` set to its folder:
@@ -82,13 +82,13 @@ git -C "$ONE_HOME" status --porcelain
 
 It prints the home's id and its commit, and nothing more when the checkout is clean.
 The commit is the primary's, which `git rev-parse main` prints in the primary.
-Then read the home's features with the two read-only commands of activation: `cortex-private.sh verify` and the dry run of `cortex-private.sh switches`.
+Then read the home's features with the two read-only commands of activation: `nexus-private.sh verify` and the dry run of `nexus-private.sh switches`.
 
 ## A home that is behind
 
 The doctor fails that home's line and names both commits.
 This happens after a `git pull` typed in the primary, which moves no second-mate home, or when an update skipped the home.
-In a [clone of Cortex](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) it also happens when an update skipped the primary, for an uncommitted edit for example: a home that shares its repository then went ahead of it.
+In a [clone of Nexus](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) it also happens when an update skipped the primary, for an uncommitted edit for example: a home that shares its repository then went ahead of it.
 
 Run the update again, in the primary:
 
@@ -126,7 +126,7 @@ git -C "$ONE_HOME" reset --keep FETCH_HEAD
 
 The branch holds the commits, and the second command moves the checkout to the primary's commit; it refuses to overwrite an uncommitted change.
 Run the update again: the home is current, and the update clears the record of the divergence.
-If the kept commits are a change Cortex should have, deliver them to the Cortex repository the normal way.
+If the kept commits are a change Nexus should have, deliver them to the Nexus repository the normal way.
 
 ## A home in the middle of a task
 
@@ -144,9 +144,9 @@ Prefer a moment when the second mates are between tasks all the same: each live 
 ## A home on another machine
 
 Firstmate's updater does not move a second mate's home on another machine from here.
-That machine runs its own copy of the update, which reads the settings of its own code root, so the home follows Cortex only once that code root has been through the [cutover](cutover.md) as well, with the same Cortex address, or is itself a [clone of Cortex](activation.md#a-machine-or-folder-with-no-firstmate-to-convert).
+That machine runs its own copy of the update, which reads the settings of its own code root, so the home follows Nexus only once that code root has been through the [cutover](cutover.md) as well, with the same Nexus address, or is itself a [clone of Nexus](activation.md#a-machine-or-folder-with-no-firstmate-to-convert).
 
-- Run the cutover on that machine, in its own primary folder, unless that folder is a clone of Cortex.
+- Run the cutover on that machine, in its own primary folder, unless that folder is a clone of Nexus.
 - The private folder is named by a path on the machine, so that machine needs its own copy of it before step 4 of activation.
 - The doctor and the status report skip such a home, because only its own machine can read it; run them there.
 

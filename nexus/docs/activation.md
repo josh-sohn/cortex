@@ -1,21 +1,21 @@
 # Installation and activation
 
 **Not yet run on any real installation.**
-Every command block on this page marked as rehearsed has only been run by the rehearsal, [`cortex/tests/cutover-rehearsal.test.sh`](../tests/cutover-rehearsal.test.sh), against a disposable installation in a temporary folder.
+Every command block on this page marked as rehearsed has only been run by the rehearsal, [`nexus/tests/cutover-rehearsal.test.sh`](../tests/cutover-rehearsal.test.sh), against a disposable installation in a temporary folder.
 The rehearsal reads each such block from this page and runs it as written, and it fails when the page holds a block it did not run.
 Two kinds of step cannot be rehearsed offline, the settings on the hosted repository and the validation pipeline; each such block says so, with the evidence that exists for it.
 
-This page takes a home from the original Firstmate to Cortex with the features its owner chose, one step at a time.
+This page takes a home from the original Firstmate to Nexus with the features its owner chose, one step at a time.
 Each step says what to check before, the exact command, what to read back after, and the way back for that step alone.
 Nothing here is done by a script on its own: every step is a person's decision.
-A machine or folder with no Firstmate to convert starts from [a clone of Cortex](#a-machine-or-folder-with-no-firstmate-to-convert) instead.
+A machine or folder with no Firstmate to convert starts from [a clone of Nexus](#a-machine-or-folder-with-no-firstmate-to-convert) instead.
 
 ## The order
 
 | Step | What it does | Moves | Staged by |
 | --- | --- | --- | --- |
 | 1 | Checks what must exist first | Nothing | - |
-| 2 | The [cutover](cutover.md): the home updates from Cortex | The code of the primary and of every local second-mate home, in one pass | The rehearsal, and code that changes nothing until a home is configured |
+| 2 | The [cutover](cutover.md): the home updates from Nexus | The code of the primary and of every local second-mate home, in one pass | The rehearsal, and code that changes nothing until a home is configured |
 | 3 | Puts the launcher on the PATH | One link on the machine | - |
 | 4 | Gives a home the private layer | One home | Home by home |
 | 5 | Sets the quality mode | One line in the private folder | Home by home, or project by project |
@@ -25,7 +25,7 @@ A machine or folder with no Firstmate to convert starts from [a clone of Cortex]
 
 The code cannot be staged home by home: Firstmate's updater moves every local home in one pass, and a home left behind is the drift an update exists to remove.
 The rollout is staged by feature instead.
-After step 2 every home runs Cortex's code with every Cortex feature off, and such a home behaves as a Firstmate home does.
+After step 2 every home runs Nexus's code with every Nexus feature off, and such a home behaves as a Firstmate home does.
 Each later step turns one thing on in one home, so "one home first" always means: do the step in one home, watch that home through the work named in the step, and only then do the next home.
 
 Work in a plain terminal, in the primary home's folder, unless a step says otherwise.
@@ -36,14 +36,14 @@ A block's variables are named in the text above it; set them before running the 
 
 ## A machine or folder with no Firstmate to convert
 
-Clone the Cortex repository and start a session in the clone.
+Clone the Nexus repository and start a session in the clone.
 Steps 1 and 2 are for a home that is converted and do not apply; steps 3 to 8 do.
 
-Set `CORTEX_URL` to the repository's address and `CLONE_DIR` to the folder to make:
+Set `NEXUS_URL` to the repository's address and `CLONE_DIR` to the folder to make:
 
 <!-- rehearsed: clone -->
 ```sh
-git clone "$CORTEX_URL" "$CLONE_DIR"
+git clone "$NEXUS_URL" "$CLONE_DIR"
 ```
 
 Then set two things in the clone:
@@ -61,39 +61,39 @@ Check, with `FM_HOME` set to the clone's folder:
 
 <!-- rehearsed: clone-check -->
 ```sh
-"$CLONE_DIR/cortex/bin/cortex" doctor
+"$CLONE_DIR/nexus/bin/nexus" doctor
 ```
 
 It must report `0 failed`.
 Its `source`, `address`, `not-original` and `lineage` lines name `origin`, the only remote such a home needs; without the first setting the `pull.ff` line reads `skip`, which is no fault.
-Then start a session in that folder, by hand or with [the launcher](launcher.md#the-launcher-cortex).
+Then start a session in that folder, by hand or with [the launcher](launcher.md#the-launcher-nexus).
 
-Updates arrive with `updatecortex`, as in every Cortex home: the doctor, then Firstmate's updater, which follows `origin` where a home has no `config/self-update-source`.
+Updates arrive with `updatenexus`, as in every Nexus home: the doctor, then Firstmate's updater, which follows `origin` where a home has no `config/self-update-source`.
 
 A clone brings the code and nothing private.
 `config/`, `data/`, `state/` and `projects/` are ignored by git, and a harness's own memory, such as Claude Code's, lives outside the repository, so none of them comes with it.
 
 Three statements of the [cutover](cutover.md) page are about a converted home and differ here:
 
-- If `config/watched-tools.json` watches this installation's own repository, its entry keeps the remote `origin` and names this folder, where step 8 of that page sets `cortex`.
-- The step that closes the push address of `origin` is not applied, because worker copies of this folder carry Cortex work and share its settings; what protects Cortex's `main` is the hosted repository's [rule on that branch](workflows.md#set-up-once-after-publication).
-- A second mate may be created from the worker pool, because a pool copy of this folder is cut from Cortex; update first, so that it starts on the primary's commit.
+- If `config/watched-tools.json` watches this installation's own repository, its entry keeps the remote `origin` and names this folder, where step 8 of that page sets `nexus`.
+- The step that closes the push address of `origin` is not applied, because worker copies of this folder carry Nexus work and share its settings; what protects Nexus's `main` is the hosted repository's [rule on that branch](workflows.md#set-up-once-after-publication).
+- A second mate may be created from the worker pool, because a pool copy of this folder is cut from Nexus; update first, so that it starts on the primary's commit.
 
-That page's [Leave Cortex](cutover.md#leave-cortex) is written for an adopted home and does not apply to a clone, and no runbook covers leaving from a clone.
+That page's [Leave Nexus](cutover.md#leave-nexus) is written for an adopted home and does not apply to a clone, and no runbook covers leaving from a clone.
 
 ## Step 1. What must exist first
 
-- The Cortex repository is published and its `main` branch holds the Cortex code this home will run.
+- The Nexus repository is published and its `main` branch holds the Nexus code this home will run.
 - On that repository, `main` is protected against a direct move, and only merge commits are allowed; [workflows](workflows.md#set-up-once-after-publication) owns those settings, in its steps 1 to 4.
   The two sync workflows stay off, and the repository variable that switches them on stays unset, until [step 7](#step-7-turn-the-two-sync-workflows-on).
-- The rehearsal passes on that code, in a development copy: `bash cortex/tests/cutover-rehearsal.test.sh`.
-- `CORTEX_URL` is set to the repository's address.
+- The rehearsal passes on that code, in a development copy: `bash nexus/tests/cutover-rehearsal.test.sh`.
+- `NEXUS_URL` is set to the repository's address.
 
 Check that the address answers and names the branch:
 
 <!-- rehearsed: published -->
 ```sh
-git ls-remote --exit-code "$CORTEX_URL" refs/heads/main
+git ls-remote --exit-code "$NEXUS_URL" refs/heads/main
 ```
 
 It prints the commit the home will move to.
@@ -110,24 +110,24 @@ That page owns every command of the cutover and of the way back.
 
 <!-- rehearsed: check -->
 ```sh
-cortex/bin/cortex doctor
-cortex/bin/cortex status --offline
+nexus/bin/nexus doctor
+nexus/bin/nexus status --offline
 ```
 
 The doctor passes every `secondmate` line, and the status report's `homes` line counts no home on another commit than the primary; [status](status.md) says what each line means.
 The same block is the check after every later step.
-It checks a home that has been through the cutover or is a clone of Cortex.
+It checks a home that has been through the cutover or is a clone of Nexus.
 In a clone of the original that has not, the doctor prints one `not adopted:` line and exits 3 whatever the step did, so there each step's own read-back is the check; the status report reads such a clone all the same.
 
 - One home first: not possible for this step, as said above.
   What stands in for it is the rehearsal, which runs this cutover from an installed commit you can name, and the fact that the new code is inert until steps 4 to 6.
 - Watch before going on: one ordinary cycle of work with nothing turned on, which is a worker launched and finished, a turn end, and an update check.
   They should look exactly as before.
-- The way back: [roll back a Cortex change](cutover.md#roll-back-a-cortex-change) for one bad change, or [leave Cortex](cutover.md#leave-cortex) for the whole installation.
+- The way back: [roll back a Nexus change](cutover.md#roll-back-a-nexus-change) for one bad change, or [leave Nexus](cutover.md#leave-nexus) for the whole installation.
 
 ### How an update reaches a home, and what it leaves alone
 
-This is what Firstmate's updater does, read from `bin/fm-update.sh` and the `updatefirstmate` procedure at the commit Cortex is built on, and what the rehearsal shows.
+This is what Firstmate's updater does, read from `bin/fm-update.sh` and the `updatefirstmate` procedure at the commit Nexus is built on, and what the rehearsal shows.
 
 - It fast-forwards the tracked files of the primary's checkout and of each registered local second-mate home, and nothing else.
   The rehearsal compares `config/`, `data/`, `state/` and `projects/` of every home before and after, byte for byte.
@@ -144,25 +144,24 @@ This is what Firstmate's updater does, read from `bin/fm-update.sh` and the `upd
 
 ## Step 3. Put the launcher on the PATH
 
-One link per machine, to the primary home's launcher; [launcher](launcher.md#putting-cortex-on-the-path) owns what the link does.
+One link per machine, to the primary home's launcher; [launcher](launcher.md#putting-nexus-on-the-path) owns what the link does.
 Second mates are started by the primary, so this step has no second home.
 
 Before: see what answers to the name now.
 
 <!-- rehearsed: launcher-name -->
 ```sh
-command -v cortex || echo "no cortex on the PATH"
+command -v nexus || echo "no nexus on the PATH"
 ```
 
-If this prints a program that is not a link to a Cortex launcher, another program owns the name.
-Firstmate can run workers on a runtime that is also called `cortex`, and whichever comes first on the PATH answers; [launcher](launcher.md#the-other-cortex) says how the two are kept apart.
-On a machine that uses that runtime, set `LINK_NAME` to another name.
+If this prints a program that is not a link to a Nexus launcher, another program owns the name, and the link needs a different one.
 
-Set `LINK_DIR` to a folder that is on the PATH and `LINK_NAME` to the name, normally `cortex`.
+Set `LINK_DIR` to a folder that is on the PATH and `LINK_NAME` to the name, normally `nexus`.
+Any free name will do except that of [the one worker runtime](launcher.md#the-worker-runtime-named-cortex) the launcher could be taken for.
 
 <!-- rehearsed: launcher-link -->
 ```sh
-ln -s "$PWD/cortex/bin/cortex" "$LINK_DIR/$LINK_NAME"
+ln -s "$PWD/nexus/bin/nexus" "$LINK_DIR/$LINK_NAME"
 ```
 
 After: the link finds its home from any folder.
@@ -191,14 +190,14 @@ It also holds a `skills/` folder, which `link` asks for before it reads the map:
 
 <!-- rehearsed: private-link -->
 ```sh
-cortex/bin/cortex-private.sh link "$ONE_HOME" --private "$PRIVATE_DIR"
+nexus/bin/nexus-private.sh link "$ONE_HOME" --private "$PRIVATE_DIR"
 ```
 
 After:
 
 <!-- rehearsed: private-verify -->
 ```sh
-cortex/bin/cortex-private.sh verify "$ONE_HOME"
+nexus/bin/nexus-private.sh verify "$ONE_HOME"
 ```
 
 It ends with `ok`, lists each skill as `linked`, and reports each link as `hidden` from git.
@@ -216,7 +215,7 @@ rm "$ONE_HOME/.agents/skills/$SKILL"
 
 <!-- rehearsed: private-unlink-pointer -->
 ```sh
-rm "$ONE_HOME/config/cortex-private"
+rm "$ONE_HOME/config/nexus-private"
 ```
 
 `verify` then reports that the home has no private layer.
@@ -240,7 +239,7 @@ Read what applies to a home, in that home's folder, with `HOME_ID` set to `main`
 
 <!-- rehearsed: quality-read -->
 ```sh
-cortex/bin/cortex-quality.sh resolve --home-id "$HOME_ID"
+nexus/bin/nexus-quality.sh resolve --home-id "$HOME_ID"
 ```
 
 It prints `mode=off` and `source=default`.
@@ -280,14 +279,14 @@ The read prints `mode=off` again, from the next launch on.
 ## Step 6. Create a home's switches
 
 A switch is an empty file in a home's `config/` folder; the private folder's `flags` file lists the ones chosen for each home.
-[Private layer](private-layer.md#switches-for-a-home) owns the command and what it refuses, and each switch's own documentation says what it changes: [Firstmate's configuration](../../docs/configuration.md) for Firstmate's, [error pause](error-pause.md), [update notice](update-notice.md) and [fleet](fleet.md#the-second-level-text) for the three Cortex adds.
+[Private layer](private-layer.md#switches-for-a-home) owns the command and what it refuses, and each switch's own documentation says what it changes: [Firstmate's configuration](../../docs/configuration.md) for Firstmate's, [error pause](error-pause.md), [update notice](update-notice.md) and [fleet](fleet.md#the-second-level-text) for the three Nexus adds.
 
 Before: the home passed step 2 and step 4, and `flags` has the line for its id.
 Look first; this creates nothing:
 
 <!-- rehearsed: switches-dry-run -->
 ```sh
-cortex/bin/cortex-private.sh switches "$ONE_HOME"
+nexus/bin/nexus-private.sh switches "$ONE_HOME"
 ```
 
 Every line must read `present` or `would create`.
@@ -296,7 +295,7 @@ A `refused` line names its reason, and while one stands the next command creates
 - A switch the home's code does not read: the home runs a commit that does not know the switch, or the name is wrong.
   A file there would change nothing and look like protection.
 - A switch the primary mirrors into second mates: move it to the primary's line.
-- `supervision-handoff-ack` and `cortex-error-pause` in the same home: allowed only once the home's code carries the change that lets the two work together.
+- `supervision-handoff-ack` and `nexus-error-pause` in the same home: allowed only once the home's code carries the change that lets the two work together.
   Until then give a home one of the two.
   Once the home has updated to code that carries it, the same command creates both.
 
@@ -304,14 +303,14 @@ Then create them:
 
 <!-- rehearsed: switches-apply -->
 ```sh
-cortex/bin/cortex-private.sh switches "$ONE_HOME" --apply
+nexus/bin/nexus-private.sh switches "$ONE_HOME" --apply
 ```
 
 After: the dry run again prints `present` for every switch, and a second `--apply` changes nothing.
 
 - One home first: the home whose supervision you watch yourself, then the homes that hold workers, one at a time.
 - Watch before the next home: each switch through the event it is for.
-  For the three Cortex switches that is an update notice that repeats after a failed probe, a run of turns that end in an API error, and a read of the home by `cortex fleet status` from another machine.
+  For the three Nexus switches that is an update notice that repeats after a failed probe, a run of turns that end in an API error, and a read of the home by `nexus fleet status` from another machine.
   A switch is read where it is used, so creating or removing the file needs no restart unless its own documentation says so.
 
 The way back for one switch is the `rm` line the command printed when it created the file, with `SWITCH` set to its name:
@@ -332,24 +331,24 @@ After, read the two schedule lines:
 
 <!-- not rehearsed: github -->
 ```sh
-cortex/bin/cortex status
+nexus/bin/nexus status
 ```
 
 `firstmate schedule` and `pstack schedule` read `on`, and after the first run by hand `last check` names it; [status](status.md#schedules) lists every other value with what to do.
 
 Not rehearsed: the report asks the hosted repository, and the settings exist only there.
-The evidence is offline: `cortex/tests/status.test.sh` checks every line against stand-in answers (simulated), and `cortex/tests/workflows.test.sh` checks the workflow files (static inspection and simulated).
+The evidence is offline: `nexus/tests/status.test.sh` checks every line against stand-in answers (simulated), and `nexus/tests/workflows.test.sh` checks the workflow files (static inspection and simulated).
 That GitHub behaves as those tests assume is untested until the first run by hand.
 
-The way back is the one command in step 6 of that page that deletes the variable `CORTEX_SYNC`; both workflows are then skipped again.
+The way back is the one command in step 6 of that page that deletes the variable `NEXUS_SYNC`; both workflows are then skipped again.
 
 ## Step 8. Optional: review instructions for the validation pipeline
 
 The validation pipeline can add instructions to its review when a change touches a listed path.
-Cortex ships no such instructions and applies none; [responsibilities](responsibilities.md#where-the-quality-layer-and-the-pipeline-do-not-line-up) owns what the pipeline's matcher can and cannot express, and why the list cannot mirror the quality rules.
+Nexus ships no such instructions and applies none; [responsibilities](responsibilities.md#where-the-quality-layer-and-the-pipeline-do-not-line-up) owns what the pipeline's matcher can and cannot express, and why the list cannot mirror the quality rules.
 Read that section before writing an entry: a pattern can load without error and never match.
 
-This step is documented and not scripted, because nothing in Cortex runs the pipeline's command.
+This step is documented and not scripted, because nothing in Nexus runs the pipeline's command.
 It changes the pipeline's settings for every repository the machine validates, and a file that does not load stops every new run on the machine, so the order below matters.
 
 Not rehearsed: every block of this step runs the pipeline's command or changes its settings.
@@ -426,7 +425,7 @@ Each step's own way back undoes that step in that home and nothing else.
 | The launcher's name on the PATH | The removal in [step 3](#step-3-put-the-launcher-on-the-path). |
 | The daily sync checks | Delete the repository variable, [step 7](#step-7-turn-the-two-sync-workflows-on). |
 | The pipeline's review instructions | The kept copy, [step 8](#step-8-optional-review-instructions-for-the-validation-pipeline). |
-| One Cortex change that turned out wrong | A revert on the Cortex repository, then an update: [roll back a Cortex change](cutover.md#roll-back-a-cortex-change). |
-| Cortex as a whole | [Leave Cortex](cutover.md#leave-cortex), by hand, on the owner's word. Turn off steps 4 to 6 in each home first, so no home is left with switches its code no longer reads. |
+| One Nexus change that turned out wrong | A revert on the Nexus repository, then an update: [roll back a Nexus change](cutover.md#roll-back-a-nexus-change). |
+| Nexus as a whole | [Leave Nexus](cutover.md#leave-nexus), by hand, on the owner's word. Turn off steps 4 to 6 in each home first, so no home is left with switches its code no longer reads. |
 
 Removing a feature's setting returns that home to Firstmate's behavior for that feature; [configuration](configuration.md) says for each setting what removing it does.

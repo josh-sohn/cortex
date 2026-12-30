@@ -1,6 +1,6 @@
-# cortex-quality.sh
+# nexus-quality.sh
 
-`cortex/bin/cortex-quality.sh` is the deterministic half of the Cortex quality layer.
+`nexus/bin/nexus-quality.sh` is the deterministic half of the Nexus quality layer.
 It answers five questions with no model call: which quality mode applies to a home and project, which level a task text declares, which risk level a diff implies, how a level's text is added to worker instructions exactly once, and whether a worker's evidence still matches the code being delivered.
 This document is the complete interface: arguments, output lines, exit codes, file formats and environment overrides.
 Anything that calls the script, such as the launch hook, is built from this document alone.
@@ -9,23 +9,23 @@ The script starts no model, no agent, no watcher and no network request.
 It reads files and runs `git`.
 It writes only the instruction file passed to `render` and, when `render` is given `--references`, the copies in that folder.
 It needs bash (stock macOS Bash 3.2 or newer), git and the standard POSIX tools.
-It sources `bin/fm-brief-heading-lib.sh`, upstream's single owner of how instruction sections are read, and `cortex/bin/cortex-private-lib.sh`, the single reader of the private layer pointer.
+It sources `bin/fm-brief-heading-lib.sh`, upstream's single owner of how instruction sections are read, and `nexus/bin/nexus-private-lib.sh`, the single reader of the private layer pointer.
 
 ## Conventions
 
 ```
-cortex-quality.sh resolve [--home-id <id>] [--project <name>]
-cortex-quality.sh declared <task-text-file>
-cortex-quality.sh floor --diff <range> [--repo <dir>]
-cortex-quality.sh render <instruction-file> <level> [--task-data <dir>] [--references <dir>]
-cortex-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
-cortex-quality.sh -h | --help
+nexus-quality.sh resolve [--home-id <id>] [--project <name>]
+nexus-quality.sh declared <task-text-file>
+nexus-quality.sh floor --diff <range> [--repo <dir>]
+nexus-quality.sh render <instruction-file> <level> [--task-data <dir>] [--references <dir>]
+nexus-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
+nexus-quality.sh -h | --help
 ```
 
 Results go to standard output as one `key=value` line per fact, in the order each section's output table lists them.
 The value is the rest of the line and may contain spaces.
 Lines that can repeat, such as `match=` and `item=`, appear zero or more times.
-Errors go to standard error as one line starting with `cortex-quality: `, naming the file and line number when a file is at fault.
+Errors go to standard error as one line starting with `nexus-quality: `, naming the file and line number when a file is at fault.
 
 | Exit | Meaning |
 | --- | --- |
@@ -40,29 +40,29 @@ Modes are `off`, `auto` and `strict`.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `CORTEX_QUALITY_DIR` | The folder holding `rules.default` and the level texts `low.md`, `standard.md` and `high.md`. | `cortex/quality/`, beside the script's `bin/` |
-| `CORTEX_PRIVATE_DIR` | The private layer folder. When set and non-empty the pointer file is not read; it must be a folder. | unset |
-| `CORTEX_PRIVATE_POINTER` | The pointer file that names the private layer. | `<config>/cortex-private` |
-| `FM_HOME` | The home whose config folder holds the pointer. | the repository root above `cortex/` |
+| `NEXUS_QUALITY_DIR` | The folder holding `rules.default` and the level texts `low.md`, `standard.md` and `high.md`. | `nexus/quality/`, beside the script's `bin/` |
+| `NEXUS_PRIVATE_DIR` | The private layer folder. When set and non-empty the pointer file is not read; it must be a folder. | unset |
+| `NEXUS_PRIVATE_POINTER` | The pointer file that names the private layer. | `<config>/nexus-private` |
+| `FM_HOME` | The home whose config folder holds the pointer. | the repository root above `nexus/` |
 | `FM_CONFIG_OVERRIDE` | That home's config folder, as elsewhere in Firstmate. | `$FM_HOME/config` |
 
-Tests set `CORTEX_QUALITY_DIR` to fixture texts and `CORTEX_PRIVATE_DIR` or `CORTEX_PRIVATE_POINTER` to temporary folders, so no test reads a real home or private layer.
+Tests set `NEXUS_QUALITY_DIR` to fixture texts and `NEXUS_PRIVATE_DIR` or `NEXUS_PRIVATE_POINTER` to temporary folders, so no test reads a real home or private layer.
 
 ## The private layer
 
 The private layer is found in this order:
 
-1. `CORTEX_PRIVATE_DIR`, when set and non-empty.
-2. The pointer file, `CORTEX_PRIVATE_POINTER` or `<config>/cortex-private`.
+1. `NEXUS_PRIVATE_DIR`, when set and non-empty.
+2. The pointer file, `NEXUS_PRIVATE_POINTER` or `<config>/nexus-private`.
 
 When the pointer file does not exist, the home has no private layer: `resolve` reports `off` and `floor` uses only the default rules.
-A pointer that exists but does not resolve by the rules of `cortex/bin/cortex-private-lib.sh` is an error (exit 2) naming the reason, never a silent `off`.
+A pointer that exists but does not resolve by the rules of `nexus/bin/nexus-private-lib.sh` is an error (exit 2) naming the reason, never a silent `off`.
 Two files in the private layer are read: `quality.conf` by `resolve`, and `quality-rules` by `floor` and, only to validate it, by `declared`.
 
 ## resolve
 
 ```
-cortex-quality.sh resolve [--home-id <id>] [--project <name>]
+nexus-quality.sh resolve [--home-id <id>] [--project <name>]
 ```
 
 Prints the quality mode and the minimum level for one home and project, from `quality.conf` in the private layer.
@@ -108,7 +108,7 @@ The minimum is `none` under `off`; under `auto` it is the line's `min=` or `low`
 ## declared
 
 ```
-cortex-quality.sh declared <task-text-file>
+nexus-quality.sh declared <task-text-file>
 ```
 
 Prints the level a task text declares in its one `Quality:` line, with the reason the line gives.
@@ -156,7 +156,7 @@ The result does not include the project minimum, which a caller applies itself (
 ## floor --diff
 
 ```
-cortex-quality.sh floor --diff <range> [--repo <dir>]
+nexus-quality.sh floor --diff <range> [--repo <dir>]
 ```
 
 Prints the level the changed paths and lines of a diff imply, whatever the diff's size.
@@ -184,7 +184,7 @@ A range git does not accept is an error (exit 2) carrying git's first message li
 
 ## Rule files
 
-Rules come from `rules.default` in `CORTEX_QUALITY_DIR`, which is required, followed by `quality-rules` in the private layer when that file exists.
+Rules come from `rules.default` in `NEXUS_QUALITY_DIR`, which is required, followed by `quality-rules` in the private layer when that file exists.
 Private rules only add to the defaults; there is no way to remove a default rule.
 Both files share one format:
 
@@ -238,7 +238,7 @@ high path product-text (^|/)playbooks/
 ## render
 
 ```
-cortex-quality.sh render <instruction-file> <level> [--task-data <dir>] [--references <dir>]
+nexus-quality.sh render <instruction-file> <level> [--task-data <dir>] [--references <dir>]
 ```
 
 Appends one top-level section, `# Quality: <level>`, holding that level's text, to the end of the instruction file.
@@ -271,7 +271,7 @@ With `--references <dir>`, an absolute path, `render` first copies them into `<d
 
 ### Level texts
 
-The text for a level is `<level>.md` in `CORTEX_QUALITY_DIR`.
+The text for a level is `<level>.md` in `NEXUS_QUALITY_DIR`.
 The level texts are owned by their own task; this script defines only the contract they meet:
 
 - A leading attribution block is not part of the text, so a text can name the upstream file it adapts.
@@ -296,7 +296,7 @@ The level texts are owned by their own task; this script defines only the contra
 ## check
 
 ```
-cortex-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
+nexus-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
 ```
 
 Gives a verdict on a worker's evidence file: whether every required item has a passing line for the code being delivered.
@@ -319,7 +319,7 @@ That is where `render --references <task-data>/quality` leaves a copy of the lev
   The required items are read from it, by the same contract as a stored text.
   The stored text is not needed, so a home that was updated while the task was under way changes nothing for it.
 - **No copy is there.**
-  The stored text `<level>.md` in `CORTEX_QUALITY_DIR` is read.
+  The stored text `<level>.md` in `NEXUS_QUALITY_DIR` is read.
   That is the case for a task launched before copies existed, for a level the launch never copied, and for an evidence file kept somewhere else.
 - **The copy was edited.**
   `check` cannot tell an edited copy from an older text, so it reads the copy as it stands.

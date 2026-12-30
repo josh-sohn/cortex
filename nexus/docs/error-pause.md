@@ -6,14 +6,14 @@ The one way another harness reaches it is a Pi extension that replays Claude Cod
 
 ## Turn it on
 
-Create the empty file `config/cortex-error-pause` in the home.
+Create the empty file `config/nexus-error-pause` in the home.
 
 ```sh
-touch config/cortex-error-pause
+touch config/nexus-error-pause
 ```
 
 - The file's presence turns it on; its content is not read.
-- Without the file the hook is Firstmate's, unchanged, and does not read any Cortex code.
+- Without the file the hook is Firstmate's, unchanged, and does not read any Nexus code.
 - Each home decides for itself: a second mate's home needs its own file.
 - The hook looks for the file at every turn end, so no restart is needed.
 - Deleting the file turns it off at the next turn end, and turning it on again later starts from a clean count.
@@ -22,9 +22,9 @@ touch config/cortex-error-pause
 
 Firstmate's hook answers a turn that ended in an API error with one more turn, so that supervision keeps going, and spaces those turns at least five minutes apart.
 While the error lasts, that is one turn every five minutes with no end: 288 a day, each of which can only fail again.
-Cortex keeps the first two of those turns exactly as they are and changes what follows.
-[`cortex/bin/cortex-error-pause-lib.sh`](../bin/cortex-error-pause-lib.sh) owns the mechanism, its record and its setting; its header and `--help` are the reference, and this page says what to expect.
-The hook that loads it is integration point IP6 in `bin/fm-claude-stop-autoarm.sh`, recorded in [`cortex/integration-points/IP6`](../integration-points/IP6).
+Nexus keeps the first two of those turns exactly as they are and changes what follows.
+[`nexus/bin/nexus-error-pause-lib.sh`](../bin/nexus-error-pause-lib.sh) owns the mechanism, its record and its setting; its header and `--help` are the reference, and this page says what to expect.
+The hook that loads it is integration point IP6 in `bin/fm-claude-stop-autoarm.sh`, recorded in [`nexus/integration-points/IP6`](../integration-points/IP6).
 
 ## What changes
 
@@ -45,10 +45,10 @@ The hook that loads it is integration point IP6 in `bin/fm-claude-stop-autoarm.s
 - A notification is still delayed and never dropped by the growing pause.
   The hook waits in the same place as before, for longer, and then delivers.
 - Nothing is ever withheld.
-  Cortex only changes how long the hook waits, adds that one line and, with Firstmate's acknowledged hand-back, changes how soon its owner rings; every held notification is delivered when its pause ends.
+  Nexus only changes how long the hook waits, adds that one line and, with Firstmate's acknowledged hand-back, changes how soon its owner rings; every held notification is delivered when its pause ends.
 - An ordinary turn end is never paused, and it prints and records exactly what it did before.
-- A home without `config/cortex-error-pause` is Firstmate's, unchanged, whether or not the Cortex file is there.
-- In a home that turned it on, a Cortex file that cannot be loaded leaves Firstmate's behavior.
+- A home without `config/nexus-error-pause` is Firstmate's, unchanged, whether or not the Nexus file is there.
+- In a home that turned it on, a Nexus file that cannot be loaded leaves Firstmate's behavior.
 
 ## Errors that need a person
 
@@ -77,7 +77,7 @@ Firstmate has a switch of its own, `config/supervision-handoff-ack`.
 With it, whenever supervision hands a notification back to the primary, an owner process rings the primary's idle pane again every five minutes until the hand-back is acknowledged (`FM_SUPERVISION_HANDOFF_RETRY_SECONDS`, 300).
 A turn that ends in an API error acknowledges nothing, so in a home with both switches that ring would start a turn in every gap of a longer pause, and the pause would save nothing.
 
-- **What Cortex does.**
+- **What Nexus does.**
   A turn end that follows an API error starts its hand-back with a longer interval: its own pause plus Firstmate's five minutes.
   The ring then comes five minutes after the paused retry was due, and not before it.
   If the retry arrives and fails as well, the next turn end replaces the owner before it rings.
@@ -96,7 +96,7 @@ A turn that ends in an API error acknowledges nothing, so in a home with both sw
   A turn end keeps the interval it started with.
   One that follows a failed turn and then waits a long time for its next notification still hands back with the longer interval, also when turns were answered in the meantime.
 - **How far this is shown.**
-  By simulation only: the real scripts with a stand-in session and pane, at scaled times, in `cortex/tests/error-pause-handback.test.sh`.
+  By simulation only: the real scripts with a stand-in session and pane, at scaled times, in `nexus/tests/error-pause-handback.test.sh`.
   No home has run with both switches, and what Claude Code does with a ring typed into a session whose turn just failed was not observed.
 
 ## Limits to know
@@ -109,11 +109,11 @@ A turn that ends in an API error acknowledges nothing, so in a home with both sw
 - None of the four values was seen in a real hook input.
   They are read from Claude Code's documentation and program text, and no failure was provoked to check them.
 - With both switches, Firstmate's spacing configured below 150 seconds (`FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN`) and no interval of the session's own (`FM_SUPERVISION_HANDOFF_RETRY_SECONDS` unset), the hand-back interval of the first failures, the pause plus that spacing, is shorter than the 300 seconds Firstmate uses by default.
-  The Cortex file holds no copy of that default, so it keeps no floor at it.
+  The Nexus file holds no copy of that default, so it keeps no floor at it.
 
 ## Setting
 
-`CORTEX_ERROR_PAUSE_MAX` is the longest pause in seconds, read from the environment of the Claude Code session.
+`NEXUS_ERROR_PAUSE_MAX` is the longest pause in seconds, read from the environment of the Claude Code session.
 The default is 900.
 A longer ceiling means fewer failed turns and a longer wait for a held notification after a recovery.
 It is never shorter than Firstmate's own five-minute spacing (`FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN`) and never longer than four hours, half of the time Claude Code allows the hook to run.
@@ -121,8 +121,8 @@ It is never shorter than Firstmate's own five-minute spacing (`FM_CLAUDE_STOPFAI
 ## Verify
 
 ```sh
-bash cortex/tests/error-pause.test.sh
-bash cortex/tests/error-pause-handback.test.sh
+bash nexus/tests/error-pause.test.sh
+bash nexus/tests/error-pause-handback.test.sh
 ```
 
 The cases of the first file run the real hook in a temporary home with a stand-in for Claude Code and for the watcher, and simulate the passing of time.

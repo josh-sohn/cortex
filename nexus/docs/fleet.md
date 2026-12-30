@@ -1,12 +1,12 @@
-# Fleet: `cortex fleet status`
+# Fleet: `nexus fleet status`
 
-[`cortex/bin/cortex-fleet.sh`](../bin/cortex-fleet.sh), reached as `cortex fleet status`, reads every machine in a private list and prints one digest per machine: whether it was reached, what waits on its owner, its pull requests, its workers, and whether its primary session can take input now.
+[`nexus/bin/nexus-fleet.sh`](../bin/nexus-fleet.sh), reached as `nexus fleet status`, reads every machine in a private list and prints one digest per machine: whether it was reached, what waits on its owner, its pull requests, its workers, and whether its primary session can take input now.
 It only reads.
-The script's header and `--help` own its usage, [`cortex/bin/cortex-fleet-gate.sh`](../bin/cortex-fleet-gate.sh) owns the far side and its reply, and [`cortex/bin/cortex-fleet-lib.sh`](../bin/cortex-fleet-lib.sh) owns the list's format.
+The script's header and `--help` own its usage, [`nexus/bin/nexus-fleet-gate.sh`](../bin/nexus-fleet-gate.sh) owns the far side and its reply, and [`nexus/bin/nexus-fleet-lib.sh`](../bin/nexus-fleet-lib.sh) owns the list's format.
 This page owns what each line means, the setup on each machine, and how much of all this has been tested.
 
 Every claim below carries one of four labels.
-**Automated test** means a case of [`cortex/tests/fleet.test.sh`](../tests/fleet.test.sh) runs the real scripts, and upstream's real views, on the machine that runs the test.
+**Automated test** means a case of [`nexus/tests/fleet.test.sh`](../tests/fleet.test.sh) runs the real scripts, and upstream's real views, on the machine that runs the test.
 **Simulated test** means the case rests on a stand-in for `ssh` or on prepared output.
 **Static inspection** means the code was read, not run.
 **Untested assumption** means neither.
@@ -19,20 +19,20 @@ It is one command, run by hand on one machine, that asks other machines of the s
 Each machine keeps its own home, its own primary session, its own backlog and its own workers.
 
 - It is not a hierarchy. No machine supervises another, launches work on another or owns another's backlog: there are not three levels here, and nothing in these scripts builds one. (Static inspection.)
-- Nothing is sent down. The only words that leave the reading machine are the fixed request `cortex-fleet-status-1 <home>`; no note, instruction, task or wake reaches another machine, and `status` and `--help` are the command's only words. (Automated test for the two words; simulated test for the request and the call.)
+- Nothing is sent down. The only words that leave the reading machine are the fixed request `nexus-fleet-status-1 <home>`; no note, instruction, task or wake reaches another machine, and `status` and `--help` are the command's only words. (Automated test for the two words; simulated test for the request and the call.)
 - It is not upstream's remote second mate. That feature, described in [`docs/remote-secondmates.md`](../../docs/remote-secondmates.md), runs a second mate on another host under one home's supervision, with its own route, services and recovery. This command uses none of it and changes none of it: it calls three of upstream's read-only views and reads their output. (Static inspection.)
-- It runs no model, starts no session and no background job, and leaves nothing running. (Static inspection by the no-start scan in [`cortex/tests/responsibilities.test.sh`](../tests/responsibilities.test.sh), which lets `cortex-fleet.sh` run `ssh` and nothing else of that kind; simulated test that a call that never answers is ended.)
+- It runs no model, starts no session and no background job, and leaves nothing running. (Static inspection by the no-start scan in [`nexus/tests/responsibilities.test.sh`](../tests/responsibilities.test.sh), which lets `nexus-fleet.sh` run `ssh` and nothing else of that kind; simulated test that a call that never answers is ended.)
 
 ## The machine list
 
 The machines are listed in one file of the [private layer](private-layer.md), `<private folder>/machines`, on the machine that reads.
-[`cortex-fleet-lib.sh`](../bin/cortex-fleet-lib.sh) owns its format, and its `--help` prints it.
+[`nexus-fleet-lib.sh`](../bin/nexus-fleet-lib.sh) owns its format, and its `--help` prints it.
 One machine per line: a name to show, how it is reached, and the absolute path of its home.
 
 ```
 # name   reach       home
-desk-1   local       /srv/cortex
-lap-a    ssh:lap-a   /srv/cortex
+desk-1   local       /srv/nexus
+lap-a    ssh:lap-a   /srv/nexus
 mini-b   ssh:mini-b  /srv/firstmate
 ```
 
@@ -42,12 +42,12 @@ Every value is a plain word of letters, digits, `.`, `_`, `-` and, in the home, 
 
 | The list | What the command does | Exit |
 | --- | --- | --- |
-| The home has no private layer, the folder has no `machines` file, or the file names no machine | Prints one line, `cortex fleet status: no machine is listed: <reason>; nothing was contacted`. | 0 |
-| The pointer or the file cannot be used, or one line is malformed | Prints one line, `cortex fleet status: broken: <file> line <n>: <what is wrong>; nothing was contacted`, and reads no machine, not even the well-formed ones. | 3 |
+| The home has no private layer, the folder has no `machines` file, or the file names no machine | Prints one line, `nexus fleet status: no machine is listed: <reason>; nothing was contacted`. | 0 |
+| The pointer or the file cannot be used, or one line is malformed | Prints one line, `nexus fleet status: broken: <file> line <n>: <what is wrong>; nothing was contacted`, and reads no machine, not even the well-formed ones. | 3 |
 
 (Automated test, with a stand-in `ssh` that logs any call.)
 
-`cortex status` counts the same list in its `machines` line and names this command; it contacts nothing. (Simulated test.)
+`nexus status` counts the same list in its `machines` line and names this command; it contacts nothing. (Simulated test.)
 
 ## How a machine is asked
 
@@ -71,17 +71,17 @@ The words sent are the fixed request word and the home the list gives, and stand
 No word of any call comes from anything a machine answered.
 (Simulated test: the stand-in logs each call's arguments, and the case compares them. That the real `ssh` honors each option as its manual states is an untested assumption.)
 
-Each machine is bounded twice: `CORTEX_FLEET_CONNECT_SECONDS` for the connection, 10 by default, and `CORTEX_FLEET_TOTAL_SECONDS` for the whole read, 90 by default, after which the call is ended and the machine is reported as not reachable.
+Each machine is bounded twice: `NEXUS_FLEET_CONNECT_SECONDS` for the connection, 10 by default, and `NEXUS_FLEET_TOTAL_SECONDS` for the whole read, 90 by default, after which the call is ended and the machine is reported as not reachable.
 Both take whole seconds from 1 to 3600.
 (Simulated test for the total bound and for the ended call; the connection bound is passed to `ssh` and is its to keep.)
 
 ## The gate on the machine that is read
 
-[`cortex-fleet-gate.sh`](../bin/cortex-fleet-gate.sh) is the only thing the reading machine's key can run.
-It is one file that needs no other Cortex file, so a machine whose home still runs the original Firstmate can be read by copying that one file to it. (Automated test: a copy of the gate, alone in a folder of its own, serves a home that holds only upstream's files.)
+[`nexus-fleet-gate.sh`](../bin/nexus-fleet-gate.sh) is the only thing the reading machine's key can run.
+It is one file that needs no other Nexus file, so a machine whose home still runs the original Firstmate can be read by copying that one file to it. (Automated test: a copy of the gate, alone in a folder of its own, serves a home that holds only upstream's files.)
 
 It takes one argument, the one home it may read, written once by the machine's owner on the key's line in `authorized_keys`.
-The SSH server puts whatever the caller asked for in `SSH_ORIGINAL_COMMAND`; the gate reads that as data and compares it, as one string, with the single form it serves, `cortex-fleet-status-1 <home>`, where the home must be its own argument character for character.
+The SSH server puts whatever the caller asked for in `SSH_ORIGINAL_COMMAND`; the gate reads that as data and compares it, as one string, with the single form it serves, `nexus-fleet-status-1 <home>`, where the home must be its own argument character for character.
 It never evaluates, expands or splits the request, and never prints it back.
 Everything else is refused with one fixed line and exit status 2, before anything in the home is run: another upstream script, `fm-inbox.sh note`, a second command after `;`, `&&`, `|` or a line break, a command substitution, backticks, a `..`, an option-like word, a request over 2048 characters, an empty request, no request, and another home. (Automated test, 34 requests.)
 
@@ -131,12 +131,12 @@ At most 200 task records and 100 links are sent; the rest are counted. (Simulate
 
 ### The second level: text
 
-When the home holds the regular file `config/cortex-fleet-text`, the gate also sends each of the three views exactly as it prints.
+When the home holds the regular file `config/nexus-fleet-text`, the gate also sends each of the three views exactly as it prints.
 The file is created and removed on the machine that is read, by its owner:
 
 ```sh
-touch /srv/cortex/config/cortex-fleet-text   # send text too
-rm /srv/cortex/config/cortex-fleet-text      # back to counts
+touch /srv/nexus/config/nexus-fleet-text   # send text too
+rm /srv/nexus/config/nexus-fleet-text      # back to counts
 ```
 
 A symbolic link in its place does not count. (Automated test.)
@@ -157,7 +157,7 @@ A view whose lines would take more than 524288 bytes to send is left out and sai
 ## The digest
 
 ```
-cortex fleet status: home /srv/cortex
+nexus fleet status: home /srv/nexus
 machines: 3 listed in /srv/private/machines
 machine desk-1: reached at 2026-12-01T10:00:03Z, this machine, counts only; its clock read 2026-12-01T10:00:03Z
   desk-1 session: cannot take input now (session lock free, wake consumer unknown, owner present)
@@ -214,7 +214,7 @@ Text sent at the text level is shown with control characters removed, every byte
 
 ## The record of reached machines
 
-`<home>/state/cortex-fleet-reached`, in the reading home, holds one line per listed machine: its name, when it was last read and since when it has not answered.
+`<home>/state/nexus-fleet-reached`, in the reading home, holds one line per listed machine: its name, when it was last read and since when it has not answered.
 It is the only file the command keeps, and it is rewritten at the end of every run; the scratch folder it works in is removed when it ends. (Automated test.)
 
 Deleting it loses only those times: the next run shows each machine as `never reached from this home` until it answers, and counts `since` from that run.
@@ -223,40 +223,40 @@ A machine removed from the list drops out of the file at the next run. (Simulate
 ## Setting up: the machine owner's steps
 
 Every step in this section is done by hand by the owner of each machine.
-No Cortex script reads or changes a key, an `authorized_keys` file, an SSH configuration or a sharing setting. (Static inspection.)
+No Nexus script reads or changes a key, an `authorized_keys` file, an SSH configuration or a sharing setting. (Static inspection.)
 None of these steps has been carried out on a real machine: they follow OpenSSH's documented behavior and are an untested assumption until the trial below.
 
 On the machine that will be read, here `lap-a`:
 
 1. Turn on remote login over SSH for the account that owns the home (on macOS, Remote Login in the sharing settings), limited to that account.
-2. Make sure the gate is on that machine and executable. A home that runs Cortex already has it at `<home>/cortex/bin/cortex-fleet-gate.sh`. For a home that runs the original Firstmate, copy that one file to the machine.
+2. Make sure the gate is on that machine and executable. A home that runs Nexus already has it at `<home>/nexus/bin/nexus-fleet-gate.sh`. For a home that runs the original Firstmate, copy that one file to the machine.
 3. Add one line to that account's `~/.ssh/authorized_keys`, with the public half of the dedicated key from the next list:
 
    ```
-   restrict,command="/srv/cortex/cortex/bin/cortex-fleet-gate.sh /srv/cortex" ssh-ed25519 AAAA... desk-1 reads lap-a
+   restrict,command="/srv/nexus/nexus/bin/nexus-fleet-gate.sh /srv/nexus" ssh-ed25519 AAAA... desk-1 reads lap-a
    ```
 
    `command=` makes the server run the gate, with that one home, whatever the caller asks for.
    `restrict` turns off port, agent and X11 forwarding, terminal allocation and the account's `~/.ssh/rc` for that key.
    Both paths must be absolute and hold only letters, digits, `.`, `_`, `-` and `/`.
-4. Choose the level: nothing to do for counts, or create `config/cortex-fleet-text` in the home to send text too.
+4. Choose the level: nothing to do for counts, or create `config/nexus-fleet-text` in the home to send text too.
 
 On the machine that reads, here `desk-1`:
 
-1. Create a key used for nothing else, for example `ssh-keygen -t ed25519 -f ~/.ssh/cortex-fleet-lap-a -C "desk-1 reads lap-a"`. The command never prompts, so a key with a passphrase works only while an agent holds it; a key without one can be used by anyone who can read that file, for exactly what the gate serves.
+1. Create a key used for nothing else, for example `ssh-keygen -t ed25519 -f ~/.ssh/nexus-fleet-lap-a -C "desk-1 reads lap-a"`. The command never prompts, so a key with a passphrase works only while an agent holds it; a key without one can be used by anyone who can read that file, for exactly what the gate serves.
 2. Add a `Host` to `~/.ssh/config` that holds the address, the user, and that key:
 
    ```
    Host lap-a
      HostName lap-a.example
      User owner
-     IdentityFile ~/.ssh/cortex-fleet-lap-a
+     IdentityFile ~/.ssh/nexus-fleet-lap-a
      IdentitiesOnly yes
    ```
 
-3. Connect once by hand with `ssh lap-a` and check the host key's fingerprint before accepting it: the command itself never accepts a host key. With the line above in place the answer is `cortex-fleet-gate: refused: no request: this gate answers only as the forced command of an SSH key`, which shows the key runs the gate and nothing else.
-4. Add the machine to `<private folder>/machines`: `lap-a ssh:lap-a /srv/cortex`.
-5. Run `cortex fleet status`.
+3. Connect once by hand with `ssh lap-a` and check the host key's fingerprint before accepting it: the command itself never accepts a host key. With the line above in place the answer is `nexus-fleet-gate: refused: no request: this gate answers only as the forced command of an SSH key`, which shows the key runs the gate and nothing else.
+4. Add the machine to `<private folder>/machines`: `lap-a ssh:lap-a /srv/nexus`.
+5. Run `nexus fleet status`.
 
 ## Sleep
 
@@ -284,14 +284,14 @@ Three things the gate cannot do for the machine's owner:
 
 On the machine that reads:
 
-1. Delete the machine's line from `<private folder>/machines`. The next run no longer contacts it and drops it from `state/cortex-fleet-reached`.
+1. Delete the machine's line from `<private folder>/machines`. The next run no longer contacts it and drops it from `state/nexus-fleet-reached`.
 2. Delete its `Host` from `~/.ssh/config` and its entry from `~/.ssh/known_hosts`, and delete the dedicated key's two files.
-3. To remove every trace of the view from that home, delete `state/cortex-fleet-reached`.
+3. To remove every trace of the view from that home, delete `state/nexus-fleet-reached`.
 
 On the machine that was read:
 
 1. Delete the key's line from `~/.ssh/authorized_keys`. From that moment the key opens nothing.
-2. Delete `config/cortex-fleet-text` from the home if it was created.
+2. Delete `config/nexus-fleet-text` from the home if it was created.
 3. Delete the copied gate file if the gate was copied there alone.
 4. Turn remote login off again if nothing else uses it.
 
@@ -328,8 +328,8 @@ Before relying on any of this, one trial between two real machines, with a dispo
 
 ## Tests
 
-`bash cortex/tests/fleet.test.sh`, from the repository root, runs offline and labels each case `automated` or `simulated` in its output line.
+`bash nexus/tests/fleet.test.sh`, from the repository root, runs offline and labels each case `automated` or `simulated` in its output line.
 A stand-in named `ssh` is first on the `PATH`; for a machine with a gate it does what the server does with a forced command: it runs that command through `/bin/sh -c` in an empty environment with the server's default `PATH`, with the caller's words in `SSH_ORIGINAL_COMMAND`.
 The real `ssh` is never run, and guard stubs for other network programs, the worker tools, the validation pipeline and the terminal tools record any use, which each case that contacts anything checks is none.
 Fixture homes are built as upstream's own tests of these views build theirs.
-`bash cortex/tests/status.test.sh` checks the `machines` line of `cortex status`.
+`bash nexus/tests/status.test.sh` checks the `machines` line of `nexus status`.

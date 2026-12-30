@@ -1,15 +1,15 @@
 # pstack provenance record
 
-`cortex/provenance/pstack.json` records where Cortex's pstack-derived material comes from, which upstream state a person has reviewed and integrated, and which Cortex file each upstream file maps to.
+`nexus/provenance/pstack.json` records where Nexus's pstack-derived material comes from, which upstream state a person has reviewed and integrated, and which Nexus file each upstream file maps to.
 This page owns the record's format.
-`cortex/tests/provenance.test.sh` checks the rules that need no network; the rest are checked by hand at each review, as described under "Verify by hand".
-pstack is tracked on its own, by hash: no pstack file is copied into this repository and its history is never merged with Cortex's.
+`nexus/tests/provenance.test.sh` checks the rules that need no network; the rest are checked by hand at each review, as described under "Verify by hand".
+pstack is tracked on its own, by hash: no pstack file is copied into this repository and its history is never merged with Nexus's.
 
 ## Terms
 
 - Upstream is the repository at `repository`, and the tracked part of it is the directory `directory`.
 - An upstream path is relative to that directory, for example `skills/tdd/SKILL.md`.
-- A local path is relative to the root of the Cortex repository.
+- A local path is relative to the root of the Nexus repository.
 - A hash is the full 40-character lowercase SHA-1 that git prints for a commit, tree or blob.
 - A date is an upstream commit's committer date in UTC, written `YYYY-MM-DDTHH:MM:SSZ`.
 - A skill folder is a folder directly under `<directory>/skills/`, and a principle is a skill folder whose name starts with `principle-`.
@@ -36,17 +36,17 @@ A tool that changes a field rewrites the file through `jq`, so its diff shows on
 | `last_integrated` | `null`, or an object with `commit` (hash) and `committed_at` (date) | The newest reviewed commit whose adapted behaviors are all present in their local files and reviewed there; `null` until the first integration. | A person |
 | `last_detected.commit` | hash | The newest commit on upstream's default branch that changed the directory, as of the last detection. | The sync automation |
 | `last_detected.tree` | hash | The directory's tree at that commit, which is also its tree at the default branch's head when it was detected. | The sync automation |
-| `selected.skills` | list of strings | The skill folders Cortex draws on; or, for one file of a skill whose folder is excluded, that file's path below `skills/`, such as `poteto-mode/playbooks/shipping.md`. | A person |
-| `selected.principles` | list of strings | The principle folders Cortex draws on. | A person |
+| `selected.skills` | list of strings | The skill folders Nexus draws on; or, for one file of a skill whose folder is excluded, that file's path below `skills/`, such as `poteto-mode/playbooks/shipping.md`. | A person |
+| `selected.principles` | list of strings | The principle folders Nexus draws on. | A person |
 | `excluded.skills`, `excluded.principles` | lists of objects with `name`, `class` and `reason` | Every other skill or principle folder, with its class and a one-sentence reason. | A person |
-| `adapted_behaviors` | list of objects with `id`, `behavior`, `upstream` and `local` | Each idea Cortex adapts: a kebab-case id, one sentence saying what Cortex does, the upstream files it comes from, and the local files that carry it. | A person |
+| `adapted_behaviors` | list of objects with `id`, `behavior`, `upstream` and `local` | Each idea Nexus adapts: a kebab-case id, one sentence saying what Nexus does, the upstream files it comes from, and the local files that carry it. | A person |
 | `files` | list of objects with `path`, `blob` and `local` | Each upstream file an adaptation draws on: its upstream path, its blob at `last_reviewed.commit`, and the local files that adapt it. | A person |
 
 An exclusion's `class` is one of:
 
 - `reuse-existing`: Firstmate, no-mistakes or an existing rule already covers it.
 - `defer`: possibly worth adopting later, not adopted now.
-- `exclude`: it conflicts with Firstmate's orchestration or rules, needs dependencies Cortex does not take, or adds nothing.
+- `exclude`: it conflicts with Firstmate's orchestration or rules, needs dependencies Nexus does not take, or adds nothing.
 
 A local path may name a file that a later change has yet to write; `last_integrated` stays `null` until those files exist and are reviewed.
 
@@ -60,11 +60,11 @@ A person writes `last_detected` only when creating the record.
 
 ## Rules
 
-Checked offline by `cortex/tests/provenance.test.sh`:
+Checked offline by `nexus/tests/provenance.test.sh`:
 
 1. The record is a JSON object with exactly the fields above, each of its type and with no others.
 2. Every commit, tree and blob hash is a full lowercase SHA-1.
-3. Every local path is a relative path under `cortex/` with no empty, `.` or `..` segment.
+3. Every local path is a relative path under `nexus/` with no empty, `.` or `..` segment.
 4. `last_integrated` is `null`, or its `committed_at` is not later than `last_reviewed.committed_at`, and it carries the same date when it names the same commit.
    Offline, the dates stand in for ancestry; rule 12 is the exact check.
 5. No folder is both selected and excluded, principles appear only in the principle lists, and a file entry in `selected.skills` lies inside an excluded skill.
@@ -98,10 +98,10 @@ If the license text changed, the same change updates the block in `license.notic
 
 These commands read a throwaway clone that holds commits and trees, fetches a file's content only when asked, and checks out nothing.
 Nothing in the clone is installed or run.
-Run them from the root of the Cortex repository in bash.
+Run them from the root of the Nexus repository in bash.
 
 ```sh
-record=cortex/provenance/pstack.json
+record=nexus/provenance/pstack.json
 dir=$(jq -r .directory "$record")
 reviewed=$(jq -r .last_reviewed.commit "$record")
 clone=$(mktemp -d)/upstream
@@ -130,4 +130,4 @@ git -C "$clone" merge-base --is-ancestor "$(jq -r .last_integrated.commit "$reco
 ```
 
 `git rev-parse` prints the hash git stored for a file; to recompute one from the file's bytes, pipe `git -C "$clone" show "$reviewed:$dir/<path>"` into `git hash-object --stdin`.
-The offline rules run with `bash cortex/tests/provenance.test.sh`.
+The offline rules run with `bash nexus/tests/provenance.test.sh`.

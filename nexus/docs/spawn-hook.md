@@ -1,12 +1,12 @@
 # The launch hook
 
-`cortex/bin/cortex-spawn-hook.sh` adds the quality section to a ship worker's instructions when the worker is first launched.
+`nexus/bin/nexus-spawn-hook.sh` adds the quality section to a ship worker's instructions when the worker is first launched.
 `bin/fm-spawn.sh` runs it through one line, integration point IP1, so the section is delivered by the launch itself and not by anyone remembering to add it.
 In a home that has not turned the quality layer on it does nothing at all.
 In a home that has, every ship task's instructions must say which level the task is, in one line with a reason, and a launch without that line stops.
 
 [`quality-script.md`](quality-script.md) owns the modes, the levels, the settings file and how a section is rendered.
-The hook's own header, printed by `cortex/bin/cortex-spawn-hook.sh --help`, owns its arguments, its output lines and the format of the record it writes.
+The hook's own header, printed by `nexus/bin/nexus-spawn-hook.sh --help`, owns its arguments, its output lines and the format of the record it writes.
 
 ## What it does
 
@@ -22,7 +22,7 @@ The launch script then renders the launch file from the instruction file, as it 
 The section therefore reaches the worker on every harness, with no step that is specific to one of them.
 
 Every file the section sends a worker to is inside the task's own data folder.
-On Claude Code a launch grants a worker's file tools that folder and not the code root's `cortex/quality/` folder, where a read can stop for a question or be refused.
+On Claude Code a launch grants a worker's file tools that folder and not the code root's `nexus/quality/` folder, where a read can stop for a question or be refused.
 Pi has no permission system and the Codex CLI's default launch has no sandbox, so neither needs a grant; [harnesses](harnesses.md#what-a-worker-can-read) says what is known for each.
 The copies include the high text a worker follows when it raises its own level, with its paths filled in, and the files that text names.
 The copy of the level's own text is the one the quality script's evidence check reads, so a task is judged by the text it was launched with.
@@ -74,7 +74,7 @@ Under `auto` the same task is launched, and the hook adds one `notice:` line say
 - The mode that applies is `off`.
 - The launch is a scout launch or a secondmate launch.
 - The launch is a relaunch.
-- `cortex/bin/cortex-spawn-hook.sh` is not there.
+- `nexus/bin/nexus-spawn-hook.sh` is not there.
 
 In each case nothing is written, copied or printed, and the instruction file and the launch file are byte for byte what Firstmate produces.
 For a scout, a secondmate and a relaunch the hook reads no quality setting either, so a mistake in a settings file cannot stop them.
@@ -96,7 +96,7 @@ For the same reason, a task that was launched before the layer was turned on sta
 - A `quality.record` that cannot be written.
   This is the one stop that comes after the section was added, so the next attempt finds the section and keeps it, as described below.
 
-The launch prints one line starting with `error: cortex-spawn-hook:` and ends before the launch file is rendered and before any window, worktree or task record exists.
+The launch prints one line starting with `error: nexus-spawn-hook:` and ends before the launch file is rendered and before any window, worktree or task record exists.
 Fix what the line names and launch again.
 
 ## A first launch that is tried again
@@ -144,7 +144,7 @@ Earlier would let the hook read a task text that has not yet been checked for un
 ## Verify
 
 ```sh
-bash cortex/tests/spawn-hook.test.sh
+bash nexus/tests/spawn-hook.test.sh
 ```
 
 The cases run the real launch script in a temporary home with upstream's fake terminal and worktree pool.

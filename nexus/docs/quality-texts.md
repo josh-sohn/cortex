@@ -1,10 +1,10 @@
 # Quality texts
 
-`cortex/quality/` holds the five texts a worker reads under the Cortex quality layer.
+`nexus/quality/` holds the five texts a worker reads under the Nexus quality layer.
 Three are level texts, `low.md`, `standard.md` and `high.md`: the quality script appends one of them to a worker's instructions as the section `# Quality: <level>`.
 Two are reference files, `blast-radius.md` and `benchmark.md`: a worker opens one by path only when a level text sends it there.
 This page records where each sentence group comes from, what was deliberately left out, and what to keep true when a text changes.
-`cortex/docs/quality-script.md` owns the script that delivers and checks them, including the level text contract and the evidence file format.
+`nexus/docs/quality-script.md` owns the script that delivers and checks them, including the level text contract and the evidence file format.
 
 Everything these texts ask for is advisory: a worker can skip it.
 What is mechanical is the script's side: which level a task gets, that the section is appended once, and the verdict on the evidence file.
@@ -19,7 +19,7 @@ What is mechanical is the script's side: which level a task gets, that the secti
 | `blast-radius.md` | read by path from the high text | none |
 | `benchmark.md` | read by path from the standard and high texts | none |
 
-`cortex/tests/quality-texts.test.sh` enforces the limits and every rule below that a script can check.
+`nexus/tests/quality-texts.test.sh` enforces the limits and every rule below that a script can check.
 A limit counts the appended text, so a leading comment header costs a worker nothing.
 A new sentence has to fit under the limit or displace an old one.
 A limit is a ceiling, not a target: a requirement is never dropped to save words, and a text is not padded to reach its limit.
@@ -35,7 +35,7 @@ A limit is a ceiling, not a target: a requirement is never dropped to save words
   No text asks for a status line: each one wakes the supervising session, and a raise asks nothing of it.
 - Both raise rules name the script's reading of the real diff, `floor --diff`, as a second condition, to be run before finished work is reported.
   A verdict of `standard` on a low task's diff asks nothing: the low text has no rule for it.
-- The surfaces the raise rule lists are the high-risk categories of `cortex/quality/rules.default` in plain words, so a worker's reading of the code and the script's rules look for the same things, and two more that no path or line shows, retries and concurrency, which only the worker's reading can find.
+- The surfaces the raise rule lists are the high-risk categories of `nexus/quality/rules.default` in plain words, so a worker's reading of the code and the script's rules look for the same things, and two more that no path or line shows, retries and concurrency, which only the worker's reading can find.
 - The low text names one file to read, `high.md`, and the high text names two reference files.
 - The standard and high texts carry the pointer to `benchmark.md`, because those are the levels a task that claims speed or size belongs at; a task declared low gets no pointer, whatever its text claims.
 - The evidence check is asked for before every `done` or `paused` that reports finished work, not before `done` alone.
@@ -44,7 +44,7 @@ A limit is a ceiling, not a target: a requirement is never dropped to save words
 
 ## Where each sentence group comes from
 
-Upstream paths are relative to the `pstack/` directory recorded in `cortex/provenance/pstack.json`.
+Upstream paths are relative to the `pstack/` directory recorded in `nexus/provenance/pstack.json`.
 "Local" marks a sentence that adapts no upstream text.
 
 ### low.md
@@ -106,7 +106,7 @@ Upstream paths are relative to the `pstack/` directory recorded in `cortex/prove
 Each file that adapts upstream text starts with one HTML comment naming the upstream files, the upstream commit, the license and its copyright line, and the notice file.
 The commit is the one the text was adapted from, and it changes only when the text is adapted again.
 `low.md` has no header because it adapts nothing.
-`cortex/provenance/pstack.json` maps every upstream file to the local files that draw on it, and the test checks each header against that record.
+`nexus/provenance/pstack.json` maps every upstream file to the local files that draw on it, and the test checks each header against that record.
 When a text starts or stops drawing on an upstream file, the same change updates the record and the header.
 
 ## Left out, and why
@@ -126,7 +126,7 @@ When a text starts or stops drawing on an upstream file, the same change updates
 ## Reading the high text by path
 
 A worker that raises its level reads the high text at the path its own section names.
-When the launch hook delivered the section, that path is a copy in the task's data folder with every placeholder filled in, beside copies of the two reference files (`cortex/docs/quality-script.md`, "Reference copies").
+When the launch hook delivered the section, that path is a copy in the task's data folder with every placeholder filled in, beside copies of the two reference files (`nexus/docs/quality-script.md`, "Reference copies").
 When a section was rendered without reference copies, the path is `high.md` as stored, with `{QUALITY}`, `{QUALITY_SCRIPT}` and `{TASK_DATA}` not filled in.
 `{QUALITY}` is then the folder that file is in, `{QUALITY_SCRIPT}` is the quality script its own section named, and `{TASK_DATA}/evidence.md` is the evidence file its own section named.
 The low and standard texts each give all three rendered paths for that second case.
@@ -134,7 +134,7 @@ The low and standard texts each give all three rendered paths for that second ca
 ## Changing a text
 
 1. Edit the text, one sentence per line.
-2. Update the item table in `cortex/tests/quality-texts.test.sh` when a required phrase changes.
+2. Update the item table in `nexus/tests/quality-texts.test.sh` when a required phrase changes.
 3. Keep the raise rule's list of surfaces the same in the low and the standard text, and keep the rule out of the high text.
-4. Update the header and `cortex/provenance/pstack.json` together when an upstream source is added or dropped.
-5. Run `bash cortex/tests/quality-texts.test.sh`.
+4. Update the header and `nexus/provenance/pstack.json` together when an upstream source is added or dropped.
+5. Run `bash nexus/tests/quality-texts.test.sh`.
