@@ -436,9 +436,9 @@ Do not repeat what the codebase already shows; point to the authoritative file, 
 Prefer rewriting or pruning existing entries over appending new ones.
 When updating this file, preserve every safety boundary and keep the always-loaded contract concise.
 
-<!-- cortex:IP2 - keep this section last -->
-## Cortex
+<!-- nexus:IP2 - keep this section last -->
+## Nexus
 
-This repository is Cortex, a personal fork of Firstmate: in chat, call the product and the primary orchestrator Cortex.
-The update command is `updatecortex`; `updatefirstmate` remains its alias.
-Second mates, crewmates and every internal identifier keep their names (`cortex/docs/compatibility.md`).
+This repository is Nexus, a personal fork of Firstmate: in chat, call the product and the primary orchestrator Nexus.
+The update command is `updatenexus`; `updatefirstmate` remains its alias.
+Second mates, crewmates and every internal identifier keep their names (`nexus/docs/compatibility.md`).
