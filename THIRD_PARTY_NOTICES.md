@@ -2,7 +2,7 @@
 
 ## pstack
 
-Cortex adapts material from pstack, the `pstack/` directory of https://github.com/cursor/plugins, which upstream distributes under this license, copied from `pstack/LICENSE`:
+Nexus adapts material from pstack, the `pstack/` directory of https://github.com/cursor/plugins, which upstream distributes under this license, copied from `pstack/LICENSE`:
 
 ```text
 MIT License
@@ -28,4 +28,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-The Cortex files that adapt pstack material are the `local` files listed in [`cortex/provenance/pstack.json`](cortex/provenance/pstack.json), each mapped there to the upstream file it draws on.
+The Nexus files that adapt pstack material are the `local` files listed in [`nexus/provenance/pstack.json`](nexus/provenance/pstack.json), each mapped there to the upstream file it draws on.

@@ -1,0 +1,167 @@
+# Second-mate migration
+
+**Not yet run on any real installation.**
+Every command block on this page has only been run by the rehearsal, [`nexus/tests/cutover-rehearsal.test.sh`](../tests/cutover-rehearsal.test.sh), against disposable homes in a temporary folder: one second-mate home that is a linked copy of the primary's repository, one that is a separate clone, and one in a worker pool slot.
+The rehearsal has no live session, so everything this page says about a running second mate is read from Firstmate's updater and not from a run.
+
+A second mate keeps its name, its home, its charter and its work when the installation moves to Nexus.
+This page says what moves its home, what has to be done in each home, what never changes, how to check a home, and what to do with one that is behind, has diverged, is in the middle of a task or lives on another machine.
+
+It covers the time from the cutover on.
+A second mate whose home runs Nexus code while the primary still runs the original is not covered, and three things about it are read from Firstmate's code, `bin/fm-ff-lib.sh` and `bin/fm-home-seed.sh`, and not from a run:
+
+- The primary compares that home with its own commit before each launch of the second mate and, while it holds the second mate's launch record, at each session start and in each update; it finds the home diverged, moves nothing, and writes a record under `state/.secondmate-update-reconcile/` in the primary.
+- Nothing removes that record when the second mate is retired: only a later comparison that finds the home on the primary's commit clears it.
+- Firstmate's seed script clones the primary's code into a home folder that does not exist yet and clones each project into that home the same way, and it registers a project it cloned itself with the validation pipeline when that project is delivered through the pipeline.
+  A home folder and a project folder made first are used as they are; such a project must then already hold the pipeline's remote, or the seed stops.
+
+Run the commands of this page in the primary home's folder, with `FM_HOME` set to that folder.
+A worker's shell has `FM_HOME` exported, naming the home that launched the worker, and the doctor and the updater take their home from it and not from the folder they are run in.
+
+## What moves a second-mate home
+
+One thing: the update, run in the primary home, as [`updatenexus`](launcher.md#the-update-command-updatenexus) or its legacy name.
+It moves the primary's code and then every registered local second-mate home, of every kind, in the same pass.
+Nothing is run inside a second mate's home to move its code, and a home has no update source of its own; [cutover](cutover.md#after-the-cutover) owns what each update route does.
+
+The update procedure then restarts every live second mate it left on the new commit, because a running session keeps the instructions it started with.
+Before a restart the second mate is asked to write down the open work it holds only in its conversation, and one that is in the middle of a turn finishes that turn first.
+Its workers keep running in their own sessions.
+
+Between updates, a linked copy and a pool-slot home follow the primary's commit at the next session start, and a clone only at the next update.
+
+## What is done in each home
+
+The code arrives everywhere at once; the features do not.
+Each of these is done once per home, the second mates' homes included, and [activation](activation.md) owns the commands:
+
+| Per home | Step | Why it is per home |
+| --- | --- | --- |
+| The private pointer and the private skill links | [Step 4](activation.md#step-4-give-a-home-the-private-layer) | The pointer is a file in that home's `config/`, and the links are in that home's `.agents/skills/`. |
+| The switches | [Step 6](activation.md#step-6-create-a-homes-switches) | Each home has its own `config/`. Firstmate copies none of Nexus's settings from the primary, and a switch it does copy belongs in the primary's line. |
+
+The quality mode is not a file in the home: it is a line by home id in the private folder, [step 5](activation.md#step-5-set-the-quality-mode), which a home reads through its pointer.
+
+In the private folder's files a second mate's home is named by its id, the one line of its `.fm-secondmate-home` marker, and the main home is `main`.
+
+## What never changes
+
+Neither the cutover, nor an update, nor any activation step writes these:
+
+- the second mate's charter, in its home and in the primary's copy;
+- its line in the primary's second-mate registry, with its home path, scope and projects;
+- the model pins for second mates, in the primary;
+- its backlog, its `data/` and its `state/`;
+- its project clones under `projects/`, with their branches and uncommitted files;
+- its identity markers, its home's path and the name of the worker pool.
+
+The rehearsal is the evidence, on a disposable installation (simulated test): it records every file under `config/`, `data/`, `state/` and `projects/` of every home, with the markers, before and after, and compares them byte for byte.
+Across the cutover only the two files the cutover writes in the primary differ.
+Across the activation steps only the files those steps name differ, and with each step undone nothing differs.
+What it cannot show is the size and content of a real home, or a live session.
+
+Every name a second mate depends on also keeps its form; [compatibility](compatibility.md) lists them.
+
+## Check each home
+
+For the whole installation, the check after every activation step reads all homes at once: the doctor's `secondmate <id>` lines, and the `home <id>` lines of the status report.
+
+<!-- rehearsed: fleet -->
+```sh
+nexus/bin/nexus doctor
+```
+
+For one home, with `ONE_HOME` set to its folder:
+
+<!-- rehearsed: home-state -->
+```sh
+cat "$ONE_HOME/.fm-secondmate-home"
+git -C "$ONE_HOME" rev-parse HEAD
+git -C "$ONE_HOME" status --porcelain
+```
+
+It prints the home's id and its commit, and nothing more when the checkout is clean.
+The commit is the primary's, which `git rev-parse main` prints in the primary.
+Then read the home's features with the two read-only commands of activation: `nexus-private.sh verify` and the dry run of `nexus-private.sh switches`.
+
+## A home that is behind
+
+The doctor fails that home's line and names both commits.
+This happens after a `git pull` typed in the primary, which moves no second-mate home, or when an update skipped the home.
+In a [clone of Nexus](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) it also happens when an update skipped the primary, for an uncommitted edit for example: a home that shares its repository then went ahead of it.
+
+Run the update again, in the primary:
+
+<!-- rehearsed: update -->
+```sh
+bin/fm-update.sh
+```
+
+It prints `secondmate <id>: updated` for the home, or `skipped:` with the reason; follow the rest of the update procedure for the restarts it names.
+
+## A home that has diverged
+
+The update prints `secondmate <id>: skipped` and says the home has diverged: its checkout holds a commit the primary does not have.
+Nothing is forced, and the home stays where it is until a person decides.
+
+Look at what the home holds that the primary lacks.
+The first command brings the primary's commit into the home's repository without moving anything:
+
+<!-- rehearsed: diverged-look -->
+```sh
+git -C "$ONE_HOME" fetch --no-tags "$PWD" main
+git -C "$ONE_HOME" log --oneline FETCH_HEAD..HEAD
+git -C "$ONE_HOME" status --porcelain
+```
+
+The commits listed exist only in that home.
+What becomes of them is the owner's decision; this keeps them and lets the home follow the primary again.
+Set `KEEP_BRANCH` to a new branch name:
+
+<!-- rehearsed: diverged-keep -->
+```sh
+git -C "$ONE_HOME" branch "$KEEP_BRANCH" HEAD
+git -C "$ONE_HOME" reset --keep FETCH_HEAD
+```
+
+The branch holds the commits, and the second command moves the checkout to the primary's commit; it refuses to overwrite an uncommitted change.
+Run the update again: the home is current, and the update clears the record of the divergence.
+If the kept commits are a change Nexus should have, deliver them to the Nexus repository the normal way.
+
+## A home in the middle of a task
+
+An update does not wait for a home to be idle and does not need to.
+
+- It changes tracked files only, so a second mate's backlog, records, settings and projects are as it left them.
+- Its workers run in their own copies and sessions, which the update does not touch.
+- A second mate that is in the middle of a turn is restarted only after that turn, and after it wrote down its open work.
+- A home whose tracked files hold an uncommitted edit is skipped and named, and nothing is stashed or discarded.
+  The `home-state` block above shows the edit.
+  Whether it is work to commit on a branch in that home or a slip to undo is for a person to decide; the next update then moves the home.
+
+Prefer a moment when the second mates are between tasks all the same: each live one is restarted, and a restart costs that session its context.
+
+## A home on another machine
+
+Firstmate's updater does not move a second mate's home on another machine from here.
+That machine runs its own copy of the update, which reads the settings of its own code root, so the home follows Nexus only once that code root has been through the [cutover](cutover.md) as well, with the same Nexus address, or is itself a [clone of Nexus](activation.md#a-machine-or-folder-with-no-firstmate-to-convert).
+
+- Run the cutover on that machine, in its own primary folder, unless that folder is a clone of Nexus.
+- The private folder is named by a path on the machine, so that machine needs its own copy of it before step 4 of activation.
+- The doctor and the status report skip such a home, because only its own machine can read it; run them there.
+
+This is not rehearsed: the rehearsal has no second machine.
+It is read from the updater's own description of a remote home.
+
+## A second mate created after the cutover
+
+In an adopted home, create it as a clone of the primary at a path you name, never from the worker pool, which cuts copies from the original's head; [cutover](cutover.md#after-the-cutover) has the reason.
+Then give it its lines in the private folder's files and do steps 4 and 6 of activation in its home.
+
+## A second home that is not a second mate
+
+Never run a second home that has no parent against a project the main home also holds, unless every command of that home runs with `TREEHOUSE_ROOT` set to a pool folder of its own, as Firstmate's lab script `bin/fm-live-lab.sh` does.
+Such a home is a root home, as the main home is, and a root home keeps the worker pool's default folder, where a project's pool is named from the repository's name and its origin address alone: two clones of one origin share one pool.
+Each root home takes the lock that guards the pool's slots in its own `state/` folder, so the two homes do not wait for each other.
+A root home's terminal workspace is labelled `firstmate`, and its tmux session is named `firstmate` unless Firstmate itself runs inside tmux, so the two homes' workers stand under one name as well.
+This is read from Firstmate's code, `bin/fm-wake-lib.sh` and the two files under `bin/backends/`, and not from a run.

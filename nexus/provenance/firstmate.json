@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "original": {
+    "repository": "github.com/kunchenguid/firstmate",
+    "branch": "main"
+  },
+  "nexus": {
+    "repository": "github.com/josh-sohn/nexus",
+    "branch": "main"
+  }
+}

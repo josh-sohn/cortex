@@ -1,0 +1,1 @@
+bin/fm-tool-update-check.sh	nexus:IP5	Hooks that load nexus/bin/nexus-update-notice-lib.sh, which is active only in a home that opted in with config/nexus-update-notice-dedupe, so that there a probe failure that comes and goes no longer re-announces a pending update	nexus/tests/update-notice-repeat.test.sh

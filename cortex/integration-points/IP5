@@ -1,1 +1,0 @@
-bin/fm-tool-update-check.sh	cortex:IP5	Hooks that load cortex/bin/cortex-update-notice-lib.sh, which is active only in a home that opted in with config/cortex-update-notice-dedupe, so that there a probe failure that comes and goes no longer re-announces a pending update	cortex/tests/update-notice-repeat.test.sh

@@ -1,1 +1,0 @@
-AGENTS.md	cortex:IP2	The identity section appended at the end: the product is called Cortex in chat, the update command is updatecortex with updatefirstmate as its alias, and second mates, crewmates and internal identifiers keep their names	cortex/tests/identity.test.sh

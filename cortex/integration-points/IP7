@@ -1,1 +1,0 @@
-docs/documentation-audiences.json	cortex:IP7	Cortex prose classified for the documentation inventory check, as one block of one-line surfaces in path order at the top of the surfaces list, each line marked with this point; every new Cortex prose file gets its line at integration	cortex/tests/documentation-inventory.test.sh
