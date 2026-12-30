@@ -1,13 +1,13 @@
 # shellcheck shell=bash
-# cortex/tests/cutover-rehearsal-fixture.sh - the disposable installation the cutover rehearsal runs against.
+# nexus/tests/cutover-rehearsal-fixture.sh - the disposable installation the cutover rehearsal runs against.
 #
-# Usage: . cortex/tests/cutover-rehearsal-fixture.sh
+# Usage: . nexus/tests/cutover-rehearsal-fixture.sh
 #        Source it with ROOT set to the repository root and WORLD set to an
 #        empty temporary folder. Everything is written under WORLD, and the only
 #        thing read outside it is ROOT's committed history. The one exception
 #        is a WORLD whose path holds a blank: the provenance record then names
 #        the stand-ins through a link to WORLD from a folder under /tmp, as
-#        cortex/tests/address-lib.sh explains, and the caller removes that
+#        nexus/tests/address-lib.sh explains, and the caller removes that
 #        folder, TEST_ADDRESS_LINK, with WORLD.
 #
 # Sourcing isolates the shell first. It clears every variable that could point
@@ -19,20 +19,20 @@
 #
 # The code under rehearsal is ROOT's committed HEAD. Three commits of ROOT's
 # history stand for the original repository's past:
-#   REHEARSAL_BASE       the original commit Cortex is built on, as
-#                        cortex/tests/parity-lib.sh finds it.
+#   REHEARSAL_BASE       the original commit Nexus is built on, as
+#                        nexus/tests/parity-lib.sh finds it.
 #   REHEARSAL_INSTALLED  the commit the installed home is on. Set
-#                        CORTEX_REHEARSAL_INSTALLED to choose it; the default
+#                        NEXUS_REHEARSAL_INSTALLED to choose it; the default
 #                        is ten commits before the base.
 #   REHEARSAL_LAGGING    the older commit a clone-kind second-mate home is
-#                        still on. Set CORTEX_REHEARSAL_LAGGING to choose it;
+#                        still on. Set NEXUS_REHEARSAL_LAGGING to choose it;
 #                        the default is five commits before the installed one.
 #
 # rehearsal_build_world builds, once:
 #   $WORLD/original.git  bare stand-in for the original repository, main at the base
-#   $WORLD/cortex.git    bare stand-in for the Cortex repository: ROOT's HEAD
+#   $WORLD/nexus.git     bare stand-in for the Nexus repository: ROOT's HEAD
 #                        plus one commit whose provenance record names the two
-#                        stand-ins, so cortex doctor can compare addresses
+#                        stand-ins, so nexus doctor can compare addresses
 #   $WORLD/oseed, cseed  working clones that advance each stand-in
 #
 # rehearsal_build_installation <name> builds one installation under
@@ -54,8 +54,8 @@
 # flight.
 #
 # rehearsal_build_cloned_installation <name> builds one of the same shape whose
-# primary never was a Firstmate home: a clone of the Cortex stand-in, as git
-# clone leaves it, so its origin is Cortex. Every home of it is on Cortex's
+# primary never was a Firstmate home: a clone of the Nexus stand-in, as git
+# clone leaves it, so its origin is Nexus. Every home of it is on Nexus's
 # head.
 #
 # rehearsal_build_private builds, once, $WORLD/private: a private folder
@@ -65,7 +65,7 @@
 # quality.conf, so the quality layer starts as it does in a real home: absent.
 #
 # rehearsal_build_review builds, once, what a person reviewing an update works
-# in: $WORLD/review-original.git and $WORLD/review-cortex.git, copies of the
+# in: $WORLD/review-original.git and $WORLD/review-nexus.git, copies of the
 # two stand-ins as they are at that moment, and $WORLD/review, a development
 # copy whose origin is the second. A review moves only these, so no
 # installation sees it. review_commit adds one commit to a branch of either.
@@ -87,13 +87,13 @@ export HOME=$WORLD/user-home
 export TREEHOUSE_ROOT=$WORLD/user-pool
 export TREEHOUSE_NO_UPDATE_CHECK=1
 mkdir -p "$HOME" "$TREEHOUSE_ROOT"
-git config --file "$GIT_CONFIG_GLOBAL" user.name cortex-rehearsal
-git config --file "$GIT_CONFIG_GLOBAL" user.email cortex-rehearsal@example.invalid
+git config --file "$GIT_CONFIG_GLOBAL" user.name nexus-rehearsal
+git config --file "$GIT_CONFIG_GLOBAL" user.email nexus-rehearsal@example.invalid
 git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
 git config --file "$GIT_CONFIG_GLOBAL" advice.detachedHead false
 
-# shellcheck source=cortex/tests/address-lib.sh
-. "$ROOT/cortex/tests/address-lib.sh"
+# shellcheck source=nexus/tests/address-lib.sh
+. "$ROOT/nexus/tests/address-lib.sh"
 test_address_root "$WORLD" || return 1
 
 REHEARSAL_STUB_CALLS=$WORLD/stub-calls
@@ -107,8 +107,8 @@ done
 unset rehearsal_tool
 export PATH=$REHEARSAL_STUBS:$PATH
 
-# shellcheck source=cortex/tests/parity-lib.sh
-. "$ROOT/cortex/tests/parity-lib.sh"
+# shellcheck source=nexus/tests/parity-lib.sh
+. "$ROOT/nexus/tests/parity-lib.sh"
 
 head_of() {  # <repository> [<revision>]
   git -C "$1" rev-parse "${2:-HEAD}"
@@ -121,7 +121,7 @@ rehearsal_commit() {  # <revision>: its commit id in ROOT, or nothing
 # Choose the three commits described in the header. Prints the reason and
 # returns 1 when ROOT's history cannot supply them.
 rehearsal_choose_commits() {
-  REHEARSAL_CORTEX_CODE=$(rehearsal_commit HEAD) || {
+  REHEARSAL_NEXUS_CODE=$(rehearsal_commit HEAD) || {
     echo "cutover rehearsal: $ROOT has no commit to rehearse" >&2
     return 1
   }
@@ -130,24 +130,24 @@ rehearsal_choose_commits() {
     return 1
   fi
   REHEARSAL_BASE=$PARITY_BASE
-  REHEARSAL_INSTALLED=$(rehearsal_commit "${CORTEX_REHEARSAL_INSTALLED:-$REHEARSAL_BASE~10}") \
+  REHEARSAL_INSTALLED=$(rehearsal_commit "${NEXUS_REHEARSAL_INSTALLED:-$REHEARSAL_BASE~10}") \
     || REHEARSAL_INSTALLED=
-  if [ -z "$REHEARSAL_INSTALLED" ] && [ -z "${CORTEX_REHEARSAL_INSTALLED:-}" ]; then
+  if [ -z "$REHEARSAL_INSTALLED" ] && [ -z "${NEXUS_REHEARSAL_INSTALLED:-}" ]; then
     REHEARSAL_INSTALLED=$REHEARSAL_BASE
   fi
   if [ -z "$REHEARSAL_INSTALLED" ] \
     || ! git -C "$ROOT" merge-base --is-ancestor "$REHEARSAL_INSTALLED" "$REHEARSAL_BASE"; then
-    echo "cutover rehearsal: CORTEX_REHEARSAL_INSTALLED must name an ancestor of the base ${REHEARSAL_BASE:0:12}" >&2
+    echo "cutover rehearsal: NEXUS_REHEARSAL_INSTALLED must name an ancestor of the base ${REHEARSAL_BASE:0:12}" >&2
     return 1
   fi
-  REHEARSAL_LAGGING=$(rehearsal_commit "${CORTEX_REHEARSAL_LAGGING:-$REHEARSAL_INSTALLED~5}") \
+  REHEARSAL_LAGGING=$(rehearsal_commit "${NEXUS_REHEARSAL_LAGGING:-$REHEARSAL_INSTALLED~5}") \
     || REHEARSAL_LAGGING=
-  if [ -z "$REHEARSAL_LAGGING" ] && [ -z "${CORTEX_REHEARSAL_LAGGING:-}" ]; then
+  if [ -z "$REHEARSAL_LAGGING" ] && [ -z "${NEXUS_REHEARSAL_LAGGING:-}" ]; then
     REHEARSAL_LAGGING=$REHEARSAL_INSTALLED
   fi
   if [ -z "$REHEARSAL_LAGGING" ] \
     || ! git -C "$ROOT" merge-base --is-ancestor "$REHEARSAL_LAGGING" "$REHEARSAL_INSTALLED"; then
-    echo "cutover rehearsal: CORTEX_REHEARSAL_LAGGING must name an ancestor of the installed commit ${REHEARSAL_INSTALLED:0:12}" >&2
+    echo "cutover rehearsal: NEXUS_REHEARSAL_LAGGING must name an ancestor of the installed commit ${REHEARSAL_INSTALLED:0:12}" >&2
     return 1
   fi
 }
@@ -159,17 +159,17 @@ rehearsal_build_world() {
   git -C "$WORLD/original.git" update-ref refs/heads/main "$REHEARSAL_BASE"
   git clone -q "$WORLD/original.git" "$WORLD/oseed"
 
-  git clone -q --bare "$WORLD/original.git" "$WORLD/cortex.git"
-  git -C "$WORLD/cortex.git" remote remove origin
-  git -C "$WORLD/cortex.git" fetch -q --no-tags "$ROOT" "$REHEARSAL_CORTEX_CODE"
-  git -C "$WORLD/cortex.git" update-ref refs/heads/main "$REHEARSAL_CORTEX_CODE"
-  git clone -q "$WORLD/cortex.git" "$WORLD/cseed"
-  mkdir -p "$WORLD/cseed/cortex/provenance"
-  cat > "$WORLD/cseed/cortex/provenance/firstmate.json" <<EOF
+  git clone -q --bare "$WORLD/original.git" "$WORLD/nexus.git"
+  git -C "$WORLD/nexus.git" remote remove origin
+  git -C "$WORLD/nexus.git" fetch -q --no-tags "$ROOT" "$REHEARSAL_NEXUS_CODE"
+  git -C "$WORLD/nexus.git" update-ref refs/heads/main "$REHEARSAL_NEXUS_CODE"
+  git clone -q "$WORLD/nexus.git" "$WORLD/cseed"
+  mkdir -p "$WORLD/cseed/nexus/provenance"
+  cat > "$WORLD/cseed/nexus/provenance/firstmate.json" <<EOF
 {
   "schema": 1,
   "original": { "repository": "$TEST_ADDRESS_ROOT/original.git", "branch": "main" },
-  "cortex": { "repository": "$TEST_ADDRESS_ROOT/cortex.git", "branch": "main" }
+  "nexus": { "repository": "$TEST_ADDRESS_ROOT/nexus.git", "branch": "main" }
 }
 EOF
   git -C "$WORLD/cseed" add -A
@@ -188,19 +188,19 @@ rehearsal_build_private() {
   } > "$private/skills.map"
   {
     printf '# home id, then the switches chosen for that home\n'
-    printf 'main cortex-update-notice-dedupe cortex-error-pause\n'
-    printf 'linked cortex-error-pause\n'
-    printf 'slot supervision-handoff-ack cortex-error-pause\n'
+    printf 'main nexus-update-notice-dedupe nexus-error-pause\n'
+    printf 'linked nexus-error-pause\n'
+    printf 'slot supervision-handoff-ack nexus-error-pause\n'
   } > "$private/flags"
 }
 
 rehearsal_build_review() {
   local name
-  for name in original cortex; do
+  for name in original nexus; do
     git clone -q --bare "$WORLD/$name.git" "$WORLD/review-$name.git"
     git -C "$WORLD/review-$name.git" remote remove origin
   done
-  git clone -q "$WORLD/review-cortex.git" "$WORLD/review"
+  git clone -q "$WORLD/review-nexus.git" "$WORLD/review"
 }
 
 # Add one commit to a branch of a review stand-in, creating the branch from
@@ -226,16 +226,16 @@ advance_original() {  # <message>
   git -C "$WORLD/oseed" push -q origin main
 }
 
-advance_cortex() {  # <message>
+advance_nexus() {  # <message>
   git -C "$WORLD/cseed" pull -q origin main
-  mkdir -p "$WORLD/cseed/cortex"
-  printf '%s\n' "$1" >> "$WORLD/cseed/cortex/rehearsal-notes"
+  mkdir -p "$WORLD/cseed/nexus"
+  printf '%s\n' "$1" >> "$WORLD/cseed/nexus/rehearsal-notes"
   git -C "$WORLD/cseed" add -A
   git -C "$WORLD/cseed" commit -qm "$1"
   git -C "$WORLD/cseed" push -q origin main
 }
 
-revert_cortex_head() {
+revert_nexus_head() {
   git -C "$WORLD/cseed" pull -q origin main
   git -C "$WORLD/cseed" revert --no-edit HEAD >/dev/null
   git -C "$WORLD/cseed" push -q origin main
@@ -308,7 +308,7 @@ rehearsal_build_cloned_installation() {  # <name>
   local primary
   primary=$(primary_of "$1")
   mkdir -p "$WORLD/$1/homes/linked" "$WORLD/$1/homes/clone"
-  git clone -q "$WORLD/cortex.git" "$primary"
+  git clone -q "$WORLD/nexus.git" "$primary"
   git clone -q "$primary" "$(mate_home "$1" clone)"
   rehearsal_furnish_installation "$1"
 }

@@ -1,38 +1,43 @@
 # shellcheck shell=bash
-# cortex/tests/parity-lib.sh - finds the original Firstmate commit a Cortex
-# history is built on, and lists the files Cortex adds outside cortex/, for
-# the tests that compare Cortex with the original.
+# nexus/tests/parity-lib.sh - finds the original Firstmate commit a Nexus
+# history is built on, and lists the files Nexus adds outside nexus/, for
+# the tests that compare Nexus with the original.
 #
-# Usage: . cortex/tests/parity-lib.sh
+# Usage: . nexus/tests/parity-lib.sh
 #        parity_original_base <repo>
 #          sets PARITY_BASE to the commit, or PARITY_REASON and returns 1
 #        PARITY_OUTSIDE
-#          the files Cortex adds outside cortex/, one path per line
+#          the files Nexus adds outside nexus/, one path per line
 #
 # The original commit is the newest upstream commit the history of HEAD has
 # integrated, found from history alone, so no remote is needed and the answer
-# follows every sync. cortex/provenance/firstmate.json names the original's
+# follows every sync. nexus/provenance/firstmate.json names the original's
 # repository and branch but no commit, so it cannot answer this offline.
 #
-# This file owns the rule, and every Cortex test that needs the original
-# commit uses it. Upstream's tree never holds a cortex path and every Cortex
-# commit's tree does, so walking back from HEAD through commits that hold
-# cortex stops at the upstream commits Cortex is built on, and the newest of
-# those is the original commit. Merging a newer upstream commit adds it to that
-# boundary. There must be exactly one newest boundary commit. A shallow history
-# hides the boundary and is refused.
+# This file owns the rule, and every Nexus test that needs the original
+# commit uses it. Upstream's tree never holds the folder Nexus keeps its files
+# in and every Nexus commit's tree does, under one of the names in
+# PARITY_FOLDERS, so walking back from HEAD through commits that hold it stops
+# at the upstream commits Nexus is built on, and the newest of those is the
+# original commit. Merging a newer upstream commit adds it to that boundary.
+# There must be exactly one newest boundary commit. A shallow history hides the
+# boundary and is refused.
 
-# PARITY_OUTSIDE is the one list of the files Cortex adds outside cortex/:
+# PARITY_OUTSIDE is the one list of the files Nexus adds outside nexus/:
 # the ones a tool reads only from that place. integration-points.test.sh holds
-# the working tree to it and readme-index.test.sh holds cortex/README.md to it.
+# the working tree to it and readme-index.test.sh holds nexus/README.md to it.
 # Adding to it is a deliberate change.
 # shellcheck disable=SC2034 # Read by the tests that source this file.
-PARITY_OUTSIDE='.agents/skills/updatecortex/SKILL.md
+PARITY_OUTSIDE='.agents/skills/updatenexus/SKILL.md
 .github/README.md
-.github/workflows/cortex-ci.yml
-.github/workflows/cortex-sync-firstmate.yml
-.github/workflows/cortex-sync-pstack.yml
+.github/workflows/nexus-ci.yml
+.github/workflows/nexus-sync-firstmate.yml
+.github/workflows/nexus-sync-pstack.yml
 THIRD_PARTY_NOTICES.md'
+
+# PARITY_FOLDERS is every name the folder has had in the history, the present
+# one first.
+PARITY_FOLDERS='nexus cortex'
 
 # parity_original_base <repo>
 # shellcheck disable=SC2034 # PARITY_BASE and PARITY_REASON are the results
@@ -48,11 +53,11 @@ parity_original_base() {
     PARITY_REASON="no HEAD commit"
     return 1
   fi
-  # One git call says which commits hold cortex, another gives every commit's
-  # parents; awk walks back from HEAD through the ones that hold it.
+  # One git call says which commits hold the folder, another gives every
+  # commit's parents; awk walks back from HEAD through the ones that hold it.
   boundary=$(awk -v head="$head" '
     FNR == NR {
-      if ($NF == "missing") { sub(/:cortex$/, "", $1); holds[$1] = 0 } else { holds[$1] = 1 }
+      if ($NF != "missing") holds[$1] = 1
       next
     }
     { parents[$1] = $0 }
@@ -63,20 +68,21 @@ parity_original_base() {
         c = queue[i]
         if (c in seen) continue
         seen[c] = 1
-        if (!holds[c]) { print c; continue }
+        if (!(c in holds)) { print c; continue }
         k = split(parents[c], word, " ")
         for (j = 2; j <= k; j++) queue[n++] = word[j]
       }
     }' \
-    <(git -C "$dir" rev-list "$head" | sed 's/.*/&:cortex &/' |
+    <(git -C "$dir" rev-list "$head" |
+      awk -v folders="$PARITY_FOLDERS" 'BEGIN { n = split(folders, name, " ") } { for (i = 1; i <= n; i++) print $1 ":" name[i], $1 }' |
       git -C "$dir" cat-file --batch-check='%(rest) %(objecttype)') \
     <(git -C "$dir" rev-list --parents "$head"))
   if [ -z "$boundary" ]; then
-    PARITY_REASON="no commit without cortex is reachable from HEAD, so the original's history is missing"
+    PARITY_REASON="no commit without the nexus folder is reachable from HEAD, so the original's history is missing"
     return 1
   fi
   if [ "$boundary" = "$head" ]; then
-    PARITY_REASON="HEAD holds no cortex folder, so it is not a Cortex commit"
+    PARITY_REASON="HEAD holds no nexus folder, so it is not a Nexus commit"
     return 1
   fi
   # shellcheck disable=SC2086 # one commit id per word

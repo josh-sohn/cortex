@@ -1,38 +1,38 @@
 #!/usr/bin/env bash
-# cortex-sync.sh - detect what changed upstream and report it on the Cortex repository.
+# nexus-sync.sh - detect what changed upstream and report it on the Nexus repository.
 #
 # One subcommand per upstream, and the two share no state.
 #
-# Usage: cortex-sync.sh firstmate     (reached as `cortex sync firstmate`)
-#        cortex-sync.sh pstack
-#        cortex-sync.sh -h | --help
+# Usage: nexus-sync.sh firstmate     (reached as `nexus sync firstmate`)
+#        nexus-sync.sh pstack
+#        nexus-sync.sh -h | --help
 #
-#   firstmate  compares the original Firstmate branch with Cortex's branch and
-#              keeps one sync pull request on the Cortex repository, head the
+#   firstmate  compares the original Firstmate branch with Nexus's branch and
+#              keeps one sync pull request on the Nexus repository, head the
 #              original's branch, whose body is the report: the new commits,
 #              whether they merge cleanly, and for each conflicting file the
-#              integration point it carries, the Cortex behavior at stake and
+#              integration point it carries, the Nexus behavior at stake and
 #              a recommended resolution. It pushes nothing and merges nothing.
 #   pstack     compares upstream's pstack directory with the last detected
 #              one; when it changed, it commits the change inventory and the
 #              new "last detected" fields onto the branch sync/pstack, pushes
-#              that branch to the Cortex repository and keeps one proposal
+#              that branch to the Nexus repository and keeps one proposal
 #              pull request for it. No other field of the record and no
 #              adapted text is ever changed.
 #
-# Both take the Cortex repository's address and branch from
-# cortex/provenance/firstmate.json, never from a git remote name, and refuse a
+# Both take the Nexus repository's address and branch from
+# nexus/provenance/firstmate.json, never from a git remote name, and refuse a
 # record under which they would address an upstream. Every git command that
 # reaches another repository goes through cs_net, and every GitHub request
 # through cs_gh (gh api, always with an explicit repos/<owner>/<repo> path).
 # Upstream is read by hash only. The clone this script belongs to keeps its
 # working tree, index, branches and configuration: only new objects and
-# temporary refs under refs/cortex-sync/, removed on exit, are written there.
+# temporary refs under refs/nexus-sync/, removed on exit, are written there.
 #
 # Output: one result line on stdout. A failure prints one line on stderr,
-# "cortex-sync <subcommand>: <what failed>", and changes nothing. A run that
+# "nexus-sync <subcommand>: <what failed>", and changes nothing. A run that
 # computes a report (the pull request body) also writes it to the file
-# CORTEX_SYNC_REPORT names, before any GitHub request or push, so a refused
+# NEXUS_SYNC_REPORT names, before any GitHub request or push, so a refused
 # pull request still leaves the report for its caller.
 #
 # Exit status: 0 done, including "nothing new" and a reported conflict;
@@ -40,18 +40,18 @@
 # usable; 2 usage error.
 #
 # Environment:
-#   CORTEX_SYNC_FIRSTMATE_RECORD  the Firstmate provenance record to read
-#                                 instead of cortex/provenance/firstmate.json
+#   NEXUS_SYNC_FIRSTMATE_RECORD   the Firstmate provenance record to read
+#                                 instead of nexus/provenance/firstmate.json
 #                                 in this clone
-#   CORTEX_SYNC_REPORT            a file the computed report is written to,
+#   NEXUS_SYNC_REPORT             a file the computed report is written to,
 #                                 replacing what it held; unset or empty
 #                                 writes none, and a run that computes no
 #                                 report leaves the file as it was
 #
-# cortex/docs/sync.md owns what each subcommand reads, writes and guarantees,
+# nexus/docs/sync.md owns what each subcommand reads, writes and guarantees,
 # the report's stable lines, the inventory format, and how a person reviews an
 # update. Both records are checked, and the addresses in them and the pull
-# requests read, by cortex-provenance-lib.sh, which the doctor and the status
+# requests read, by nexus-provenance-lib.sh, which the doctor and the status
 # command share; this script reads a pstack record itself only to compare a
 # proposal's repository and directory with main's, to build the inventory, and
 # to write last_detected and see that no other field changed.
@@ -62,16 +62,16 @@ export LC_ALL=C
 
 CS_SCRIPT=${BASH_SOURCE[0]}
 CS_ROOT=$(CDPATH='' cd -P -- "$(dirname -- "$CS_SCRIPT")/../.." && pwd -P)
-# shellcheck source=cortex/bin/cortex-provenance-lib.sh
-. "$(dirname -- "$CS_SCRIPT")/cortex-provenance-lib.sh"
-CS_FIRSTMATE_RECORD=${CORTEX_SYNC_FIRSTMATE_RECORD:-$CS_ROOT/$CORTEX_PROVENANCE_FIRSTMATE}
+# shellcheck source=nexus/bin/nexus-provenance-lib.sh
+. "$(dirname -- "$CS_SCRIPT")/nexus-provenance-lib.sh"
+CS_FIRSTMATE_RECORD=${NEXUS_SYNC_FIRSTMATE_RECORD:-$CS_ROOT/$NEXUS_PROVENANCE_FIRSTMATE}
 CS_SUB=
 CS_TMP=
-CS_REFS=refs/cortex-sync/$$
+CS_REFS=refs/nexus-sync/$$
 
-PS_BRANCH=$CORTEX_PROVENANCE_PSTACK_BRANCH
-PS_RECORD=$CORTEX_PROVENANCE_PSTACK
-PS_INVENTORY=$CORTEX_PROVENANCE_INVENTORY
+PS_BRANCH=$NEXUS_PROVENANCE_PSTACK_BRANCH
+PS_RECORD=$NEXUS_PROVENANCE_PSTACK
+PS_INVENTORY=$NEXUS_PROVENANCE_INVENTORY
 
 # Base names of the files whose change the pstack inventory lists as a
 # changed dependency, wherever they sit in the directory; requirements*.txt
@@ -90,13 +90,13 @@ usage() {
 }
 
 die() {  # <message>: print it as one line on stderr and exit 1
-  printf 'cortex-sync%s: %s\n' "${CS_SUB:+ $CS_SUB}" "$(printf '%s' "$1" | tr '\r\n' '  ')" >&2
+  printf 'nexus-sync%s: %s\n' "${CS_SUB:+ $CS_SUB}" "$(printf '%s' "$1" | tr '\r\n' '  ')" >&2
   exit 1
 }
 
 die_usage() {  # <message>
-  printf 'cortex-sync: %s\n' "$1" >&2
-  echo "usage: cortex-sync.sh firstmate|pstack (see --help)" >&2
+  printf 'nexus-sync: %s\n' "$1" >&2
+  echo "usage: nexus-sync.sh firstmate|pstack (see --help)" >&2
   exit 2
 }
 
@@ -170,16 +170,16 @@ cs_gh() {
 # --- addresses ---------------------------------------------------------------
 
 # cs_address <value> <field>: reads a recorded repository with
-# cortex_provenance_github into CS_A_URL (the address git uses), CS_A_OWNER,
+# nexus_provenance_github into CS_A_URL (the address git uses), CS_A_OWNER,
 # CS_A_SLUG (owner/repo) and CS_A_ID (lowercase host/owner/repo); any other
 # form stops the run.
 cs_address() {
-  cortex_provenance_github "$1" ||
+  nexus_provenance_github "$1" ||
     die "$2 must be host/owner/repo or https://host/owner/repo, not '$1'"
-  CS_A_URL=$CORTEX_PROVENANCE_URL
-  CS_A_OWNER=$CORTEX_PROVENANCE_OWNER
-  CS_A_SLUG=$CORTEX_PROVENANCE_SLUG
-  CS_A_ID=$CORTEX_PROVENANCE_ID
+  CS_A_URL=$NEXUS_PROVENANCE_URL
+  CS_A_OWNER=$NEXUS_PROVENANCE_OWNER
+  CS_A_SLUG=$NEXUS_PROVENANCE_SLUG
+  CS_A_ID=$NEXUS_PROVENANCE_ID
 }
 
 cs_show_path() {  # <path>: relative to the clone when inside it
@@ -190,60 +190,60 @@ cs_show_path() {  # <path>: relative to the clone when inside it
 }
 
 # Reads both repositories from the Firstmate provenance record and finds
-# Cortex's branch in this clone. Sets CS_ORIG_URL, CS_ORIG_OWNER, CS_ORIG_ID,
-# CS_ORIG_BRANCH, CS_CORTEX_URL, CS_CORTEX_SLUG, CS_CORTEX_OWNER,
-# CS_CORTEX_ID, CS_CORTEX_BRANCH, CS_GH_HOSTNAME and CS_MAIN.
+# Nexus's branch in this clone. Sets CS_ORIG_URL, CS_ORIG_OWNER, CS_ORIG_ID,
+# CS_ORIG_BRANCH, CS_NEXUS_URL, CS_NEXUS_SLUG, CS_NEXUS_OWNER,
+# CS_NEXUS_ID, CS_NEXUS_BRANCH, CS_GH_HOSTNAME and CS_MAIN.
 cs_read_addresses() {
   local shown
   shown=$(cs_show_path "$CS_FIRSTMATE_RECORD")
-  cortex_provenance_firstmate "$CS_FIRSTMATE_RECORD" "$shown" || die "$CORTEX_PROVENANCE_REASON"
-  CS_ORIG_BRANCH=$CORTEX_PROVENANCE_ORIGINAL_BRANCH CS_CORTEX_BRANCH=$CORTEX_PROVENANCE_CORTEX_BRANCH
-  cs_address "$CORTEX_PROVENANCE_ORIGINAL_REPO" original.repository
+  nexus_provenance_firstmate "$CS_FIRSTMATE_RECORD" "$shown" || die "$NEXUS_PROVENANCE_REASON"
+  CS_ORIG_BRANCH=$NEXUS_PROVENANCE_ORIGINAL_BRANCH CS_NEXUS_BRANCH=$NEXUS_PROVENANCE_NEXUS_BRANCH
+  cs_address "$NEXUS_PROVENANCE_ORIGINAL_REPO" original.repository
   CS_ORIG_URL=$CS_A_URL CS_ORIG_OWNER=$CS_A_OWNER CS_ORIG_ID=$CS_A_ID
-  cs_address "$CORTEX_PROVENANCE_CORTEX_REPO" cortex.repository
-  CS_CORTEX_URL=$CS_A_URL CS_CORTEX_SLUG=$CS_A_SLUG CS_CORTEX_OWNER=$CS_A_OWNER CS_CORTEX_ID=$CS_A_ID
-  # GitHub requests go to the Cortex repository's host; gh's default is github.com.
+  cs_address "$NEXUS_PROVENANCE_NEXUS_REPO" nexus.repository
+  CS_NEXUS_URL=$CS_A_URL CS_NEXUS_SLUG=$CS_A_SLUG CS_NEXUS_OWNER=$CS_A_OWNER CS_NEXUS_ID=$CS_A_ID
+  # GitHub requests go to the Nexus repository's host; gh's default is github.com.
   CS_GH_HOSTNAME=
-  [ "${CS_CORTEX_ID%%/*}" = github.com ] || CS_GH_HOSTNAME=${CS_CORTEX_ID%%/*}
-  CS_MAIN=$(git -C "$CS_ROOT" rev-parse -q --verify "refs/heads/$CS_CORTEX_BRANCH^{commit}") ||
-    die "this clone has no local branch $CS_CORTEX_BRANCH, the Cortex branch $shown names"
+  [ "${CS_NEXUS_ID%%/*}" = github.com ] || CS_GH_HOSTNAME=${CS_NEXUS_ID%%/*}
+  CS_MAIN=$(git -C "$CS_ROOT" rev-parse -q --verify "refs/heads/$CS_NEXUS_BRANCH^{commit}") ||
+    die "this clone has no local branch $CS_NEXUS_BRANCH, the Nexus branch $shown names"
 }
 
 # cs_deliver_report <body-file>: writes the computed report to the file
-# CORTEX_SYNC_REPORT names, when it names one. Called before any GitHub
+# NEXUS_SYNC_REPORT names, when it names one. Called before any GitHub
 # request or push, so a report that cannot be written stops the run before it
 # has changed anything, and one that was written survives a refused request.
 cs_deliver_report() {
-  [ -n "${CORTEX_SYNC_REPORT:-}" ] || return 0
-  cat "$1" 2>/dev/null >"$CORTEX_SYNC_REPORT" ||
-    die "cannot write the report to $CORTEX_SYNC_REPORT, the file CORTEX_SYNC_REPORT names"
+  [ -n "${NEXUS_SYNC_REPORT:-}" ] || return 0
+  cat "$1" 2>/dev/null >"$NEXUS_SYNC_REPORT" ||
+    die "cannot write the report to $NEXUS_SYNC_REPORT, the file NEXUS_SYNC_REPORT names"
 }
 
 # --- GitHub: one pull request per subcommand ----------------------------------
 
-# cs_pr_lookup <head-label>: finds the open pull request on the Cortex
-# repository with that head and Cortex's branch as base. Sets CS_PR_NUMBER
+# cs_pr_lookup <head-label>: finds the open pull request on the Nexus
+# repository with that head and Nexus's branch as base. Sets CS_PR_NUMBER
 # (empty when there is none), CS_PR_URL and CS_PR_KEY, the commit its report
 # marker names. More than one is refused: a person decides which to keep.
 cs_pr_lookup() {
   local label=$1
-  command -v gh >/dev/null 2>&1 || die "gh is not installed; it is needed to keep the pull request on $CS_CORTEX_ID"
-  cortex_provenance_pulls_query "$CS_CORTEX_SLUG" "$CS_CORTEX_BRANCH" "$label"
-  cs_gh --method GET "${CORTEX_PROVENANCE_PULLS_QUERY[@]}" >"$CS_TMP/pulls.json" ||
-    die "cannot list the pull requests of $CS_CORTEX_ID: $CS_GH_ERROR"
-  cortex_provenance_pulls "$CS_TMP/pulls.json" "$label" "$CS_CORTEX_BRANCH" "$CS_SUB" "$CS_TMP/pull.body" ||
-    die "GitHub did not answer with a list of pull requests of $CS_CORTEX_ID"
+  command -v gh >/dev/null 2>&1 || die "gh is not installed; it is needed to keep the pull request on $CS_NEXUS_ID"
+  nexus_provenance_pulls_query "$CS_NEXUS_SLUG" "$CS_NEXUS_BRANCH" "$label"
+  cs_gh --method GET "${NEXUS_PROVENANCE_PULLS_QUERY[@]}" >"$CS_TMP/pulls.json" ||
+    die "cannot list the pull requests of $CS_NEXUS_ID: $CS_GH_ERROR"
+  nexus_provenance_pulls "$CS_TMP/pulls.json" "$label" "$CS_NEXUS_BRANCH" "$CS_SUB" "$CS_TMP/pull.body" ||
+    die "GitHub did not answer with a list of pull requests of $CS_NEXUS_ID"
   CS_PR_NUMBER='' CS_PR_URL='' CS_PR_KEY=''
-  case $CORTEX_PROVENANCE_PR_N in
+  case $NEXUS_PROVENANCE_PR_N in
     0) ;;
     1)
-      CS_PR_NUMBER=$CORTEX_PROVENANCE_PR_NUMBER
-      [ -n "$CS_PR_NUMBER" ] || die "GitHub listed a pull request of $CS_CORTEX_ID without a number"
-      CS_PR_URL=$CORTEX_PROVENANCE_PR_URL
-      CS_PR_KEY=$CORTEX_PROVENANCE_PR_KEY
+      CS_PR_NUMBER=$NEXUS_PROVENANCE_PR_NUMBER
+      [ -n "$CS_PR_NUMBER" ] || die "GitHub listed a pull request of $CS_NEXUS_ID without a number"
+      CS_PR_URL=$NEXUS_PROVENANCE_PR_URL
+      CS_PR_KEY=$NEXUS_PROVENANCE_PR_KEY
       ;;
     *)
-      die "$CORTEX_PROVENANCE_PR_N open pull requests of $CS_CORTEX_ID have head $label and base $CS_CORTEX_BRANCH ($CORTEX_PROVENANCE_PR_URLS); close all but one and run again"
+      die "$NEXUS_PROVENANCE_PR_N open pull requests of $CS_NEXUS_ID have head $label and base $CS_NEXUS_BRANCH ($NEXUS_PROVENANCE_PR_URLS); close all but one and run again"
       ;;
   esac
 }
@@ -257,30 +257,30 @@ cs_pr_write() {
   local request=$CS_TMP/request.json response=$CS_TMP/response.json
   CS_PR_ERROR=
   if [ -z "$CS_PR_NUMBER" ]; then
-    jq -n --arg title "$2" --arg head "$1" --arg base "$CS_CORTEX_BRANCH" --rawfile body "$4" \
+    jq -n --arg title "$2" --arg head "$1" --arg base "$CS_NEXUS_BRANCH" --rawfile body "$4" \
       '{title: $title, head: $head, base: $base, body: $body}' >"$request"
-    if ! cs_gh --method POST "repos/$CS_CORTEX_SLUG/pulls" --input "$request" >"$response"; then
-      CS_PR_ERROR="cannot open a pull request on $CS_CORTEX_ID: $CS_GH_ERROR"
+    if ! cs_gh --method POST "repos/$CS_NEXUS_SLUG/pulls" --input "$request" >"$response"; then
+      CS_PR_ERROR="cannot open a pull request on $CS_NEXUS_ID: $CS_GH_ERROR"
       return 1
     fi
     CS_PR_URL=$(jq -r '.html_url // ""' "$response" 2>/dev/null || true)
     CS_PR_ACTION=opened
   elif [ "$CS_PR_KEY" != "$3" ]; then
     jq -n --rawfile body "$4" '{body: $body}' >"$request"
-    if ! cs_gh --method PATCH "repos/$CS_CORTEX_SLUG/pulls/$CS_PR_NUMBER" --input "$request" >"$response"; then
-      CS_PR_ERROR="cannot update ${CS_PR_URL:-pull request $CS_PR_NUMBER of $CS_CORTEX_ID}: $CS_GH_ERROR"
+    if ! cs_gh --method PATCH "repos/$CS_NEXUS_SLUG/pulls/$CS_PR_NUMBER" --input "$request" >"$response"; then
+      CS_PR_ERROR="cannot update ${CS_PR_URL:-pull request $CS_PR_NUMBER of $CS_NEXUS_ID}: $CS_GH_ERROR"
       return 1
     fi
     CS_PR_ACTION=updated
   else
     CS_PR_ACTION=unchanged
   fi
-  [ -n "$CS_PR_URL" ] || CS_PR_URL="pull request of $CS_CORTEX_ID (GitHub gave no address)"
+  [ -n "$CS_PR_URL" ] || CS_PR_URL="pull request of $CS_NEXUS_ID (GitHub gave no address)"
 }
 
 # --- firstmate ---------------------------------------------------------------
 
-# cs_merge <tip>: merges Cortex's branch with <tip> in memory only. Sets
+# cs_merge <tip>: merges Nexus's branch with <tip> in memory only. Sets
 # CS_MERGED (the merged tree, with conflict markers in conflicting files) and,
 # for each conflicting path i < CF_N, CF_PATH[i] and CF_KIND[i] (the
 # conflict types git names, such as contents or modify/delete).
@@ -351,11 +351,11 @@ cs_merge() {
   [ "$status" -eq 0 ] || [ "$CF_N" -gt 0 ] || die "git merge-tree reported a conflict without naming a file"
 }
 
-# cs_integration_points: reads cortex/integration-points/ in Cortex's branch.
+# cs_integration_points: reads nexus/integration-points/ in Nexus's branch.
 # For each point i < IP_N sets IP_ID, IP_FILE, IP_MARKER, IP_PURPOSE,
 # IP_TEST, and IP_ERROR (empty when the point could be read).
 cs_integration_points() {
-  local dir="$CS_MAIN:cortex/integration-points" entry meta type oid content lines line rest
+  local dir="$CS_MAIN:nexus/integration-points" entry meta type oid content lines line rest
   local file marker purpose owning_test error
   IP_N=0
   [ "$(git -C "$CS_ROOT" cat-file -t "$dir" 2>/dev/null || true)" = tree ] || return 0
@@ -439,19 +439,19 @@ cs_exists() {  # <commit> <path>
 
 # cs_conflict_entry <index> <base> <tip>: the report's entry for one
 # conflicting file: what happened, the integration points it carries, the
-# Cortex behavior at stake and a recommended resolution.
+# Nexus behavior at stake and a recommended resolution.
 cs_conflict_entry() {
   local i=$1 base=$2 tip=$3 path=${CF_PATH[$1]} what change j points=0 resolution
   if ! cs_exists "$base" "$path" && cs_exists "$CS_MAIN" "$path" && cs_exists "$tip" "$path"; then
-    change=added what="Cortex and upstream both added it."
+    change=added what="Nexus and upstream both added it."
   elif cs_exists "$base" "$path" && cs_exists "$CS_MAIN" "$path" && ! cs_exists "$tip" "$path"; then
-    change=upstream-removed what="Upstream removed or moved it; Cortex changed it."
+    change=upstream-removed what="Upstream removed or moved it; Nexus changed it."
   elif cs_exists "$base" "$path" && ! cs_exists "$CS_MAIN" "$path" && cs_exists "$tip" "$path"; then
-    change=cortex-removed what="Cortex removed or moved it; upstream changed it."
+    change=nexus-removed what="Nexus removed or moved it; upstream changed it."
   elif cs_exists "$base" "$path" && cs_exists "$CS_MAIN" "$path" && cs_exists "$tip" "$path"; then
-    change=changed what="Cortex and upstream both changed it."
+    change=changed what="Nexus and upstream both changed it."
   else
-    change=other what="Cortex and upstream changed it in ways git cannot combine."
+    change=other what="Nexus and upstream changed it in ways git cannot combine."
   fi
   printf '\n#### %s\n\n' "$(cs_code "$path")"
   printf -- '- What happened: %s Git calls it a %s conflict.\n' "$what" "${CF_KIND[i]:-content}"
@@ -460,16 +460,16 @@ cs_conflict_entry() {
     if [ -z "${IP_ERROR[j]}" ] && [ "${IP_FILE[j]}" = "$path" ]; then
       points=$((points + 1))
       printf -- '- Integration point %s: the hook marked %s.\n' "${IP_ID[j]}" "$(cs_code "${IP_MARKER[j]}")"
-      printf -- '- Cortex behavior at stake: %s\n' "$(cs_sentence "${IP_PURPOSE[j]}" "no purpose is recorded for ${IP_ID[j]}")"
+      printf -- '- Nexus behavior at stake: %s\n' "$(cs_sentence "${IP_PURPOSE[j]}" "no purpose is recorded for ${IP_ID[j]}")"
       case $change in
         changed | added | other)
-          resolution="Take upstream's version of $(cs_code "$path") and add back the Cortex lines that carry $(cs_code "${IP_MARKER[j]}"), where upstream's code now does that work, so the merged file contains that marker again."
+          resolution="Take upstream's version of $(cs_code "$path") and add back the Nexus lines that carry $(cs_code "${IP_MARKER[j]}"), where upstream's code now does that work, so the merged file contains that marker again."
           ;;
         upstream-removed)
-          resolution="Find where upstream now does the work $(cs_code "$path") did, move the Cortex hook there, and point $(cs_code "cortex/integration-points/${IP_ID[j]}") at the new file; if upstream dropped that work, decide whether Cortex still needs the behavior above."
+          resolution="Find where upstream now does the work $(cs_code "$path") did, move the Nexus hook there, and point $(cs_code "nexus/integration-points/${IP_ID[j]}") at the new file; if upstream dropped that work, decide whether Nexus still needs the behavior above."
           ;;
-        cortex-removed)
-          resolution="Cortex no longer has $(cs_code "$path") but still records ${IP_ID[j]} for it: restore the file with its hook, or remove the point if the behavior moved elsewhere."
+        nexus-removed)
+          resolution="Nexus no longer has $(cs_code "$path") but still records ${IP_ID[j]} for it: restore the file with its hook, or remove the point if the behavior moved elsewhere."
           ;;
       esac
       printf -- '- Recommended resolution: %s' "$resolution"
@@ -484,23 +484,23 @@ cs_conflict_entry() {
   if [ "$points" -eq 0 ]; then
     printf -- '- Integration point: none records this file.\n'
     case $path in
-      cortex/*)
-        printf -- '- Cortex behavior at stake: whatever Cortex keeps in its own folder at this path.\n'
-        resolution="Keep Cortex's version: $(cs_code cortex/) belongs to Cortex. Move upstream's file elsewhere if upstream's change needs it."
+      nexus/*)
+        printf -- '- Nexus behavior at stake: whatever Nexus keeps in its own folder at this path.\n'
+        resolution="Keep Nexus's version: $(cs_code nexus/) belongs to Nexus. Move upstream's file elsewhere if upstream's change needs it."
         ;;
       *)
-        printf -- '- Cortex behavior at stake: unknown, since no integration point records what Cortex does with this file.\n'
+        printf -- '- Nexus behavior at stake: unknown, since no integration point records what Nexus does with this file.\n'
         case $change in
-          added) resolution="Keep both contents in one file, or move Cortex's file to a path of its own." ;;
-          upstream-removed) resolution="Accept upstream's removal unless Cortex's change is still needed; if it is, carry it to where upstream moved the work and record an integration point for it." ;;
-          cortex-removed) resolution="Keep the file removed unless upstream's change is needed in Cortex." ;;
-          *) resolution="Take upstream's version unless Cortex's change is still needed; if it is, keep it and record an integration point for it." ;;
+          added) resolution="Keep both contents in one file, or move Nexus's file to a path of its own." ;;
+          upstream-removed) resolution="Accept upstream's removal unless Nexus's change is still needed; if it is, carry it to where upstream moved the work and record an integration point for it." ;;
+          nexus-removed) resolution="Keep the file removed unless upstream's change is needed in Nexus." ;;
+          *) resolution="Take upstream's version unless Nexus's change is still needed; if it is, keep it and record an integration point for it." ;;
         esac
         ;;
     esac
     printf -- '- Recommended resolution: %s\n' "$resolution"
   fi
-  printf -- '- Compare: %s shows the Cortex side and %s the upstream side.\n' \
+  printf -- '- Compare: %s shows the Nexus side and %s the upstream side.\n' \
     "$(cs_code "git diff $(cs_short "$base") $(cs_short "$CS_MAIN") -- $path")" \
     "$(cs_code "git diff $(cs_short "$base") $(cs_short "$tip") -- $path")"
 }
@@ -536,18 +536,18 @@ cs_firstmate_report() {
   else
     verdict="**not ready**: the merge is clean but would not keep every integration point."
   fi
-  printf '<!-- cortex-sync firstmate %s -->\n' "$tip"
+  printf '<!-- nexus-sync firstmate %s -->\n' "$tip"
   printf '## Firstmate upstream changes\n\n'
-  printf 'Upstream %s branch %s is at %s, %s ahead of Cortex %s at %s.\n' \
+  printf 'Upstream %s branch %s is at %s, %s ahead of Nexus %s at %s.\n' \
     "$(cs_code "$CS_ORIG_ID")" "$(cs_code "$CS_ORIG_BRANCH")" "$(cs_code "$(cs_short "$tip")")" \
-    "$(cs_plural "$count" commit)" "$(cs_code "$CS_CORTEX_BRANCH")" "$(cs_code "$(cs_short "$CS_MAIN")")"
+    "$(cs_plural "$count" commit)" "$(cs_code "$CS_NEXUS_BRANCH")" "$(cs_code "$(cs_short "$CS_MAIN")")"
   printf 'The new commits are %s.\n\n' "$(cs_code "$(cs_short "$base")..$(cs_short "$tip")")"
   printf -- '- Merge: %s\n- Integration points: %s\n- Verdict: %s\n\n' "$merge" "$points" "$verdict"
   if [ "$CS_READY" = yes ]; then
-    printf '%s\n' "Merge with a merge commit, never a squash or a rebase, so Cortex keeps upstream's history."
+    printf '%s\n' "Merge with a merge commit, never a squash or a rebase, so Nexus keeps upstream's history."
   else
-    printf 'Cortex %s is unchanged. To take these commits in:\n\n' "$(cs_code "$CS_CORTEX_BRANCH")"
-    printf '1. On a new branch from %s, run %s and merge %s with a merge commit.\n' "$(cs_code "$CS_CORTEX_BRANCH")" \
+    printf 'Nexus %s is unchanged. To take these commits in:\n\n' "$(cs_code "$CS_NEXUS_BRANCH")"
+    printf '1. On a new branch from %s, run %s and merge %s with a merge commit.\n' "$(cs_code "$CS_NEXUS_BRANCH")" \
       "$(cs_code "git fetch $CS_ORIG_URL $CS_ORIG_BRANCH")" "$(cs_code "$(cs_short "$tip")")"
     if [ "$CF_N" -gt 0 ]; then
       printf '2. Resolve each conflicting file as recommended below.\n'
@@ -555,7 +555,7 @@ cs_firstmate_report() {
       printf '2. Git merges the files without a conflict; the work is in the integration points below.\n'
     fi
     printf '3. Make sure every integration point below is kept: its file carries its marker again.\n'
-    printf '4. Run each named test and the Cortex tests in %s.\n' "$(cs_code cortex/tests/)"
+    printf '4. Run each named test and the Nexus tests in %s.\n' "$(cs_code nexus/tests/)"
     printf '5. Deliver that branch as its own pull request that names this one; once it is merged, this one has nothing left to merge.\n'
   fi
   if [ "$CF_N" -gt 0 ]; then
@@ -574,14 +574,14 @@ cs_firstmate_report() {
       cs_point_text "$i"
       if [ "${IP_STATE[i]}" = lost ] || [ "${IP_STATE[i]}" = gone ]; then
         printf ' At stake: %s' "$(cs_sentence "${IP_PURPOSE[i]}" "no purpose is recorded")"
-        moved=$(git -C "$CS_ROOT" grep -l -F -e "${IP_MARKER[i]}" "$CS_MERGED" -- . ':(exclude)cortex/' 2>/dev/null |
+        moved=$(git -C "$CS_ROOT" grep -l -F -e "${IP_MARKER[i]}" "$CS_MERGED" -- . ':(exclude)nexus/' 2>/dev/null |
           sed "s|^$CS_MERGED:||" | head -n 3 | while IFS= read -r path; do printf '%s, ' "$(cs_code "$path")"; done)
         if [ -n "$moved" ]; then
           printf ' The marker is now in %s: if the hook still does its work there, point %s at that file.' \
-            "${moved%, }" "$(cs_code "cortex/integration-points/${IP_ID[i]}")"
+            "${moved%, }" "$(cs_code "nexus/integration-points/${IP_ID[i]}")"
         else
           printf ' Carry the hook to where upstream now does this work and update %s.' \
-            "$(cs_code "cortex/integration-points/${IP_ID[i]}")"
+            "$(cs_code "nexus/integration-points/${IP_ID[i]}")"
         fi
       fi
       printf '\n'
@@ -589,9 +589,9 @@ cs_firstmate_report() {
     done
   fi
   printf '\n---\n\n'
-  printf "This report was computed against Cortex %s at %s and is rewritten only when upstream's branch moves.\n" \
-    "$(cs_code "$CS_CORTEX_BRANCH")" "$(cs_code "$(cs_short "$CS_MAIN")")"
-  printf '%s explains how to review it.\n' "$(cs_code cortex/docs/sync.md)"
+  printf "This report was computed against Nexus %s at %s and is rewritten only when upstream's branch moves.\n" \
+    "$(cs_code "$CS_NEXUS_BRANCH")" "$(cs_code "$(cs_short "$CS_MAIN")")"
+  printf '%s explains how to review it.\n' "$(cs_code nexus/docs/sync.md)"
 }
 
 cs_firstmate() {
@@ -602,11 +602,11 @@ cs_firstmate() {
     die "cannot fetch branch $CS_ORIG_BRANCH of $CS_ORIG_ID: $CS_NET_ERROR"
   tip=$(git -C "$CS_ROOT" rev-parse --verify "$ref^{commit}")
   if git -C "$CS_ROOT" merge-base --is-ancestor "$tip" "$CS_MAIN"; then
-    echo "cortex-sync firstmate: nothing new: $CS_ORIG_ID $CS_ORIG_BRANCH at $(cs_short "$tip") is already in Cortex $CS_CORTEX_BRANCH"
+    echo "nexus-sync firstmate: nothing new: $CS_ORIG_ID $CS_ORIG_BRANCH at $(cs_short "$tip") is already in Nexus $CS_NEXUS_BRANCH"
     return 0
   fi
   base=$(git -C "$CS_ROOT" merge-base "$CS_MAIN" "$tip") ||
-    die "Cortex $CS_CORTEX_BRANCH and $CS_ORIG_ID $CS_ORIG_BRANCH share no history"
+    die "Nexus $CS_NEXUS_BRANCH and $CS_ORIG_ID $CS_ORIG_BRANCH share no history"
   count=$(git -C "$CS_ROOT" rev-list --count "$CS_MAIN..$tip")
   cs_merge "$tip"
   cs_integration_points
@@ -614,11 +614,11 @@ cs_firstmate() {
   cs_firstmate_report "$tip" "$base" "$count" >"$CS_TMP/body.md"
   cs_deliver_report "$CS_TMP/body.md"
   cs_pr_lookup "$CS_ORIG_OWNER:$CS_ORIG_BRANCH"
-  cs_pr_write "$CS_ORIG_OWNER:$CS_ORIG_BRANCH" "Cortex sync: Firstmate upstream changes" "$tip" "$CS_TMP/body.md" ||
+  cs_pr_write "$CS_ORIG_OWNER:$CS_ORIG_BRANCH" "Nexus sync: Firstmate upstream changes" "$tip" "$CS_TMP/body.md" ||
     die "$CS_PR_ERROR"
   if [ "$CF_N" -eq 0 ]; then merge="merges cleanly"; else merge=$(cs_plural "$CF_N" "conflicting file"); fi
   if [ "$CS_READY" = yes ]; then readiness="ready once its checks pass"; else readiness="not ready"; fi
-  echo "cortex-sync firstmate: $(cs_plural "$count" "new upstream commit") $(cs_short "$base")..$(cs_short "$tip"), $merge, $readiness; sync pull request $CS_PR_URL $CS_PR_ACTION"
+  echo "nexus-sync firstmate: $(cs_plural "$count" "new upstream commit") $(cs_short "$base")..$(cs_short "$tip"), $merge, $readiness; sync pull request $CS_PR_URL $CS_PR_ACTION"
 }
 
 # --- pstack --------------------------------------------------------------------
@@ -633,10 +633,10 @@ ps_tree() {  # <commit>:<path>: prints the tree there; fails when there is no tr
 }
 
 # ps_record_check <file> <where>: the record fields this script reads have their
-# documented types, as cortex_provenance_pstack checks them.
+# documented types, as nexus_provenance_pstack checks them.
 ps_record_check() {
-  cortex_provenance_pstack "$1" "$PS_RECORD in $2" ||
-    die "$CORTEX_PROVENANCE_REASON; bash cortex/tests/provenance.test.sh names what is wrong"
+  nexus_provenance_pstack "$1" "$PS_RECORD in $2" ||
+    die "$NEXUS_PROVENANCE_REASON; bash nexus/tests/provenance.test.sh names what is wrong"
 }
 
 ps_listing() {  # <tree-ish> [-r]: the tree's entries as a JSON array of {type, oid, path}
@@ -655,7 +655,7 @@ ps_skills() {  # <commit>: the skill folders directly under <directory>/skills a
 }
 
 # ps_inventory <record> <from-commit> <from-tree> <to-commit> <to-tree>: the
-# change inventory, in the format cortex/docs/sync.md owns.
+# change inventory, in the format nexus/docs/sync.md owns.
 ps_inventory() {
   local t=$CS_TMP
   ps_listing "$2:$PS_DIR" -r >"$t/old-files.json"
@@ -746,7 +746,7 @@ ps_render() {
       else .change end;
     def section($title; $lines): if $lines == [] then [] else ["", "### " + $title, ""] + ($lines | capped) end;
     if $what == "message" then
-      "chore(cortex): detect pstack change at \(.to.commit | short)",
+      "chore(nexus): detect pstack change at \(.to.commit | short)",
       "",
       "The \(.directory) directory changed between the last reviewed commit",
       "\(.from.commit | short) and \(.to.commit | short).",
@@ -759,7 +759,7 @@ ps_render() {
       "Only last_detected and the change inventory are recorded."
     else
       ([
-        "<!-- cortex-sync pstack \(.to.commit) -->",
+        "<!-- nexus-sync pstack \(.to.commit) -->",
         "## pstack changes to review",
         "",
         "Upstream \(.repository | code) changed its \(.directory | code) directory.",
@@ -782,9 +782,9 @@ ps_render() {
       + section("Other files"; [.other_files[] | "- " + (.path | code) + ": " + how + "."])
       + ["", "### How to review", "",
          "1. Read the changes upstream: " + ("git diff \(.from.commit | short) \(.to.commit | short) -- \(.directory)" | code) + " in a clone of " + (.repository | code) + ".",
-         "2. On this branch, follow \"Recording a review\" in " + ("cortex/docs/provenance.md" | code) + ": classify every new or renamed folder, update the blobs and move " + ("last_reviewed" | code) + ".",
+         "2. On this branch, follow \"Recording a review\" in " + ("nexus/docs/provenance.md" | code) + ": classify every new or renamed folder, update the blobs and move " + ("last_reviewed" | code) + ".",
          "3. Change an adapted text only where the review calls for it, in this pull request, and set " + ("last_integrated" | code) + " only once those changes are made and reviewed.",
-         "4. Merge with a merge commit; " + ("cortex/docs/sync.md" | code) + " explains the rest."])[]
+         "4. Merge with a merge commit; " + ("nexus/docs/sync.md" | code) + " explains the rest."])[]
     end' "$1"
 }
 
@@ -799,8 +799,8 @@ ps_commit() {
     --cacheinfo "100644,$record_blob,$PS_RECORD" --cacheinfo "100644,$inventory_blob,$PS_INVENTORY"
   tree=$(GIT_INDEX_FILE=$index git -C "$CS_ROOT" write-tree)
   if ! git -C "$CS_ROOT" config user.name >/dev/null 2>&1 || ! git -C "$CS_ROOT" config user.email >/dev/null 2>&1; then
-    : "${GIT_AUTHOR_NAME:=Cortex sync}" "${GIT_AUTHOR_EMAIL:=noreply@cortex-sync.invalid}"
-    : "${GIT_COMMITTER_NAME:=Cortex sync}" "${GIT_COMMITTER_EMAIL:=noreply@cortex-sync.invalid}"
+    : "${GIT_AUTHOR_NAME:=Nexus sync}" "${GIT_AUTHOR_EMAIL:=noreply@nexus-sync.invalid}"
+    : "${GIT_COMMITTER_NAME:=Nexus sync}" "${GIT_COMMITTER_EMAIL:=noreply@nexus-sync.invalid}"
     export GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
   fi
   commit=$(git -C "$CS_ROOT" commit-tree "$tree" -p "$1" -F "$4")
@@ -813,7 +813,7 @@ ps_commit() {
 # (empty: no branch), only if it still holds <pushed>, the commit this run
 # pushed.
 ps_rollback() {
-  cs_net -C "$CS_ROOT" push --quiet "--force-with-lease=refs/heads/$PS_BRANCH:$1" "$CS_CORTEX_URL" \
+  cs_net -C "$CS_ROOT" push --quiet "--force-with-lease=refs/heads/$PS_BRANCH:$1" "$CS_NEXUS_URL" \
     "${2}:refs/heads/$PS_BRANCH"
 }
 
@@ -823,16 +823,16 @@ cs_pstack() {
   local commit label
   cs_read_addresses
   git -C "$CS_ROOT" show "$CS_MAIN:$PS_RECORD" >"$main_record" 2>/dev/null ||
-    die "Cortex $CS_CORTEX_BRANCH has no $PS_RECORD"
-  ps_record_check "$main_record" "Cortex $CS_CORTEX_BRANCH"
-  ps_repo=$CORTEX_PROVENANCE_PS_REPOSITORY
-  PS_DIR=$CORTEX_PROVENANCE_PS_DIRECTORY
+    die "Nexus $CS_NEXUS_BRANCH has no $PS_RECORD"
+  ps_record_check "$main_record" "Nexus $CS_NEXUS_BRANCH"
+  ps_repo=$NEXUS_PROVENANCE_PS_REPOSITORY
+  PS_DIR=$NEXUS_PROVENANCE_PS_DIRECTORY
   case "/$PS_DIR/" in
     //* | */../* | */./* | *//*) die "directory '$PS_DIR' in $PS_RECORD is not a relative path" ;;
   esac
   cs_address "$ps_repo" "repository in $PS_RECORD"
-  [ "$CS_A_ID" != "$CS_CORTEX_ID" ] ||
-    die "$PS_RECORD names the Cortex repository $CS_A_ID as pstack's upstream; refusing"
+  [ "$CS_A_ID" != "$CS_NEXUS_ID" ] ||
+    die "$PS_RECORD names the Nexus repository $CS_A_ID as pstack's upstream; refusing"
   PS_URL=$CS_A_URL PS_ID=$CS_A_ID
 
   PS_SCRATCH=$CS_TMP/pstack.git
@@ -840,21 +840,21 @@ cs_pstack() {
     die "cannot fetch $PS_ID: $CS_NET_ERROR"
   tip=$(ps_git rev-parse -q --verify 'HEAD^{commit}') || die "$PS_ID has no default branch"
   tree=$(ps_tree "$tip:$PS_DIR") ||
-    die "$PS_ID has no directory $PS_DIR at $(cs_short "$tip"); a person decides what that means for Cortex"
+    die "$PS_ID has no directory $PS_DIR at $(cs_short "$tip"); a person decides what that means for Nexus"
   detected=$(ps_git log -1 --first-parent --format=%H "$tip" -- "$PS_DIR")
   [ -n "$detected" ] || die "no commit of $PS_ID changed $PS_DIR"
 
-  # The proposal branch: build on it while it holds commits Cortex's branch
-  # lacks; otherwise start again from Cortex's branch.
-  label=$CS_CORTEX_OWNER:$PS_BRANCH
-  cs_net ls-remote "$CS_CORTEX_URL" "refs/heads/$PS_BRANCH" >"$CS_TMP/remote" ||
-    die "cannot read branch $PS_BRANCH of $CS_CORTEX_ID: $CS_NET_ERROR"
+  # The proposal branch: build on it while it holds commits Nexus's branch
+  # lacks; otherwise start again from Nexus's branch.
+  label=$CS_NEXUS_OWNER:$PS_BRANCH
+  cs_net ls-remote "$CS_NEXUS_URL" "refs/heads/$PS_BRANCH" >"$CS_TMP/remote" ||
+    die "cannot read branch $PS_BRANCH of $CS_NEXUS_ID: $CS_NET_ERROR"
   remote=$(awk -v ref="refs/heads/$PS_BRANCH" '$2 == ref { print $1 }' "$CS_TMP/remote")
-  base=$CS_MAIN where="Cortex $CS_CORTEX_BRANCH"
+  base=$CS_MAIN where="Nexus $CS_NEXUS_BRANCH"
   if [ -n "$remote" ]; then
-    cs_net -C "$CS_ROOT" fetch --quiet --no-tags --no-write-fetch-head "$CS_CORTEX_URL" \
+    cs_net -C "$CS_ROOT" fetch --quiet --no-tags --no-write-fetch-head "$CS_NEXUS_URL" \
       "+refs/heads/$PS_BRANCH:$CS_REFS/proposal" ||
-      die "cannot fetch branch $PS_BRANCH of $CS_CORTEX_ID: $CS_NET_ERROR"
+      die "cannot fetch branch $PS_BRANCH of $CS_NEXUS_ID: $CS_NET_ERROR"
     remote=$(git -C "$CS_ROOT" rev-parse --verify "$CS_REFS/proposal^{commit}")
     if ! git -C "$CS_ROOT" merge-base --is-ancestor "$remote" "$CS_MAIN"; then
       base=$remote where="branch $PS_BRANCH"
@@ -866,15 +866,15 @@ cs_pstack() {
     git -C "$CS_ROOT" show "$base:$PS_RECORD" >"$record" 2>/dev/null || die "$where has no $PS_RECORD"
     ps_record_check "$record" "$where"
     [ "$(jq -c '[.repository, .directory]' "$record")" = "$(jq -c '[.repository, .directory]' "$main_record")" ] ||
-      die "$where tracks another repository or directory than Cortex $CS_CORTEX_BRANCH; a person reconciles the two"
+      die "$where tracks another repository or directory than Nexus $CS_NEXUS_BRANCH; a person reconciles the two"
   fi
 
   # $record is the record the library checked last, main's or the proposal
   # branch's, so its values are this record's.
-  last=$CORTEX_PROVENANCE_PS_DETECTED_TREE reviewed=$CORTEX_PROVENANCE_PS_REVIEWED
+  last=$NEXUS_PROVENANCE_PS_DETECTED_TREE reviewed=$NEXUS_PROVENANCE_PS_REVIEWED
   if [ "$tree" = "$last" ]; then
     if [ "$base" = "$CS_MAIN" ]; then
-      echo "cortex-sync pstack: nothing new: $PS_ID $PS_DIR at tree $(cs_short "$tree") is the last detected one"
+      echo "nexus-sync pstack: nothing new: $PS_ID $PS_DIR at tree $(cs_short "$tree") is the last detected one"
       return 0
     fi
     # Already proposed: make sure its pull request exists and shows this inventory.
@@ -882,9 +882,9 @@ cs_pstack() {
     ps_render "$inventory" body >"$CS_TMP/body.md" || die "$PS_INVENTORY in $where cannot be read"
     cs_deliver_report "$CS_TMP/body.md"
     cs_pr_lookup "$label"
-    cs_pr_write "$label" "Cortex sync: pstack changes to review" "$(jq -r .to.commit "$inventory")" "$CS_TMP/body.md" ||
+    cs_pr_write "$label" "Nexus sync: pstack changes to review" "$(jq -r .to.commit "$inventory")" "$CS_TMP/body.md" ||
       die "$CS_PR_ERROR"
-    echo "cortex-sync pstack: nothing new since the proposal at $(cs_short "$(jq -r .to.commit "$inventory")"); proposal pull request $CS_PR_URL $CS_PR_ACTION"
+    echo "nexus-sync pstack: nothing new since the proposal at $(cs_short "$(jq -r .to.commit "$inventory")"); proposal pull request $CS_PR_URL $CS_PR_ACTION"
     return 0
   fi
 
@@ -903,15 +903,15 @@ cs_pstack() {
   cs_deliver_report "$CS_TMP/body.md"
 
   cs_pr_lookup "$label"
-  cs_net -C "$CS_ROOT" push --quiet "$CS_CORTEX_URL" "$commit:refs/heads/$PS_BRANCH" ||
-    die "cannot push branch $PS_BRANCH to $CS_CORTEX_ID: $CS_NET_ERROR"
-  if ! cs_pr_write "$label" "Cortex sync: pstack changes to review" "$detected" "$CS_TMP/body.md"; then
+  cs_net -C "$CS_ROOT" push --quiet "$CS_NEXUS_URL" "$commit:refs/heads/$PS_BRANCH" ||
+    die "cannot push branch $PS_BRANCH to $CS_NEXUS_ID: $CS_NET_ERROR"
+  if ! cs_pr_write "$label" "Nexus sync: pstack changes to review" "$detected" "$CS_TMP/body.md"; then
     if ps_rollback "$commit" "${remote:-}"; then
       die "$CS_PR_ERROR; branch $PS_BRANCH is back as it was"
     fi
     die "$CS_PR_ERROR; putting branch $PS_BRANCH back also failed ($CS_NET_ERROR), so it holds $(cs_short "$commit") without a pull request until the next run opens one"
   fi
-  echo "cortex-sync pstack: change detected at $(cs_short "$detected"): skills and principles $(jq -r '[.skills[] | .change] | "\(map(select(. == "added")) | length) added, \(map(select(. == "removed")) | length) removed, \(map(select(. == "renamed")) | length) renamed, \(map(select(. == "changed")) | length) changed"' "$inventory"); branch $PS_BRANCH at $(cs_short "$commit"); proposal pull request $CS_PR_URL $CS_PR_ACTION"
+  echo "nexus-sync pstack: change detected at $(cs_short "$detected"): skills and principles $(jq -r '[.skills[] | .change] | "\(map(select(. == "added")) | length) added, \(map(select(. == "removed")) | length) removed, \(map(select(. == "renamed")) | length) renamed, \(map(select(. == "changed")) | length) changed"' "$inventory"); branch $PS_BRANCH at $(cs_short "$commit"); proposal pull request $CS_PR_URL $CS_PR_ACTION"
 }
 
 # --- main ----------------------------------------------------------------------
@@ -933,7 +933,7 @@ git -C "$CS_ROOT" rev-parse --git-dir >/dev/null 2>&1 || die "$CS_ROOT is not a 
   die "this clone is shallow; the comparison needs its full history"
 trap cs_cleanup EXIT
 trap 'exit 1' HUP INT TERM
-CS_TMP=$(mktemp -d "${TMPDIR:-/tmp}/cortex-sync.XXXXXX") || die "cannot create a temporary folder"
+CS_TMP=$(mktemp -d "${TMPDIR:-/tmp}/nexus-sync.XXXXXX") || die "cannot create a temporary folder"
 
 case $CS_SUB in
   firstmate) cs_firstmate ;;

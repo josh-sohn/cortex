@@ -1,4 +1,4 @@
-# rules.default - the generic path and line rules cortex-quality.sh matches
+# rules.default - the generic path and line rules nexus-quality.sh matches
 # against a diff to set a risk floor. Publishable: no project, product or
 # person is named. Private rules are added from the private layer's
 # quality-rules file.
@@ -10,11 +10,11 @@
 #   pattern  a POSIX extended regular expression, matched case-insensitively;
 #            a line pattern matches whole words, a path pattern matches
 #            anywhere in the path unless anchored
-# cortex/docs/quality-script.md owns the format and how classes combine.
+# nexus/docs/quality-script.md owns the format and how classes combine.
 #
 # These rules set the level of a diff, which a worker reads before it reports.
 # The level of a launch is not theirs: it is the task text's own `Quality:`
-# line (cortex/docs/spawn-hook.md).
+# line (nexus/docs/spawn-hook.md).
 
 # --- high: changed paths ----------------------------------------------------
 

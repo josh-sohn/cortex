@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# cortex-quality.sh - the deterministic half of the Cortex quality layer, from quality mode to evidence verdict.
+# nexus-quality.sh - the deterministic half of the Nexus quality layer, from quality mode to evidence verdict.
 #
 # It answers which quality mode applies, which level a task text declares and
 # which risk level a diff implies, appends a level's text to worker
 # instructions once, and says whether a worker's evidence still matches the
 # code being delivered.
 #
-# Usage: cortex-quality.sh resolve [--home-id <id>] [--project <name>]
-#        cortex-quality.sh declared <task-text-file>
-#        cortex-quality.sh floor --diff <range> [--repo <dir>]
-#        cortex-quality.sh render <instruction-file> <level> [--task-data <dir>]
+# Usage: nexus-quality.sh resolve [--home-id <id>] [--project <name>]
+#        nexus-quality.sh declared <task-text-file>
+#        nexus-quality.sh floor --diff <range> [--repo <dir>]
+#        nexus-quality.sh render <instruction-file> <level> [--task-data <dir>]
 #                                 [--references <dir>]
-#        cortex-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
-#        cortex-quality.sh -h | --help
+#        nexus-quality.sh check <evidence-file> --level <level> --base <ref> [--repo <dir>]
+#        nexus-quality.sh -h | --help
 #
 #   resolve   the mode (off, auto, strict) and minimum level from quality.conf
 #             in the private layer; no private layer or no file means off
@@ -45,17 +45,17 @@
 #      a git failure
 #
 # Environment:
-#   CORTEX_QUALITY_DIR      folder holding rules.default and the level texts
+#   NEXUS_QUALITY_DIR       folder holding rules.default and the level texts
 #                           (default: the quality/ folder beside this bin/)
-#   CORTEX_PRIVATE_DIR      the private layer folder; when set, the pointer
+#   NEXUS_PRIVATE_DIR       the private layer folder; when set, the pointer
 #                           file is not read
-#   CORTEX_PRIVATE_POINTER  the pointer file naming the private layer
-#                           (default: <config>/cortex-private)
+#   NEXUS_PRIVATE_POINTER   the pointer file naming the private layer
+#                           (default: <config>/nexus-private)
 #   FM_HOME                 the home whose config holds the pointer (default:
-#                           the repository root above cortex/)
+#                           the repository root above nexus/)
 #   FM_CONFIG_OVERRIDE      that home's config folder (default: $FM_HOME/config)
 #
-# cortex/docs/quality-script.md owns the complete interface: every argument,
+# nexus/docs/quality-script.md owns the complete interface: every argument,
 # output line, file format and exit code. This script starts no model, no
 # agent and no network request, and writes nothing except render's append and
 # the copies render makes when it is given --references.
@@ -74,31 +74,31 @@ usage() {
 }
 
 die() {  # <message>
-  echo "cortex-quality: $1" >&2
+  echo "nexus-quality: $1" >&2
   exit 2
 }
 
 die_usage() {  # <message>
-  echo "cortex-quality: $1" >&2
-  echo "usage: cortex-quality.sh resolve|declared|floor|render|check ... (see --help)" >&2
+  echo "nexus-quality: $1" >&2
+  echo "usage: nexus-quality.sh resolve|declared|floor|render|check ... (see --help)" >&2
   exit 2
 }
 
 CQ_SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # This script's own absolute path, which {QUALITY_SCRIPT} renders to.
 CQ_SELF=$CQ_SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")
-CQ_CORTEX_DIR=$(cd "$CQ_SCRIPT_DIR/.." && pwd)
-CQ_CODE_ROOT=$(cd "$CQ_CORTEX_DIR/.." && pwd)
-CQ_QUALITY_DIR=${CORTEX_QUALITY_DIR:-$CQ_CORTEX_DIR/quality}
+CQ_NEXUS_DIR=$(cd "$CQ_SCRIPT_DIR/.." && pwd)
+CQ_CODE_ROOT=$(cd "$CQ_NEXUS_DIR/.." && pwd)
+CQ_QUALITY_DIR=${NEXUS_QUALITY_DIR:-$CQ_NEXUS_DIR/quality}
 
 CQ_HEADING_LIB=$CQ_CODE_ROOT/bin/fm-brief-heading-lib.sh
 [ -f "$CQ_HEADING_LIB" ] || die "missing $CQ_HEADING_LIB, which reads instruction sections"
 # shellcheck source=bin/fm-brief-heading-lib.sh
 . "$CQ_HEADING_LIB"
 
-CQ_PRIVATE_LIB=$CQ_SCRIPT_DIR/cortex-private-lib.sh
+CQ_PRIVATE_LIB=$CQ_SCRIPT_DIR/nexus-private-lib.sh
 [ -f "$CQ_PRIVATE_LIB" ] || die "missing $CQ_PRIVATE_LIB, which reads the private layer pointer"
-# shellcheck source=cortex/bin/cortex-private-lib.sh
+# shellcheck source=nexus/bin/nexus-private-lib.sh
 . "$CQ_PRIVATE_LIB"
 
 CQ_TMP=
@@ -108,7 +108,7 @@ cq_cleanup() {
 trap cq_cleanup EXIT
 
 cq_tmpdir() {
-  [ -n "$CQ_TMP" ] || CQ_TMP=$(mktemp -d "${TMPDIR:-/tmp}/cortex-quality.XXXXXX") \
+  [ -n "$CQ_TMP" ] || CQ_TMP=$(mktemp -d "${TMPDIR:-/tmp}/nexus-quality.XXXXXX") \
     || die "cannot create a temporary folder"
 }
 
@@ -132,24 +132,24 @@ cq_trim() {  # <text> - strips leading and trailing blanks; sets CQ_TRIMMED
 # --- private layer ---------------------------------------------------------
 
 # Sets CQ_PRIVATE_DIR to the private layer folder, or to empty when the home
-# has none. cortex-private-lib.sh reads the pointer: one that exists but does
+# has none. nexus-private-lib.sh reads the pointer: one that exists but does
 # not resolve is an error.
 cq_private_resolve() {
   local home config pointer status=0
   CQ_PRIVATE_DIR=
-  if [ -n "${CORTEX_PRIVATE_DIR:-}" ]; then
-    [ -d "$CORTEX_PRIVATE_DIR" ] || die "CORTEX_PRIVATE_DIR '$CORTEX_PRIVATE_DIR' is not a folder"
-    CQ_PRIVATE_DIR=$CORTEX_PRIVATE_DIR
+  if [ -n "${NEXUS_PRIVATE_DIR:-}" ]; then
+    [ -d "$NEXUS_PRIVATE_DIR" ] || die "NEXUS_PRIVATE_DIR '$NEXUS_PRIVATE_DIR' is not a folder"
+    CQ_PRIVATE_DIR=$NEXUS_PRIVATE_DIR
     return 0
   fi
   home=${FM_HOME:-$CQ_CODE_ROOT}
   config=${FM_CONFIG_OVERRIDE:-$home/config}
-  pointer=${CORTEX_PRIVATE_POINTER:-$config/cortex-private}
-  cortex_private_resolve "$pointer" || status=$?
+  pointer=${NEXUS_PRIVATE_POINTER:-$config/nexus-private}
+  nexus_private_resolve "$pointer" || status=$?
   case $status in
-    0) CQ_PRIVATE_DIR=$CORTEX_PRIVATE_LIB_PATH ;;
+    0) CQ_PRIVATE_DIR=$NEXUS_PRIVATE_LIB_PATH ;;
     3) ;;
-    *) die "$CORTEX_PRIVATE_LIB_REASON" ;;
+    *) die "$NEXUS_PRIVATE_LIB_REASON" ;;
   esac
 }
 

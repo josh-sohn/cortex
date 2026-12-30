@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# cortex - the Cortex launcher: start this home's primary harness, or run a Cortex subcommand.
+# nexus - the Nexus launcher: start this home's primary harness, or run a Nexus subcommand.
 #
 # Usage:
-#   cortex [start] [<harness-arg>...]   start the primary harness in this home
-#   cortex <name> [<arg>...]            run cortex/bin/cortex-<name>.sh
-#   cortex --help | -h | help           list what exists
+#   nexus [start] [<harness-arg>...]   start the primary harness in this home
+#   nexus <name> [<arg>...]            run nexus/bin/nexus-<name>.sh
+#   nexus --help | -h | help           list what exists
 #
 # Home. The home is the repository this file belongs to: the directory two
 # levels above the file, found after following every symbolic link on the way
@@ -14,7 +14,7 @@
 # start (also the default with no argument). Changes to the home and replaces
 # itself with the primary harness, passing every remaining argument through
 # unchanged: the same as typing `cd <home> && <harness> <args>`. The harness is
-# the command named in the home's config/cortex-primary, one line holding one
+# the command named in the home's config/nexus-primary, one line holding one
 # command name such as claude, codex or pi (letters, digits, dot, underscore,
 # dash; no path, no arguments). When that file is absent the harness is claude.
 # A present file that is unreadable, empty, longer than one line or not a plain
@@ -27,29 +27,30 @@
 # the launcher sets no variable.
 #
 # Subcommands. Any other first word <name> (lowercase letters, digits and
-# dashes) runs cortex/bin/cortex-<name>.sh next to this file with the remaining
+# dashes) runs nexus/bin/nexus-<name>.sh next to this file with the remaining
 # arguments and the environment unchanged, so a subcommand is added by adding
 # that file. Each such script owns its own --help. A file named
-# cortex-<name>-lib.sh is a library other scripts source, never a subcommand:
+# nexus-<name>-lib.sh is a library other scripts source, never a subcommand:
 # it is not listed and not run. An unknown name, or an option before any
 # subcommand, prints the usage and exits 2.
 #
-# Summaries. Line 2 of every script under cortex/bin/ and cortex/hooks/ is
+# Summaries. Line 2 of every script under nexus/bin/ and nexus/hooks/ is
 # `# <file name> - <summary>`, where the summary is one complete sentence that
 # ends with a full stop and is not continued on line 3, which is a bare `#` or
 # ends the comment block. --help prints each subcommand's summary from that
-# line, without the full stop. cortex/tests/script-summaries.test.sh holds
+# line, without the full stop. nexus/tests/script-summaries.test.sh holds
 # every script to it.
 #
-# The other cortex. Upstream ships a worker runtime also named cortex (Cortex
-# Code): bin/fm-spawn.sh finds it with `command -v cortex` and starts it as
+# The worker runtime named cortex. Upstream ships one (Cortex Code):
+# bin/fm-spawn.sh finds it with `command -v cortex` and starts it as
 # `cortex --dangerously-allow-all-tool-calls --plugin-dir <dir> ...`, and
-# bin/fm-harness.sh recognizes it by a process named cortex. So this launcher
-# never stays a parent process: it replaces itself with what it starts. And a
-# first argument of --dangerously-allow-all-tool-calls, or its alias --bypass,
-# which only that runtime takes, is refused with one line and exit 2 instead
-# of the usage, so a worker launch that reaches this file by name stops with
-# the reason on its screen.
+# bin/fm-harness.sh recognizes it by a process named cortex. A link to this
+# file can carry any name, that one included. So this launcher never stays a
+# parent process: it replaces itself with what it starts. And a first argument
+# of --dangerously-allow-all-tool-calls, or its alias --bypass, which only that
+# runtime takes, is refused with one line and exit 2 instead of the usage, so a
+# worker launch that reaches this file by name stops with the reason on its
+# screen.
 #
 # Exit status: that of the harness or subcommand it replaces itself with;
 # 2 for a usage error, including a worker runtime's arguments; 1 when the
@@ -58,7 +59,7 @@ set -eu
 
 # The real location of this file, following each symbolic link by hand:
 # readlink -f is not available on every supported macOS.
-cortex_self_path() {
+nexus_self_path() {
   local path=$1 dir base target hops=0
   while :; do
     dir=$(CDPATH='' cd -P -- "$(dirname -- "$path")" && pwd -P) || return 1
@@ -76,23 +77,23 @@ cortex_self_path() {
   printf '%s\n' "$path"
 }
 
-SELF=$(cortex_self_path "${BASH_SOURCE[0]}") || {
-  echo "cortex: cannot resolve the launcher's own location" >&2
+SELF=$(nexus_self_path "${BASH_SOURCE[0]}") || {
+  echo "nexus: cannot resolve the launcher's own location" >&2
   exit 1
 }
 BIN_DIR=$(dirname -- "$SELF")
 HOME_DIR=$(CDPATH='' cd -P -- "$BIN_DIR/../.." && pwd -P) || {
-  echo "cortex: cannot resolve the home above $BIN_DIR" >&2
+  echo "nexus: cannot resolve the home above $BIN_DIR" >&2
   exit 1
 }
 
 # Print the name of every subcommand present, one per line.
 subcommand_names() {
   local script name
-  for script in "$BIN_DIR"/cortex-*.sh; do
+  for script in "$BIN_DIR"/nexus-*.sh; do
     [ -f "$script" ] || continue
     case "$script" in *-lib.sh) continue ;; esac
-    name=${script##*/cortex-}
+    name=${script##*/nexus-}
     name=${name%.sh}
     # Only a name the dispatcher below accepts is a command.
     case "$name" in '' | *[!a-z0-9-]*) continue ;; esac
@@ -102,9 +103,9 @@ subcommand_names() {
 
 usage() {
   cat <<EOF
-usage: cortex [start] [<harness-arg>...]
-       cortex <name> [<arg>...]
-       cortex --help
+usage: nexus [start] [<harness-arg>...]
+       nexus <name> [<arg>...]
+       nexus --help
 
 home: $HOME_DIR
 
@@ -118,27 +119,27 @@ EOF
   done
   printf '  %-*s %s\n' "$width" start "start the primary harness in this home (the default)"
   for name in $names; do
-    summary=$(sed -n '2s/^# *cortex-[a-z0-9-]*\.sh - //p' "$BIN_DIR/cortex-$name.sh" 2>/dev/null || true)
+    summary=$(sed -n '2s/^# *nexus-[a-z0-9-]*\.sh - //p' "$BIN_DIR/nexus-$name.sh" 2>/dev/null || true)
     summary=${summary%.}
     printf '  %-*s %s\n' "$width" "$name" "$summary"
   done
   echo
-  echo "Run 'cortex <name> --help' for a subcommand's own help."
+  echo "Run 'nexus <name> --help' for a subcommand's own help."
 }
 
 # The primary harness command for this home, or a refusal.
 primary_harness() {
-  local file=$HOME_DIR/config/cortex-primary content
+  local file=$HOME_DIR/config/nexus-primary content
   if [ ! -e "$file" ] && [ ! -L "$file" ]; then
     printf 'claude\n'
     return 0
   fi
   if [ ! -f "$file" ] || [ ! -r "$file" ]; then
-    echo "cortex: $file is not a readable regular file; fix it or remove it to start claude" >&2
+    echo "nexus: $file is not a readable regular file; fix it or remove it to start claude" >&2
     return 1
   fi
   content=$(cat -- "$file") || {
-    echo "cortex: cannot read $file" >&2
+    echo "nexus: cannot read $file" >&2
     return 1
   }
   # Command substitution drops trailing newlines, so one line leaves no
@@ -146,7 +147,7 @@ primary_harness() {
   # is refused.
   case "$content" in
     '' | *[!A-Za-z0-9._-]* | [!A-Za-z0-9]*)
-      echo "cortex: $file must hold exactly one line with one command name, such as claude" >&2
+      echo "nexus: $file must hold exactly one line with one command name, such as claude" >&2
       return 1
       ;;
   esac
@@ -159,7 +160,7 @@ start() {
     local fm_home_real
     fm_home_real=$(CDPATH='' cd -P -- "$FM_HOME" 2>/dev/null && pwd -P) || fm_home_real=$FM_HOME
     if [ "$fm_home_real" != "$HOME_DIR" ]; then
-      echo "cortex: FM_HOME is $FM_HOME, but this launcher belongs to $HOME_DIR; unset FM_HOME or run that home's own launcher" >&2
+      echo "nexus: FM_HOME is $FM_HOME, but this launcher belongs to $HOME_DIR; unset FM_HOME or run that home's own launcher" >&2
       exit 1
     fi
   fi
@@ -168,11 +169,11 @@ start() {
   # variable says so. Without it a session started from the signed wrapper
   # would be supervised as plain Pi.
   if [ "$harness" = pi-signed ] && [ "${FM_PI_HARNESS:-}" != pi-signed ]; then
-    echo "cortex: $HOME_DIR/config/cortex-primary names pi-signed, but FM_PI_HARNESS is not pi-signed in the environment, and without it Firstmate takes the session for plain pi; start it as 'FM_PI_HARNESS=pi-signed cortex', or name pi in that file" >&2
+    echo "nexus: $HOME_DIR/config/nexus-primary names pi-signed, but FM_PI_HARNESS is not pi-signed in the environment, and without it Firstmate takes the session for plain pi; start it as 'FM_PI_HARNESS=pi-signed nexus', or name pi in that file" >&2
     exit 1
   fi
   if ! command -v -- "$harness" >/dev/null 2>&1; then
-    echo "cortex: the primary harness '$harness' is not on the PATH" >&2
+    echo "nexus: the primary harness '$harness' is not on the PATH" >&2
     exit 127
   fi
   cd -- "$HOME_DIR"
@@ -189,11 +190,11 @@ case "${1:-}" in
     exit 0
     ;;
   --dangerously-allow-all-tool-calls | --bypass)
-    echo "cortex: refusing '$1': this is the Cortex launcher, not the Cortex Code worker runtime of the same name, so no session was started; that runtime needs its own cortex first on the PATH" >&2
+    echo "nexus: refusing '$1': this is the Nexus launcher, not the Cortex Code worker runtime, so no session was started; that runtime needs its own cortex first on the PATH" >&2
     exit 2
     ;;
   -*)
-    echo "cortex: unknown option '$1'; arguments for the harness go after 'start'" >&2
+    echo "nexus: unknown option '$1'; arguments for the harness go after 'start'" >&2
     usage >&2
     exit 2
     ;;
@@ -203,20 +204,20 @@ name=$1
 shift
 case "$name" in
   *[!a-z0-9-]*)
-    echo "cortex: '$name' is not a command name" >&2
+    echo "nexus: '$name' is not a command name" >&2
     usage >&2
     exit 2
     ;;
 esac
-script=$BIN_DIR/cortex-$name.sh
+script=$BIN_DIR/nexus-$name.sh
 case "$script" in *-lib.sh) script= ;; esac
 if [ -z "$script" ] || [ ! -f "$script" ]; then
-  echo "cortex: unknown command '$name'" >&2
+  echo "nexus: unknown command '$name'" >&2
   usage >&2
   exit 2
 fi
 if [ ! -x "$script" ]; then
-  echo "cortex: $script is not executable" >&2
+  echo "nexus: $script is not executable" >&2
   exit 1
 fi
 exec "$script" "$@"

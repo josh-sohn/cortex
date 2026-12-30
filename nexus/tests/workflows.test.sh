@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# cortex/tests/workflows.test.sh - offline checks on the three Cortex workflow
+# nexus/tests/workflows.test.sh - offline checks on the three Nexus workflow
 # files, and on the one rule every inherited workflow is held to.
 #
-# Usage: bash cortex/tests/workflows.test.sh
+# Usage: bash nexus/tests/workflows.test.sh
 #
 # Environment:
-#   CORTEX_TEST_REQUIRE_TOOLS  set to 1 (Cortex CI does) to fail, rather than
+#   NEXUS_TEST_REQUIRE_TOOLS   set to 1 (Nexus CI does) to fail, rather than
 #                              skip, the two cases that need a linter on PATH:
 #                              one needs shellcheck, the other actionlint at
 #                              upstream's pinned version
 #
 # Nothing here talks to GitHub, so nothing here shows what GitHub does with
-# these files; cortex/docs/workflows.md lists what only a live run can show.
+# these files; nexus/docs/workflows.md lists what only a live run can show.
 # Each workflow is parsed as YAML, so the cases are about what the file says
 # and not how it is spelled. Each case carries one label:
 #
@@ -35,10 +35,10 @@ set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WF_DIR=$ROOT/.github/workflows
-FIRSTMATE=$WF_DIR/cortex-sync-firstmate.yml
-PSTACK=$WF_DIR/cortex-sync-pstack.yml
-CI=$WF_DIR/cortex-ci.yml
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/cortex-workflows-test.XXXXXX")
+FIRSTMATE=$WF_DIR/nexus-sync-firstmate.yml
+PSTACK=$WF_DIR/nexus-sync-pstack.yml
+CI=$WF_DIR/nexus-ci.yml
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/nexus-workflows-test.XXXXXX")
 trap 'rm -rf "${TMP:?}"' EXIT
 
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
@@ -81,8 +81,8 @@ finish() {  # <label> <case name>
 }
 
 skip() {  # <case name> <reason>: a case that needs a tool this machine lacks
-  if [ "${CORTEX_TEST_REQUIRE_TOOLS:-}" = 1 ]; then
-    printf 'not ok - %s [CORTEX_TEST_REQUIRE_TOOLS is set and %s]\n' "$1" "$2"
+  if [ "${NEXUS_TEST_REQUIRE_TOOLS:-}" = 1 ]; then
+    printf 'not ok - %s [NEXUS_TEST_REQUIRE_TOOLS is set and %s]\n' "$1" "$2"
     failures=$((failures + 1))
   else
     printf 'ok - %s # SKIP %s\n' "$1" "$2"
@@ -300,7 +300,7 @@ while [ "$i" -lt "${#FILES[@]}" ]; do
   i=$((i + 1))
 done
 parsed=$CASE_OK
-finish automated "each Cortex workflow file is YAML with a name, triggers, and jobs made of steps"
+finish automated "each Nexus workflow file is YAML with a name, triggers, and jobs made of steps"
 [ "$parsed" -eq 1 ] || exit 1
 FM=$TMP/firstmate.json
 PS=$TMP/pstack.json
@@ -398,21 +398,21 @@ for name in firstmate pstack; do
   for job in $(jq -r '.jobs | keys[]' "$doc"); do
     # shellcheck disable=SC2016 # A jq program: jq expands these, not the shell.
     expect "$name/$job has a condition" is_true "$doc" --arg j "$job" '.jobs[$j].if | type == "string" and length > 0'
-    expect "$name/$job runs with CORTEX_SYNC=on" equal "$(job_if "$doc" "$job" vars.CORTEX_SYNC=on)" true
+    expect "$name/$job runs with NEXUS_SYNC=on" equal "$(job_if "$doc" "$job" vars.NEXUS_SYNC=on)" true
     # GitHub compares strings without regard to case.
-    expect "$name/$job runs with CORTEX_SYNC=ON" equal "$(job_if "$doc" "$job" vars.CORTEX_SYNC=ON)" true
+    expect "$name/$job runs with NEXUS_SYNC=ON" equal "$(job_if "$doc" "$job" vars.NEXUS_SYNC=ON)" true
     for value in '' off true 1 yes online; do
-      expect "$name/$job is skipped with CORTEX_SYNC='$value'" \
-        equal "$(job_if "$doc" "$job" "vars.CORTEX_SYNC=$value")" false
+      expect "$name/$job is skipped with NEXUS_SYNC='$value'" \
+        equal "$(job_if "$doc" "$job" "vars.NEXUS_SYNC=$value")" false
     done
   done
   title=$(jq -r '."run-name" // ""' "$doc")
   expect "$name: the run's title says the variable is off" \
-    has_text "$(wf text "$title" vars.CORTEX_SYNC=)" "repository variable CORTEX_SYNC is not on"
+    has_text "$(wf text "$title" vars.NEXUS_SYNC=)" "repository variable NEXUS_SYNC is not on"
   expect "$name: the run's title is the workflow's name when it is on" \
-    equal "$(wf text "$title" vars.CORTEX_SYNC=on)" "$(jq -r .name "$doc")"
+    equal "$(wf text "$title" vars.NEXUS_SYNC=on)" "$(jq -r .name "$doc")"
 done
-finish simulated "every sync job is skipped unless the repository variable CORTEX_SYNC is on, and the run's title says so"
+finish simulated "every sync job is skipped unless the repository variable NEXUS_SYNC is on, and the run's title says so"
 
 for name in firstmate pstack; do
   doc=$TMP/$name.json
@@ -431,11 +431,11 @@ finish "static inspection" "the two sync workflows share no concurrency group, n
 # shellcheck disable=SC2016 # A jq program: jq expands these, not the shell.
 PERMISSIONS='(.permissions) as $top | .jobs | map_values(.permissions // $top)'
 
-expect "cortex-sync-firstmate.yml" equal "$(jq -cS "$PERMISSIONS" "$FM")" \
+expect "nexus-sync-firstmate.yml" equal "$(jq -cS "$PERMISSIONS" "$FM")" \
   '{"sync":{"contents":"read","pull-requests":"write"}}'
-expect "cortex-sync-pstack.yml" equal "$(jq -cS "$PERMISSIONS" "$PS")" \
+expect "nexus-sync-pstack.yml" equal "$(jq -cS "$PERMISSIONS" "$PS")" \
   '{"sync":{"contents":"write","pull-requests":"write"}}'
-expect "cortex-ci.yml" equal "$(jq -cS "$PERMISSIONS" "$CIJ")" \
+expect "nexus-ci.yml" equal "$(jq -cS "$PERMISSIONS" "$CIJ")" \
   '{"lint":{"contents":"read"},"publish-check":{"contents":"read"},"tests":{"contents":"read"}}'
 for name in "${NAMES[@]}"; do
   expect "$name: a job added without permissions of its own would get none" \
@@ -472,7 +472,7 @@ for name in "${NAMES[@]}"; do
   done < <(jq -r "$USES" "$TMP/$name.json")
 done
 expect "there are action references to check" test "$n_uses" -gt 0
-finish "static inspection" "every action reference in the Cortex workflows is a full commit id"
+finish "static inspection" "every action reference in the Nexus workflows is a full commit id"
 
 CHECKOUTS='.steps[] | select((.uses // "") | startswith("actions/checkout@"))'
 for name in "${NAMES[@]}"; do
@@ -530,7 +530,7 @@ run_step() {
   (
     cd "$dir" || exit 97
     export SANDBOX=$dir GITHUB_STEP_SUMMARY=$dir/summary.md RUNNER_TEMP=$dir/runner-temp GITHUB_PATH=$dir/github-path
-    export GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=example/cortex GITHUB_REF_NAME=main
+    export GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=example/nexus GITHUB_REF_NAME=main
     while IFS= read -r value; do
       # shellcheck disable=SC2163 # Each line is NAME=VALUE.
       export "$value"
@@ -561,8 +561,8 @@ STUB
   done
 }
 
-# recording_script <path>: a stand-in for a Cortex script that records its
-# arguments in the sandbox's script-calls and the CORTEX_SYNC_REPORT it was
+# recording_script <path>: a stand-in for a Nexus script that records its
+# arguments in the sandbox's script-calls and the NEXUS_SYNC_REPORT it was
 # given in script-report, writes STUB_REPORT to that file when both are set,
 # then prints and exits as STUB_OUT, STUB_ERR and STUB_STATUS say.
 recording_script() {
@@ -570,8 +570,8 @@ recording_script() {
   cat >"$1" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$SANDBOX/script-calls"
-printf '%s\n' "${CORTEX_SYNC_REPORT:-}" >>"$SANDBOX/script-report"
-[ -z "${STUB_REPORT:-}" ] || [ -z "${CORTEX_SYNC_REPORT:-}" ] || printf '%s\n' "$STUB_REPORT" >"$CORTEX_SYNC_REPORT"
+printf '%s\n' "${NEXUS_SYNC_REPORT:-}" >>"$SANDBOX/script-report"
+[ -z "${STUB_REPORT:-}" ] || [ -z "${NEXUS_SYNC_REPORT:-}" ] || printf '%s\n' "$STUB_REPORT" >"$NEXUS_SYNC_REPORT"
 [ -z "${STUB_OUT:-}" ] || printf '%s\n' "$STUB_OUT"
 [ -z "${STUB_ERR:-}" ] || printf '%s\n' "$STUB_ERR" >&2
 exit "${STUB_STATUS:-0}"
@@ -586,14 +586,14 @@ calls() {  # <file>: the recorded calls, or nothing
 sandbox() {
   N_SANDBOX=$((N_SANDBOX + 1))
   S=$TMP/sandbox-$N_SANDBOX
-  mkdir -p "$S/cortex/provenance"
+  mkdir -p "$S/nexus/provenance"
   jq -n '{schema: 1, original: {repository: "github.com/example/firstmate", branch: "main"},
-          cortex: {repository: "github.com/example/cortex", branch: "main"}}' >"$S/cortex/provenance/firstmate.json"
+          nexus: {repository: "github.com/example/nexus", branch: "main"}}' >"$S/nexus/provenance/firstmate.json"
 }
 
 sync_sandbox() {  # a sandbox with a recording sync script and recording network tools
   sandbox
-  recording_script "$S/cortex/bin/cortex-sync.sh"
+  recording_script "$S/nexus/bin/nexus-sync.sh"
   recorder "$S" git gh curl wget
 }
 
@@ -607,7 +607,7 @@ WRITERS='(.permissions) as $top | [.jobs | to_entries[]
 
 expect "the firstmate job can write" equal "$(jq -c "$WRITERS" "$FM")" '["sync"]'
 expect "the pstack job can write" equal "$(jq -c "$WRITERS" "$PS")" '["sync"]'
-expect "no Cortex CI job can write" equal "$(jq -c "$WRITERS" "$CIJ")" '[]'
+expect "no Nexus CI job can write" equal "$(jq -c "$WRITERS" "$CIJ")" '[]'
 for name in firstmate pstack; do
   doc=$TMP/$name.json
   # Only this repository's own schedule and its own collaborators start the
@@ -641,11 +641,11 @@ for name in firstmate pstack; do
   run_step "$doc" sync guard "$S" GITHUB_REF_NAME=sync/pstack
   expect "$name: the guard fails the job" status_is 1
   expect "$name: the guard says which branch to use" contains "$S/step.out" \
-    "::error title=Cortex sync refused::Start this workflow from main, not from sync/pstack"
+    "::error title=Nexus sync refused::Start this workflow from main, not from sync/pstack"
 
   sync_sandbox
   CONTEXT=(github.token=test-token)
-  run_step "$doc" sync sync "$S" "STUB_OUT=cortex-sync $name: nothing new"
+  run_step "$doc" sync sync "$S" "STUB_OUT=nexus-sync $name: nothing new"
   expect "$name: the sync step ran the sync script once, for its own upstream" equal "$(calls "$S/script-calls")" "$name"
   expect "$name: the sync step itself ran no git, gh, curl or wget" equal "$(calls "$S/tool-calls")" ""
   expect "$name: the token is in no output" none_contains test-token "$S/step.out" "$S/step.err" "$S/summary.md"
@@ -659,7 +659,7 @@ for name in firstmate pstack; do
   CONTEXT=(github.token=test-token)
 
   sync_sandbox
-  line="cortex-sync $name: 3 new upstream commits 0123456789ab..ba9876543210, merges cleanly, ready once its checks pass; sync pull request https://github.com/example/cortex/pull/7 opened"
+  line="nexus-sync $name: 3 new upstream commits 0123456789ab..ba9876543210, merges cleanly, ready once its checks pass; sync pull request https://github.com/example/nexus/pull/7 opened"
   run_step "$doc" sync sync "$S" "STUB_OUT=$line"
   expect "$name, done: exit 0" status_is 0
   expect "$name, done: the result is in the log" contains "$S/step.out" "$line"
@@ -668,15 +668,15 @@ for name in firstmate pstack; do
 
   # The first of the three untested GitHub behaviors, as the script reports it.
   sync_sandbox
-  line="cortex-sync $name: cannot open a pull request on github.com/example/cortex: gh: Resource not accessible by integration (HTTP 403)"
+  line="nexus-sync $name: cannot open a pull request on github.com/example/nexus: gh: Resource not accessible by integration (HTTP 403)"
   run_step "$doc" sync sync "$S" "STUB_ERR=$line" STUB_STATUS=1
   expect "$name, refused request: exit 1" status_is 1
   expect "$name, refused request: the script's line is the error, with where to look" contains "$S/step.out" \
-    "::error title=Cortex sync $name failed::$line See cortex/docs/workflows.md, \"When a run fails\"."
+    "::error title=Nexus sync $name failed::$line See nexus/docs/workflows.md, \"When a run fails\"."
   expect "$name, refused request: the line is in the log" contains "$S/step.err" "$line"
   expect "$name, refused request: the line is in the job summary" contains "$S/summary.md" "$line"
   expect "$name, refused request: the summary says where to look" contains "$S/summary.md" \
-    'cortex/docs/workflows.md, "When a run fails"'
+    'nexus/docs/workflows.md, "When a run fails"'
   expect "$name, refused request: the script ran once and was not retried" equal "$(calls "$S/script-calls")" "$name"
 
   # The report file: named for the script, and in the summary only when the
@@ -687,35 +687,35 @@ for name in firstmate pstack; do
   expect "$name, refused request: no report written, none in the summary" lacks "$S/summary.md" "The report the run computed"
 
   sync_sandbox
-  line="cortex-sync $name: cannot open a pull request on github.com/example/cortex: gh: refused (HTTP 403)"
+  line="nexus-sync $name: cannot open a pull request on github.com/example/nexus: gh: refused (HTTP 403)"
   run_step "$doc" sync sync "$S" "STUB_ERR=$line" STUB_STATUS=1 "STUB_REPORT=$report_text"
   expect "$name, refused after the report: exit 1" status_is 1
   expect "$name, refused after the report: the error is still the script's line" contains "$S/step.out" \
-    "::error title=Cortex sync $name failed::$line"
+    "::error title=Nexus sync $name failed::$line"
   expect "$name, refused after the report: the report is in the job summary" contains "$S/summary.md" "$report_text"
   expect "$name, refused after the report: after the failure line" \
     [ "$(line_of "$S/summary.md" "$report_text")" -gt "$(line_of "$S/summary.md" "$line")" ]
   expect "$name, refused after the report: the report is not in the log" lacks "$S/step.out" "$report_text"
 
   sync_sandbox
-  line="cortex-sync $name: 1 new upstream commit; sync pull request https://github.com/example/cortex/pull/7 opened"
+  line="nexus-sync $name: 1 new upstream commit; sync pull request https://github.com/example/nexus/pull/7 opened"
   run_step "$doc" sync sync "$S" "STUB_OUT=$line" "STUB_REPORT=$report_text"
   expect "$name, done with a report: exit 0" status_is 0
   expect "$name, done with a report: the summary holds the result" contains "$S/summary.md" "$line"
   expect "$name, done with a report: and not the report, which the pull request holds" lacks "$S/summary.md" "$report_text"
 
   sync_sandbox
-  run_step "$doc" sync sync "$S" "STUB_ERR=cortex-sync: unknown subcommand" STUB_STATUS=2
+  run_step "$doc" sync sync "$S" "STUB_ERR=nexus-sync: unknown subcommand" STUB_STATUS=2
   expect "$name, usage error: the script's exit status is the step's" status_is 2
 
   sync_sandbox
   run_step "$doc" sync sync "$S" STUB_STATUS=1
   expect "$name, silent failure: exit 1" status_is 1
   expect "$name, silent failure: still an error with a text" contains "$S/step.out" \
-    "::error title=Cortex sync $name failed::no message, exit status 1"
+    "::error title=Nexus sync $name failed::no message, exit status 1"
 
   sync_sandbox
-  run_step "$doc" sync sync "$S" "STUB_ERR=cortex-sync $name: 100% refused" STUB_STATUS=1
+  run_step "$doc" sync sync "$S" "STUB_ERR=nexus-sync $name: 100% refused" STUB_STATUS=1
   expect "$name: a percent sign cannot start an escape in the error" contains "$S/step.out" "100%25 refused"
 
   # A line that looks like a workflow command is not one once it is indented.
@@ -725,32 +725,32 @@ for name in firstmate pstack; do
     equal "$(grep -c '^::' "$S/step.out" || true)" 0
 
   sync_sandbox
-  run_step "$doc" sync sync "$S" GITHUB_REPOSITORY=someone/cortex
+  run_step "$doc" sync sync "$S" GITHUB_REPOSITORY=someone/nexus
   expect "$name, another repository: exit 1" status_is 1
   expect "$name, another repository: says which repository the record names and where the run is" contains "$S/step.out" \
-    "::error title=Cortex sync $name refused::cortex/provenance/firstmate.json names 'github.com/example/cortex' as the Cortex repository, but this run is in github.com/someone/cortex."
+    "::error title=Nexus sync $name refused::nexus/provenance/firstmate.json names 'github.com/example/nexus' as the Nexus repository, but this run is in github.com/someone/nexus."
   expect "$name, another repository: the script never ran" equal "$(calls "$S/script-calls")" ""
   expect "$name, another repository: nothing was fetched or asked" equal "$(calls "$S/tool-calls")" ""
 
   sync_sandbox
-  jq '.cortex.repository = "github.com/example/firstmate"' "$S/cortex/provenance/firstmate.json" >"$S/record.json"
-  mv "$S/record.json" "$S/cortex/provenance/firstmate.json"
+  jq '.nexus.repository = "github.com/example/firstmate"' "$S/nexus/provenance/firstmate.json" >"$S/record.json"
+  mv "$S/record.json" "$S/nexus/provenance/firstmate.json"
   run_step "$doc" sync sync "$S"
-  expect "$name, a record naming the original as Cortex: exit 1" status_is 1
-  expect "$name, a record naming the original as Cortex: the script never ran" equal "$(calls "$S/script-calls")" ""
+  expect "$name, a record naming the original as Nexus: exit 1" status_is 1
+  expect "$name, a record naming the original as Nexus: the script never ran" equal "$(calls "$S/script-calls")" ""
 
   sync_sandbox
-  mv "$S/cortex/provenance/firstmate.json" "$S/record.aside"
+  mv "$S/nexus/provenance/firstmate.json" "$S/record.aside"
   run_step "$doc" sync sync "$S"
   expect "$name, no record: exit 1" status_is 1
-  expect "$name, no record: says so" contains "$S/step.out" "names 'no repository' as the Cortex repository"
+  expect "$name, no record: says so" contains "$S/step.out" "names 'no repository' as the Nexus repository"
   expect "$name, no record: the script never ran" equal "$(calls "$S/script-calls")" ""
 
-  for spelling in https://github.com/example/cortex https://github.com/Example/Cortex.git github.com/example/cortex/; do
+  for spelling in https://github.com/example/nexus https://github.com/Example/Nexus.git github.com/example/nexus/; do
     sync_sandbox
-    jq --arg r "$spelling" '.cortex.repository = $r' "$S/cortex/provenance/firstmate.json" >"$S/record.json"
-    mv "$S/record.json" "$S/cortex/provenance/firstmate.json"
-    run_step "$doc" sync sync "$S" "STUB_OUT=cortex-sync $name: nothing new"
+    jq --arg r "$spelling" '.nexus.repository = $r' "$S/nexus/provenance/firstmate.json" >"$S/record.json"
+    mv "$S/record.json" "$S/nexus/provenance/firstmate.json"
+    run_step "$doc" sync sync "$S" "STUB_OUT=nexus-sync $name: nothing new"
     expect "$name: the record may spell this repository $spelling" equal "$STATUS:$(calls "$S/script-calls")" "0:$name"
   done
 done
@@ -759,9 +759,9 @@ finish simulated "a sync step puts the script's result in the job summary, fails
 # --- the firstmate step with the real sync script ----------------------------------------
 
 # The stand-in above shows what the step does with a script that behaves as
-# documented. Here the step runs the real cortex/bin/cortex-sync.sh, with the
+# documented. Here the step runs the real nexus/bin/nexus-sync.sh, with the
 # libraries it loads, in a checkout of a disposable repository that plays the
-# Cortex repository, against
+# Nexus repository, against
 # another that plays the original. Git reaches the original through a
 # url.<base>.insteadOf rewrite of the address the record names, and
 # GIT_ALLOW_PROTOCOL=file stops anything else. gh is a stand-in for GitHub that
@@ -780,7 +780,7 @@ real_world() {
   work=$world/work
   mkdir -p "$world"
   git init -q --bare -b main "$world/original.git"
-  git init -q --bare -b main "$world/cortex.git"
+  git init -q --bare -b main "$world/nexus.git"
   git clone -q "$world/original.git" "$world/upstream" 2>/dev/null
   printf 'Upstream.\n' >"$world/upstream/README.md"
   mkdir -p "$world/upstream/bin"
@@ -790,13 +790,13 @@ real_world() {
   rgit "$world/upstream" push -q origin HEAD:main
 
   git clone -q "$world/original.git" "$work" 2>/dev/null
-  mkdir -p "$work/cortex/bin" "$work/cortex/provenance"
-  cp "$ROOT/cortex/bin/cortex-sync.sh" "$ROOT/cortex/bin/cortex-provenance-lib.sh" "$work/cortex/bin/"
+  mkdir -p "$work/nexus/bin" "$work/nexus/provenance"
+  cp "$ROOT/nexus/bin/nexus-sync.sh" "$ROOT/nexus/bin/nexus-provenance-lib.sh" "$work/nexus/bin/"
   jq -n '{schema: 1, original: {repository: "github.com/example/firstmate", branch: "main"},
-          cortex: {repository: "github.com/example/cortex", branch: "main"}}' >"$work/cortex/provenance/firstmate.json"
+          nexus: {repository: "github.com/example/nexus", branch: "main"}}' >"$work/nexus/provenance/firstmate.json"
   rgit "$work" add -A
-  rgit "$work" commit -q -m "feat(cortex): add Cortex"
-  rgit "$work" push -q "$world/cortex.git" HEAD:main
+  rgit "$work" commit -q -m "feat(nexus): add Nexus"
+  rgit "$work" push -q "$world/nexus.git" HEAD:main
 
   while [ "$n" -gt 0 ]; do
     printf 'Line %s.\n' "$n" >>"$world/upstream/NOTES.md"
@@ -806,21 +806,21 @@ real_world() {
   done
   rgit "$world/upstream" push -q origin HEAD:main
 
-  git clone -q "$world/cortex.git" "$world/checkout" 2>/dev/null
+  git clone -q "$world/nexus.git" "$world/checkout" 2>/dev/null
   S=$world/checkout
-  CORTEX_GIT=$world/cortex.git
+  NEXUS_GIT=$world/nexus.git
   mkdir -p "$S/bin"
   cat >"$S/bin/gh" <<'GH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$SANDBOX/gh-calls"
 case " $* " in
-  *" --method GET repos/example/cortex/pulls "*) echo '[]' ;;
-  *" --method POST repos/example/cortex/pulls "*)
+  *" --method GET repos/example/nexus/pulls "*) echo '[]' ;;
+  *" --method POST repos/example/nexus/pulls "*)
     if [ -n "${FAKE_GH_REFUSES:-}" ]; then
       echo "gh: Resource not accessible by integration (HTTP 403)" >&2
       exit 1
     fi
-    echo '{"number": 1, "html_url": "https://github.com/example/cortex/pull/1"}'
+    echo '{"number": 1, "html_url": "https://github.com/example/nexus/pull/1"}'
     ;;
   *)
     echo "fake gh: unexpected request: $*" >&2
@@ -834,17 +834,17 @@ GH
     GIT_CONFIG_VALUE_0=https://github.com/example/firstmate.git)
 }
 
-real_state() {  # everything a run could change: the checkout's refs, HEAD and tracked files, and the Cortex repository's refs
+real_state() {  # everything a run could change: the checkout's refs, HEAD and tracked files, and the Nexus repository's refs
   git -C "$S" for-each-ref
   git -C "$S" rev-parse HEAD
   git -C "$S" status --porcelain=v1 --untracked-files=no
-  git -C "$CORTEX_GIT" for-each-ref
+  git -C "$NEXUS_GIT" for-each-ref
 }
 
 CONTEXT=(github.token=test-token)
 
 # The script's lines are its own; the step owns where they go. So these
-# assertions match the script's line by its prefix, "cortex-sync firstmate: ",
+# assertions match the script's line by its prefix, "nexus-sync firstmate: ",
 # and by what the stand-ins put in it: the pull request's address and
 # GitHub's reason.
 real_world 2
@@ -852,7 +852,7 @@ before=$(real_state)
 run_step "$FM" sync sync "$S" "${REAL_ENV[@]}"
 expect "new commits, request accepted: exit 0" status_is 0
 expect "new commits, request accepted: the summary holds the script's result line, with the pull request's address" \
-  grep -q '^cortex-sync firstmate: .*https://github.com/example/cortex/pull/1' "$S/summary.md"
+  grep -q '^nexus-sync firstmate: .*https://github.com/example/nexus/pull/1' "$S/summary.md"
 expect "new commits, request accepted: GitHub was asked for the list, then to open one" \
   equal "$(wc -l <"$S/gh-calls" | tr -d ' ')" 2
 # A call line names the request file, which the script makes in the temporary
@@ -861,11 +861,11 @@ expect "new commits, request accepted: GitHub was asked for the list, then to op
 GIVEN_TMP=${TMPDIR:-/tmp}
 GH_CALLS=$(cat "$S/gh-calls")
 GH_CALLS=${GH_CALLS//"$GIVEN_TMP"/<tmp>}
-expect "new commits, request accepted: the pull request is asked of the Cortex repository only" \
-  equal "$(grep -c -v 'repos/example/cortex/pulls' <<<"$GH_CALLS" || true)" 0
+expect "new commits, request accepted: the pull request is asked of the Nexus repository only" \
+  equal "$(grep -c -v 'repos/example/nexus/pulls' <<<"$GH_CALLS" || true)" 0
 expect "new commits, request accepted: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
 expect "new commits, request accepted: the report is in the pull request, not the summary" \
-  lacks "$S/summary.md" "<!-- cortex-sync firstmate "
+  lacks "$S/summary.md" "<!-- nexus-sync firstmate "
 
 # What the first untested GitHub behavior looks like if it fails.
 real_world 2
@@ -873,22 +873,22 @@ before=$(real_state)
 run_step "$FM" sync sync "$S" "${REAL_ENV[@]}" FAKE_GH_REFUSES=1
 expect "request refused: exit 1" status_is 1
 expect "request refused: the script's own line is the error, with GitHub's reason and where to look" \
-  line_holds "$S/step.out" '::error title=Cortex sync firstmate failed::cortex-sync firstmate: ' \
-  'Resource not accessible by integration (HTTP 403)' ' See cortex/docs/workflows.md, "When a run fails".'
+  line_holds "$S/step.out" '::error title=Nexus sync firstmate failed::nexus-sync firstmate: ' \
+  'Resource not accessible by integration (HTTP 403)' ' See nexus/docs/workflows.md, "When a run fails".'
 expect "request refused: the same line is in the job summary" \
-  grep -q '^cortex-sync firstmate: .*Resource not accessible by integration (HTTP 403)' "$S/summary.md"
+  grep -q '^nexus-sync firstmate: .*Resource not accessible by integration (HTTP 403)' "$S/summary.md"
 expect "request refused: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
-# The report's stable lines, as cortex/docs/sync.md states them.
+# The report's stable lines, as nexus/docs/sync.md states them.
 expect "request refused: the whole report the script computed is in the job summary" \
-  grep -q '^<!-- cortex-sync firstmate [0-9a-f]\{40\} -->$' "$S/summary.md"
+  grep -q '^<!-- nexus-sync firstmate [0-9a-f]\{40\} -->$' "$S/summary.md"
 expect "request refused: with its merge result" grep -q '^- Merge: clean\.$' "$S/summary.md"
 
 real_world 0
 run_step "$FM" sync sync "$S" "${REAL_ENV[@]}"
 expect "nothing new: exit 0" status_is 0
-expect "nothing new: the summary says so" contains "$S/summary.md" "cortex-sync firstmate: nothing new"
+expect "nothing new: the summary says so" contains "$S/summary.md" "nexus-sync firstmate: nothing new"
 expect "nothing new: GitHub is not asked anything" test ! -e "$S/gh-calls"
-expect "nothing new: no report" lacks "$S/summary.md" "<!-- cortex-sync"
+expect "nothing new: no report" lacks "$S/summary.md" "<!-- nexus-sync"
 
 # The original cannot be reached: the address is left unmapped.
 real_world 2
@@ -896,13 +896,13 @@ before=$(real_state)
 run_step "$FM" sync sync "$S" GIT_ALLOW_PROTOCOL=file
 expect "original unreachable: exit 1" status_is 1
 expect "original unreachable: the error names the original the script could not reach" \
-  grep -q '^::error title=Cortex sync firstmate failed::cortex-sync firstmate: .*github.com/example/firstmate' "$S/step.out"
+  grep -q '^::error title=Nexus sync firstmate failed::nexus-sync firstmate: .*github.com/example/firstmate' "$S/step.out"
 expect "original unreachable: GitHub is not asked anything" test ! -e "$S/gh-calls"
 expect "original unreachable: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
-expect "original unreachable: no report, since none was computed" lacks "$S/summary.md" "<!-- cortex-sync"
+expect "original unreachable: no report, since none was computed" lacks "$S/summary.md" "<!-- nexus-sync"
 finish "simulated: real script and git, stand-in GitHub" "the firstmate step with the real sync script: an accepted, a refused and an unneeded request, and an unreachable original, each end with a clear line and nothing changed, and the refused one leaves its whole report in the summary"
 
-# --- Cortex CI -----------------------------------------------------------------------
+# --- Nexus CI -----------------------------------------------------------------------
 
 expect "pull requests and pushes, and no other trigger" equal "$(jq -c '.on | keys' "$CIJ")" '["pull_request","push"]'
 expect "pushes to main" equal "$(jq -c .on.push "$CIJ")" '{"branches":["main"]}'
@@ -916,46 +916,46 @@ main=$(wf text "$group" github.event.pull_request.number= github.ref=refs/heads/
 expect "the group resolves" test -n "$pr7"
 expect "two pull requests never share a group" differ "$pr7" "$pr8"
 expect "a push to main shares no group with a pull request" differ "$main" "$pr7"
-finish "static inspection, simulated" "Cortex CI runs on pull requests into main and pushes to main, and a newer run replaces only the older run of the same pull request or branch"
+finish "static inspection, simulated" "Nexus CI runs on pull requests into main and pushes to main, and a newer run replaces only the older run of the same pull request or branch"
 
-# The test step runs the real cortex/tests/run.sh, copied into the sandbox
+# The test step runs the real nexus/tests/run.sh, copied into the sandbox
 # beside stand-in tests. The runner owns its report's wording; the step owns
 # where the report goes, its error annotations and its exit status.
 runner_sandbox() {  # a sandbox holding the real test runner
   sandbox
-  mkdir -p "$S/cortex/tests"
-  cp "$ROOT/cortex/tests/run.sh" "$S/cortex/tests/run.sh"
+  mkdir -p "$S/nexus/tests"
+  cp "$ROOT/nexus/tests/run.sh" "$S/nexus/tests/run.sh"
 }
 
-expect "the test step runs cortex/tests/run.sh" is_true "$CIJ" \
-  '.jobs.tests.steps[] | select(.id == "tests") | .run | test("(^|\n)[^#\n]*bash cortex/tests/run.sh")'
+expect "the test step runs nexus/tests/run.sh" is_true "$CIJ" \
+  '.jobs.tests.steps[] | select(.id == "tests") | .run | test("(^|\n)[^#\n]*bash nexus/tests/run.sh")'
 expect "and requires the linters" is_true "$CIJ" \
-  '.jobs.tests.steps[] | select(.id == "tests") | .env.CORTEX_TEST_REQUIRE_TOOLS == "1"'
+  '.jobs.tests.steps[] | select(.id == "tests") | .env.NEXUS_TEST_REQUIRE_TOOLS == "1"'
 
 CONTEXT=()
 runner_sandbox
-printf '#!/usr/bin/env bash\necho "ok - first"\n' >"$S/cortex/tests/passes.test.sh"
-printf '#!/usr/bin/env bash\necho "not ok - second"\nexit 3\n' >"$S/cortex/tests/second-fails.test.sh"
+printf '#!/usr/bin/env bash\necho "ok - first"\n' >"$S/nexus/tests/passes.test.sh"
+printf '#!/usr/bin/env bash\necho "not ok - second"\nexit 3\n' >"$S/nexus/tests/second-fails.test.sh"
 # shellcheck disable=SC2016 # The sandboxed test expands these, not this shell.
-printf '#!/usr/bin/env bash\nprintf "%%s" "${CORTEX_TEST_REQUIRE_TOOLS:-}" >"$SANDBOX/third-ran"\necho "ok - third"\n' \
-  >"$S/cortex/tests/third.test.sh"
-printf '#!/usr/bin/env bash\necho "helper ran"\nexit 9\n' >"$S/cortex/tests/helper.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s" "${NEXUS_TEST_REQUIRE_TOOLS:-}" >"$SANDBOX/third-ran"\necho "ok - third"\n' \
+  >"$S/nexus/tests/third.test.sh"
+printf '#!/usr/bin/env bash\necho "helper ran"\nexit 9\n' >"$S/nexus/tests/helper.sh"
 run_step "$CIJ" tests tests "$S"
 expect "one failing test: the step fails" status_is 1
-expect "one failing test: an error annotation names it" grep -q '^::error title=Cortex test failed::.*second-fails' "$S/step.out"
-expect "one failing test: no annotation for a test that passed" lacks "$S/step.out" "::error title=Cortex test failed::ok"
+expect "one failing test: an error annotation names it" grep -q '^::error title=Nexus test failed::.*second-fails' "$S/step.out"
+expect "one failing test: no annotation for a test that passed" lacks "$S/step.out" "::error title=Nexus test failed::ok"
 expect "one failing test: one annotation only" equal "$(grep -c '^::error' "$S/step.out")" 1
 expect "one failing test: the tests after it still ran" test -f "$S/third-ran"
 expect "tests cannot skip their linter cases here" equal "$(calls "$S/third-ran")" 1
 expect "a file that is not a *.test.sh is not run" lacks "$S/step.out" "helper ran"
 expect "the runner's report is in the log" grep -q 'passes' "$S/step.out"
-expect "the summary has the step's heading" contains "$S/summary.md" "### Cortex tests"
+expect "the summary has the step's heading" contains "$S/summary.md" "### Nexus tests"
 expect "the summary holds the runner's report on the passed test" grep -q 'passes' "$S/summary.md"
 expect "and on the failed one" grep -q 'second-fails' "$S/summary.md"
 
 runner_sandbox
-printf '#!/usr/bin/env bash\necho "ok - a"\n' >"$S/cortex/tests/a.test.sh"
-printf '#!/usr/bin/env bash\necho "ok - b"\n' >"$S/cortex/tests/b.test.sh"
+printf '#!/usr/bin/env bash\necho "ok - a"\n' >"$S/nexus/tests/a.test.sh"
+printf '#!/usr/bin/env bash\necho "ok - b"\n' >"$S/nexus/tests/b.test.sh"
 run_step "$CIJ" tests tests "$S"
 expect "all passing: the step passes" status_is 0
 expect "all passing: no error is raised" lacks "$S/step.out" "::error"
@@ -964,13 +964,13 @@ expect "all passing: the summary has the runner's report" grep -q 'b' "$S/summar
 runner_sandbox
 run_step "$CIJ" tests tests "$S"
 expect "no test at all: the step fails" status_is 1
-expect "no test at all: an error says the runner failed" grep -q '^::error title=Cortex tests::.*run.sh' "$S/step.out"
+expect "no test at all: an error says the runner failed" grep -q '^::error title=Nexus tests::.*run.sh' "$S/step.out"
 
 runner_sandbox
-printf '#!/usr/bin/env bash\necho "not ok - wrong"\nexit 1\n' >"$S/cortex/tests/rate-100%%.test.sh"
+printf '#!/usr/bin/env bash\necho "not ok - wrong"\nexit 1\n' >"$S/nexus/tests/rate-100%%.test.sh"
 run_step "$CIJ" tests tests "$S"
-expect "a percent sign cannot start an escape in the annotation" grep -q '^::error title=Cortex test failed::.*rate-100%25' "$S/step.out"
-finish "static inspection, simulated" "the test step runs every Cortex test through cortex/tests/run.sh with the linters required, puts its report in the job summary, annotates each failed test, and fails when one failed or none was found"
+expect "a percent sign cannot start an escape in the annotation" grep -q '^::error title=Nexus test failed::.*rate-100%25' "$S/step.out"
+finish "static inspection, simulated" "the test step runs every Nexus test through nexus/tests/run.sh with the linters required, puts its report in the job summary, annotates each failed test, and fails when one failed or none was found"
 
 lint_sandbox() {  # a sandbox that is a git repository, with a recording shellcheck
   sandbox
@@ -979,46 +979,46 @@ lint_sandbox() {  # a sandbox that is a git repository, with a recording shellch
 }
 
 lint_sandbox
-mkdir -p "$S/cortex/bin" "$S/cortex/hooks" "$S/cortex/tests" "$S/cortex/docs" "$S/other"
-printf 'echo "no interpreter line, named .sh"\n' >"$S/cortex/bin/tool.sh"
-printf '#!/usr/bin/env bash\necho launcher\n' >"$S/cortex/bin/launcher"
-printf '#!/bin/sh\necho hook\n' >"$S/cortex/hooks/pre-push"
-printf '#!/usr/bin/env bash\necho test\n' >"$S/cortex/tests/x.test.sh"
-printf '#!/usr/bin/env python3\nprint("not shell")\n' >"$S/cortex/bin/report"
-printf '#!/usr/bin/env fish\necho not-posix\n' >"$S/cortex/bin/fishy"
+mkdir -p "$S/nexus/bin" "$S/nexus/hooks" "$S/nexus/tests" "$S/nexus/docs" "$S/other"
+printf 'echo "no interpreter line, named .sh"\n' >"$S/nexus/bin/tool.sh"
+printf '#!/usr/bin/env bash\necho launcher\n' >"$S/nexus/bin/launcher"
+printf '#!/bin/sh\necho hook\n' >"$S/nexus/hooks/pre-push"
+printf '#!/usr/bin/env bash\necho test\n' >"$S/nexus/tests/x.test.sh"
+printf '#!/usr/bin/env python3\nprint("not shell")\n' >"$S/nexus/bin/report"
+printf '#!/usr/bin/env fish\necho not-posix\n' >"$S/nexus/bin/fishy"
 # shellcheck disable=SC2016 # Markdown code span, not command substitution.
-printf '# Notes\n\nRun `bash x.sh`.\n' >"$S/cortex/docs/notes.md"
-printf '{"sh": true}\n' >"$S/cortex/data.json"
+printf '# Notes\n\nRun `bash x.sh`.\n' >"$S/nexus/docs/notes.md"
+printf '{"sh": true}\n' >"$S/nexus/data.json"
 printf '#!/usr/bin/env bash\necho outside\n' >"$S/other/outside.sh"
-ln -s bin/tool.sh "$S/cortex/link.sh"
+ln -s bin/tool.sh "$S/nexus/link.sh"
 git -C "$S" add -A
-printf '#!/usr/bin/env bash\necho untracked\n' >"$S/cortex/untracked.sh"
+printf '#!/usr/bin/env bash\necho untracked\n' >"$S/nexus/untracked.sh"
 run_step "$CIJ" lint lint "$S"
 expect "the step passes when shellcheck does" status_is 0
-expect "shellcheck is handed every tracked shell file under cortex/, by name or by interpreter line, and nothing else" \
+expect "shellcheck is handed every tracked shell file under nexus/, by name or by interpreter line, and nothing else" \
   equal "$(grep -v -x 'shellcheck --version' "$S/tool-calls")" \
-  "shellcheck --external-sources cortex/bin/launcher cortex/bin/tool.sh cortex/hooks/pre-push cortex/tests/x.test.sh"
+  "shellcheck --external-sources nexus/bin/launcher nexus/bin/tool.sh nexus/hooks/pre-push nexus/tests/x.test.sh"
 
 lint_sandbox
-mkdir -p "$S/cortex/bin"
-printf '#!/usr/bin/env bash\necho tool\n' >"$S/cortex/bin/tool.sh"
+mkdir -p "$S/nexus/bin"
+printf '#!/usr/bin/env bash\necho tool\n' >"$S/nexus/bin/tool.sh"
 git -C "$S" add -A
 run_step "$CIJ" lint lint "$S" STUB_TOOL_STATUS=1
 expect "the step fails when shellcheck does" differ "$STATUS" 0
 
 lint_sandbox
-mkdir -p "$S/cortex/docs"
-printf '# Notes\n' >"$S/cortex/docs/notes.md"
+mkdir -p "$S/nexus/docs"
+printf '# Notes\n' >"$S/nexus/docs/notes.md"
 git -C "$S" add -A
 run_step "$CIJ" lint lint "$S"
 expect "no shell file: the step fails" status_is 1
-expect "no shell file: it says so" contains "$S/step.out" "::error title=Cortex lint::No shell file was found under cortex/."
+expect "no shell file: it says so" contains "$S/step.out" "::error title=Nexus lint::No shell file was found under nexus/."
 expect "no shell file: shellcheck is not run on nothing" equal "$(calls "$S/tool-calls")" ""
-finish simulated "the lint step hands shellcheck every tracked shell file under cortex/ and nothing else, and fails when shellcheck does or when it finds no file"
+finish simulated "the lint step hands shellcheck every tracked shell file under nexus/ and nothing else, and fails when shellcheck does or when it finds no file"
 
 publish_sandbox() {  # a sandbox with a recording publish check and a recording git
   sandbox
-  recording_script "$S/cortex/bin/cortex-publish-check.sh"
+  recording_script "$S/nexus/bin/nexus-publish-check.sh"
   recorder "$S" git
 }
 
@@ -1027,8 +1027,8 @@ HEAD_SHA=2222222222222222222222222222222222222222
 MERGE_SHA=3333333333333333333333333333333333333333
 BEFORE_SHA=4444444444444444444444444444444444444444
 ZERO_SHA=0000000000000000000000000000000000000000
-FETCH="git fetch --quiet --no-tags https://github.com/example/firstmate.git +refs/heads/main:refs/cortex-ci/original"
-CHECK="--public --upstream refs/cortex-ci/original --"
+FETCH="git fetch --quiet --no-tags https://github.com/example/firstmate.git +refs/heads/main:refs/nexus-ci/original"
+CHECK="--public --upstream refs/nexus-ci/original --"
 pull_request=(github.event_name=pull_request "github.event.pull_request.base.sha=$BASE_SHA"
   "github.event.pull_request.head.sha=$HEAD_SHA" github.event.before= "github.sha=$MERGE_SHA")
 
@@ -1064,19 +1064,19 @@ expect "a failed fetch fails the step" differ "$STATUS" 0
 expect "a failed fetch: nothing is checked against a missing history" equal "$(calls "$S/script-calls")" ""
 
 publish_sandbox
-jq 'del(.original)' "$S/cortex/provenance/firstmate.json" >"$S/record.json"
-mv "$S/record.json" "$S/cortex/provenance/firstmate.json"
+jq 'del(.original)' "$S/nexus/provenance/firstmate.json" >"$S/record.json"
+mv "$S/record.json" "$S/nexus/provenance/firstmate.json"
 run_step "$CIJ" publish-check publish "$S"
 expect "a record without the original: the step fails" status_is 1
 expect "a record without the original: it says so" contains "$S/step.out" \
-  "::error title=Cortex publish check::cortex/provenance/firstmate.json does not name the original repository and its branch."
+  "::error title=Nexus publish check::nexus/provenance/firstmate.json does not name the original repository and its branch."
 expect "a record without the original: nothing is fetched or checked" \
   equal "$(calls "$S/tool-calls")$(calls "$S/script-calls")" ""
 finish simulated "the publish check step checks the commits a pull request or a push adds, with the public rules only and the original's own history left out"
 
 # --- the inherited workflows ----------------------------------------------------------
 
-# cortex/docs/workflows.md owns the audit of the inherited workflows. This
+# nexus/docs/workflows.md owns the audit of the inherited workflows. This
 # case keeps its conclusion true as upstream changes them: a workflow that
 # arrives with a sync, or changes in one, fails here when it could write, reads
 # a secret, leaves its permissions to the repository's default, or runs
@@ -1098,7 +1098,7 @@ for file in "$WF_DIR"/*.yml "$WF_DIR"/*.yaml; do
   [ -f "$file" ] || continue
   base=${file##*/}
   case $base in
-    cortex-*) continue ;;
+    nexus-*) continue ;;
   esac
   n_inherited=$((n_inherited + 1))
   doc=$TMP/inherited-$n_inherited.json

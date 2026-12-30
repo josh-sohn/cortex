@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# cortex-fleet-gate.sh - answer one fixed read-only request about one home, as the forced command of an SSH key.
+# nexus-fleet-gate.sh - answer one fixed read-only request about one home, as the forced command of an SSH key.
 #
 # Usage:
-#   cortex-fleet-gate.sh <home>       the request is read from SSH_ORIGINAL_COMMAND
-#   cortex-fleet-gate.sh -h | --help
+#   nexus-fleet-gate.sh <home>       the request is read from SSH_ORIGINAL_COMMAND
+#   nexus-fleet-gate.sh -h | --help
 #
-# Owns: the far side of `cortex fleet status`: which request is served, which
+# Owns: the far side of `nexus fleet status`: which request is served, which
 # of the home's read-only views run for it, and what of their output crosses
-# to the machine that asked. cortex-fleet.sh owns the calling side and the
-# digest; cortex/docs/fleet.md owns the setup on each machine.
+# to the machine that asked. nexus-fleet.sh owns the calling side and the
+# digest; nexus/docs/fleet.md owns the setup on each machine.
 #
-# Self-contained: it needs no other Cortex file, so it can be copied alone
+# Self-contained: it needs no other Nexus file, so it can be copied alone
 # onto a machine whose home still runs the original Firstmate. From the home
 # it runs the three views named below and loads bin/fm-timeout-lib.sh, which
 # bounds each of them.
@@ -27,12 +27,12 @@
 # The request. SSH_ORIGINAL_COMMAND is read as data and compared, as one
 # string, with the single form this gate serves:
 #
-#   cortex-fleet-status-1 <home>
+#   nexus-fleet-status-1 <home>
 #
 # where <home> must be this gate's own argument, character for character. It
 # is never evaluated, expanded or split into a command, and it is never
 # printed back. Anything else is refused with one line on standard error,
-# `cortex-fleet-gate: refused: <reason>`, and exit status 2: no request, a
+# `nexus-fleet-gate: refused: <reason>`, and exit status 2: no request, a
 # request over 2048 characters, another home, or any other text.
 #
 # The views. For a served request it runs, in the home, with a clean
@@ -60,13 +60,13 @@
 # request cannot raise it.
 #   counts  the default. Numbers, states from fixed lists, times and pull
 #           request links. No name, title, path or other free text.
-#   text    when the home holds the regular file config/cortex-fleet-text:
+#   text    when the home holds the regular file config/nexus-fleet-text:
 #           the counts, then each view's output as it prints, up to 524288
 #           bytes a view as sent, so a whole reply stays under 2097152 bytes.
 #
 # The reply, on standard output, one record per line:
 #
-#   cortex-fleet-reply 1
+#   nexus-fleet-reply 1
 #   level counts|text
 #   observed <UTC time, YYYY-MM-DDTHH:MM:SSZ>     this machine's clock
 #   missing jq                                    only when jq is not on the PATH above
@@ -114,7 +114,7 @@ done
 LC_ALL=C
 export LC_ALL
 
-REQUEST_WORD=cortex-fleet-status-1
+REQUEST_WORD=nexus-fleet-status-1
 REPLY_VERSION=1
 MAX_REQUEST=2048
 VIEW_SECONDS=20
@@ -128,7 +128,7 @@ usage() {
 
 # The one line a refusal prints. The request itself is never part of it.
 refuse() {  # <reason>
-  printf 'cortex-fleet-gate: refused: %s\n' "$1" >&2
+  printf 'nexus-fleet-gate: refused: %s\n' "$1" >&2
   exit 2
 }
 
@@ -174,7 +174,7 @@ fi
 [ -d "$HOME_DIR" ] || refuse "the home this key may read is not a directory on this machine"
 for NEEDED in bin/fm-inbox.sh bin/fm-fleet-snapshot.sh bin/fm-timeout-lib.sh; do
   [ -f "$HOME_DIR/$NEEDED" ] ||
-    refuse "the home this key may read holds no $NEEDED, so it is not a Firstmate or Cortex home"
+    refuse "the home this key may read holds no $NEEDED, so it is not a Firstmate or Nexus home"
 done
 [ -d "$HOME_DIR/state" ] ||
   refuse "the home this key may read has no state folder, and reading it would create one"
@@ -190,7 +190,7 @@ export PATH
 GATE_HOME=${HOME:-/}
 
 LEVEL=counts
-if [ -f "$HOME_DIR/config/cortex-fleet-text" ] && [ ! -L "$HOME_DIR/config/cortex-fleet-text" ]; then
+if [ -f "$HOME_DIR/config/nexus-fleet-text" ] && [ ! -L "$HOME_DIR/config/nexus-fleet-text" ]; then
   LEVEL=text
 fi
 
@@ -495,7 +495,7 @@ text_of() {
   fi
 }
 
-printf 'cortex-fleet-reply %s\n' "$REPLY_VERSION"
+printf 'nexus-fleet-reply %s\n' "$REPLY_VERSION"
 printf 'level %s\n' "$LEVEL"
 printf 'observed %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 [ "$HAVE_JQ" = yes ] || printf 'missing jq\n'

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cortex/tests/switches.test.sh - cortex/bin/cortex-private.sh switches.
+# nexus/tests/switches.test.sh - nexus/bin/nexus-private.sh switches.
 #
 # Covers: the dry run prints present, would create or refused for each switch
 # the flags file gives a home and writes nothing; --apply creates only the
@@ -19,28 +19,28 @@
 #
 # Every home is a fake repository under a temporary root, and every private
 # folder is a fake beside it. The last cases copy this checkout's own bin/ and
-# cortex/bin/ into such a repository to show what the rule says of real code.
-# Run from the repository root: bash cortex/tests/switches.test.sh
+# nexus/bin/ into such a repository to show what the rule says of real code.
+# Run from the repository root: bash nexus/tests/switches.test.sh
 # Every case runs through run_case by name, which shellcheck cannot follow.
 # shellcheck disable=SC2329
 set -u
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
-PRIV="$ROOT/cortex/bin/cortex-private.sh"
+PRIV="$ROOT/nexus/bin/nexus-private.sh"
 
 # No inherited home, task or git configuration may reach a fixture.
 unset FM_HOME FM_ROOT FM_TASK_ID FM_TASK_INBOX FM_CONFIG_OVERRIDE FM_INHERITABLE_CONFIG
 for v in $(compgen -v GIT_CONFIG_); do unset "$v"; done
 # shellcheck source=tests/git-config-helpers.sh
 . "$ROOT/tests/git-config-helpers.sh"
-export GIT_AUTHOR_NAME='Cortex Tests' GIT_AUTHOR_EMAIL=tests@example.invalid
+export GIT_AUTHOR_NAME='Nexus Tests' GIT_AUTHOR_EMAIL=tests@example.invalid
 export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
 
 base=${TMPDIR:-/tmp}
 if [ "$(git -C "$base" rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   base=/tmp
 fi
-T=$(mktemp -d "$base/cortex-switches-test.XXXXXX") || exit 1
+T=$(mktemp -d "$base/nexus-switches-test.XXXXXX") || exit 1
 T=$(cd "$T" && pwd -P) || exit 1
 trap 'rm -rf "$T"' EXIT
 
@@ -88,7 +88,7 @@ LAB_READ="$CONFIG/lab-variable-read"
 [ "$record" -nt "$CONFIG/lab-age-only" ] && echo "compared, never tested"
 echo "prose names config/lab-prose and tests nothing"
 [ -e "$CONFIG/supervision-handoff-ack" ] && echo hand-back
-[ -e "$CONFIG/cortex-error-pause" ] && echo pause
+[ -e "$CONFIG/nexus-error-pause" ] && echo pause
 [ -e "$CONFIG/supervision-host-off" ] && echo "a switch the primary mirrors"
 if [ -f "$CONFIG/lab-regular" ] && [ ! -L "$CONFIG/lab-regular" ]; then echo "a regular file that is no link"; fi
 LAB_REGULAR="$CONFIG/lab-regular-by-variable"
@@ -122,13 +122,13 @@ EOF
 make_home() {
   local d=$1
   git init -q -b main "$d"
-  mkdir -p "$d/.agents/skills/tracked-skill" "$d/bin" "$d/cortex/bin"
+  mkdir -p "$d/.agents/skills/tracked-skill" "$d/bin" "$d/nexus/bin"
   echo tracked > "$d/.agents/skills/tracked-skill/SKILL.md"
   cp "$ROOT/bin/fm-config-inherit-lib.sh" "$ROOT/bin/fm-startup-memory-budget-lib.sh" \
     "$ROOT/bin/fm-role-lib.sh" "$d/bin/"
   write_reader "$d/bin/lab-reader.sh"
   printf '#!/usr/bin/env bash\n# FM_SUPERVISION_HANDOFF_RETRY_SECONDS=300 in a comment changes nothing\nPAUSE=300\n' \
-    > "$d/cortex/bin/cortex-error-pause-lib.sh"
+    > "$d/nexus/bin/nexus-error-pause-lib.sh"
   printf 'config/\ndata/\nstate/\nprojects/\n' > "$d/.gitignore"
   git -C "$d" add -A
   git -C "$d" commit -qm initial
@@ -147,7 +147,7 @@ make_fleet() {
   P=$(cd private && pwd -P)
   for home in main mate1 mate2; do
     mkdir -p "$home/config"
-    printf '%s\n' "$P" > "$home/config/cortex-private"
+    printf '%s\n' "$P" > "$home/config/nexus-private"
   done
 }
 
@@ -205,9 +205,9 @@ dry_run_reports_and_writes_nothing() {
   "$PRIV" switches main > out 2> err || fail "exit $?: $(cat out err)"
   grep -q "home $T/dry_run_reports_and_writes_nothing/main (id main), code [0-9a-f]\{12\}\$" out ||
     fail "no home line with the id and the commit: $(cat out)"
-  grep -qx "cortex-private.sh: switch lab-direct: would create $PWD/main/config/lab-direct" out || fail "lab-direct: $(cat out)"
-  grep -qx 'cortex-private.sh: switch lab-negated: present' out || fail "lab-negated: $(cat out)"
-  grep -qx "cortex-private.sh: switch lab-by-variable: would create $PWD/main/config/lab-by-variable" out ||
+  grep -qx "nexus-private.sh: switch lab-direct: would create $PWD/main/config/lab-direct" out || fail "lab-direct: $(cat out)"
+  grep -qx 'nexus-private.sh: switch lab-negated: present' out || fail "lab-negated: $(cat out)"
+  grep -qx "nexus-private.sh: switch lab-by-variable: would create $PWD/main/config/lab-by-variable" out ||
     fail "lab-by-variable: $(cat out)"
   grep -q 'dry run: nothing was created; --apply would create 2 of 3 switches' out || fail "closing line: $(cat out)"
   ! grep -q 'lab-other' <<<"$(placed)" || fail "another home's switch was reported: $(cat out)"
@@ -226,21 +226,21 @@ apply_creates_only_the_missing_empty_files() {
   for name in lab-direct lab.dotted lab-by-variable; do
     [ -f "main/config/$name" ] && [ ! -L "main/config/$name" ] && [ ! -s "main/config/$name" ] ||
       fail "$name is not an empty regular file"
-    grep -qxF "cortex-private.sh: switch $name: created $PWD/main/config/$name" out || fail "no created line for $name: $(cat out)"
+    grep -qxF "nexus-private.sh: switch $name: created $PWD/main/config/$name" out || fail "no created line for $name: $(cat out)"
     # The way back is printed for a shell to run, so its path is quoted as a
     # shell quotes it, which shows whenever the home's own path needs it.
-    grep -qxF "cortex-private.sh: way back: rm $(printf '%q' "$PWD/main/config/$name")" out || fail "no way back for $name: $(cat out)"
+    grep -qxF "nexus-private.sh: way back: rm $(printf '%q' "$PWD/main/config/$name")" out || fail "no way back for $name: $(cat out)"
   done
-  grep -qx 'cortex-private.sh: switch lab-negated: present' out || fail "the present switch: $(cat out)"
+  grep -qx 'nexus-private.sh: switch lab-negated: present' out || fail "the present switch: $(cat out)"
   [ "$(grep -c 'way back: rm ' <<<"$(placed)")" = 3 ] || fail "a way back for a file it did not create: $(cat out)"
   grep -q 'created 3 of 4 switches' out || fail "closing line: $(cat out)"
   [ ! -e main/config/lab-other ] || fail "a switch given to another home was created"
   [ ! -e mate1/config/lab-other ] && [ ! -e mate1/config/lab-direct ] || fail "another home was touched"
   [ "$(cat main/config/unrelated-setting)" = kept ] || fail "an unrelated setting changed"
-  [ "$(names_in main/config)" = 'cortex-private lab-by-variable lab-direct lab-negated lab.dotted unrelated-setting ' ] ||
+  [ "$(names_in main/config)" = 'lab-by-variable lab-direct lab-negated lab.dotted nexus-private unrelated-setting ' ] ||
     fail "config holds: $(names_in main/config)"
   # The printed way back removes exactly that file.
-  way=$(sed -n 's/^cortex-private.sh: way back: //p' out | sed -n '1p')
+  way=$(sed -n 's/^nexus-private.sh: way back: //p' out | sed -n '1p')
   eval "$way" || fail "the way back failed: $way"
   [ ! -e main/config/lab-direct ] || fail "the way back left the file"
   [ -e main/config/lab.dotted ] || fail "the way back removed another file"
@@ -269,7 +269,7 @@ second_mate_is_read_by_its_own_id() {
   [ ! -e mate1/config/lab-direct ] && [ ! -e mate1/config/lab-by-variable ] || fail "mate1 got another home's switch"
   [ ! -e main/config/lab-negated ] && [ ! -e main/config/lab-direct ] || fail "the main home was touched"
   "$PRIV" switches mate2 --apply > out 2> err || fail "mate2 exit $?: $(cat out err)"
-  [ "$(names_in mate2/config)" = 'cortex-private lab-by-variable ' ] || fail "mate2 holds: $(names_in mate2/config)"
+  [ "$(names_in mate2/config)" = 'lab-by-variable nexus-private ' ] || fail "mate2 holds: $(names_in mate2/config)"
   # A home the flags file does not name gets nothing and is told so.
   flags 'main lab-direct'
   "$PRIV" switches mate2 --apply > out 2> err || fail "an unnamed home: exit $?"
@@ -279,11 +279,11 @@ second_mate_is_read_by_its_own_id() {
 home_without_pointer_is_refused() {
   make_fleet
   flags 'main lab-direct'
-  rm main/config/cortex-private
-  refused_whole main 'has no private layer (config/cortex-private is absent)'
+  rm main/config/nexus-private
+  refused_whole main 'has no private layer (config/nexus-private is absent)'
   [ ! -e main/config/lab-direct ] || fail "a switch was created without the pointer"
   # A pointer that names no folder is a configuration error, not an opt-out.
-  printf '%s\n' "$T/no-such-folder" > main/config/cortex-private
+  printf '%s\n' "$T/no-such-folder" > main/config/nexus-private
   "$PRIV" switches main --apply > out 2> err
   [ "$?" = 2 ] || fail "an unresolved pointer: exit not 2: $(cat out err)"
   [ ! -e main/config/lab-direct ] || fail "a switch was created through an unresolved pointer"
@@ -350,7 +350,7 @@ regular_file_test_counts_as_a_test_of_existence() {
   before=$(snapshot main mate1 mate2 private)
   "$PRIV" switches main > out 2> err || fail "the dry run: exit $?: $(cat out err)"
   for name in lab-regular lab-regular-by-variable lab-regular-negated lab-not-h lab-apart; do
-    grep -qx "cortex-private.sh: switch $name: would create $PWD/main/config/$name" out || fail "$name: $(cat out)"
+    grep -qx "nexus-private.sh: switch $name: would create $PWD/main/config/$name" out || fail "$name: $(cat out)"
   done
   grep -q 'dry run: nothing was created; --apply would create 5 of 5 switches' out || fail "closing line: $(cat out)"
   [ "$before" = "$(snapshot main mate1 mate2 private)" ] || fail "the dry run changed something"
@@ -438,41 +438,41 @@ path_that_is_not_an_empty_file_is_refused() {
 
 paired_switches_are_refused_without_the_change() {
   make_fleet
-  flags 'main lab-direct supervision-handoff-ack cortex-error-pause'
-  refused_whole main 'switch supervision-handoff-ack: refused: config/supervision-handoff-ack and config/cortex-error-pause in one home need the change'
-  grep -q 'switch cortex-error-pause: refused: .* need the change that sets FM_SUPERVISION_HANDOFF_RETRY_SECONDS in cortex/bin/cortex-error-pause-lib.sh' out ||
+  flags 'main lab-direct supervision-handoff-ack nexus-error-pause'
+  refused_whole main 'switch supervision-handoff-ack: refused: config/supervision-handoff-ack and config/nexus-error-pause in one home need the change'
+  grep -q 'switch nexus-error-pause: refused: .* need the change that sets FM_SUPERVISION_HANDOFF_RETRY_SECONDS in nexus/bin/nexus-error-pause-lib.sh' out ||
     fail "the second of the pair: $(cat out)"
   grep -q 'refused: 2 of 3 switches' out || fail "the count line: $(cat out)"
   # Each alone is fine.
   flags 'main supervision-handoff-ack'
   "$PRIV" switches main --apply > out 2> err || fail "the first alone: exit $?: $(cat out err)"
   # With one already there, whoever made it, the other is refused.
-  flags 'main cortex-error-pause lab-direct'
-  refused_whole main 'switch cortex-error-pause: refused: .* need the change'
-  [ ! -e main/config/cortex-error-pause ] || fail "the second of the pair was created"
+  flags 'main nexus-error-pause lab-direct'
+  refused_whole main 'switch nexus-error-pause: refused: .* need the change'
+  [ ! -e main/config/nexus-error-pause ] || fail "the second of the pair was created"
   # Both made by hand: a warning and exit 1, and nothing is removed.
-  : > main/config/cortex-error-pause
-  flags 'main supervision-handoff-ack cortex-error-pause lab-direct'
+  : > main/config/nexus-error-pause
+  flags 'main supervision-handoff-ack nexus-error-pause lab-direct'
   "$PRIV" switches main --apply > out 2> err
   rc=$?
   [ "$rc" = 1 ] || fail "both by hand: exit $rc, want 1: $(cat out err)"
-  grep -q 'warning: this home holds both config/supervision-handoff-ack and config/cortex-error-pause' out || fail "no warning: $(cat out)"
-  [ -f main/config/supervision-handoff-ack ] && [ -f main/config/cortex-error-pause ] || fail "a switch made by hand was removed"
+  grep -q 'warning: this home holds both config/supervision-handoff-ack and config/nexus-error-pause' out || fail "no warning: $(cat out)"
+  [ -f main/config/supervision-handoff-ack ] && [ -f main/config/nexus-error-pause ] || fail "a switch made by hand was removed"
 }
 
 paired_switches_are_created_once_the_code_carries_the_change() {
   make_fleet
-  flags 'main supervision-handoff-ack cortex-error-pause'
+  flags 'main supervision-handoff-ack nexus-error-pause'
   # shellcheck disable=SC2016 # The line is the home's code, not this test's.
-  printf '  export FM_SUPERVISION_HANDOFF_RETRY_SECONDS=$((pause + 300))\n' >> main/cortex/bin/cortex-error-pause-lib.sh
+  printf '  export FM_SUPERVISION_HANDOFF_RETRY_SECONDS=$((pause + 300))\n' >> main/nexus/bin/nexus-error-pause-lib.sh
   # Not yet committed: the code is not that of its commit, so nothing is judged.
-  refused_whole main 'has uncommitted changes under bin/ or cortex/bin/'
+  refused_whole main 'has uncommitted changes under bin/ or nexus/bin/'
   git -C main commit -qam 'the retry follows the pause'
   "$PRIV" switches main --apply > out 2> err || fail "exit $?: $(cat out err)"
-  [ -f main/config/supervision-handoff-ack ] && [ -f main/config/cortex-error-pause ] || fail "the pair was not created"
+  [ -f main/config/supervision-handoff-ack ] && [ -f main/config/nexus-error-pause ] || fail "the pair was not created"
   ! grep -q 'warning' <<<"$(placed)" || fail "a warning with the change in place: $(cat out)"
   # The linked copy shares the commit only after it is moved there.
-  flags 'mate1 supervision-handoff-ack cortex-error-pause'
+  flags 'mate1 supervision-handoff-ack nexus-error-pause'
   refused_whole mate1 'need the change'
   git -C mate1 checkout -q --detach main
   "$PRIV" switches mate1 --apply > out 2> err || fail "mate1 on the new commit: exit $?: $(cat out err)"
@@ -483,12 +483,12 @@ code_that_is_not_its_commit_is_refused() {
   flags 'main lab-direct'
   # shellcheck disable=SC2016 # The line is the home's code, not this test's.
   echo '[ -e "$CONFIG/lab-unknown" ]' >> main/bin/lab-reader.sh
-  refused_whole main 'has uncommitted changes under bin/ or cortex/bin/'
+  refused_whole main 'has uncommitted changes under bin/ or nexus/bin/'
   git -C main checkout -q -- bin/lab-reader.sh
   "$PRIV" switches main > out 2> err || fail "restored: exit $?: $(cat out err)"
   # A home outside git has no commit to read.
   mkdir -p plain/.agents/skills plain/config plain/bin
-  printf '%s\n' "$P" > plain/config/cortex-private
+  printf '%s\n' "$P" > plain/config/nexus-private
   write_reader plain/bin/lab-reader.sh
   "$PRIV" switches plain --apply > out 2> err
   rc=$?
@@ -513,25 +513,25 @@ usage_errors() {
 
 # --- this checkout's own code -----------------------------------------------------
 
-# make_real_home <dir>: a repository holding this checkout's bin/ and cortex/bin/.
+# make_real_home <dir>: a repository holding this checkout's bin/ and nexus/bin/.
 make_real_home() {
   local d=$1
   git init -q -b main "$d"
-  mkdir -p "$d/.agents/skills" "$d/cortex" "$d/config" private
+  mkdir -p "$d/.agents/skills" "$d/nexus" "$d/config" private
   : > "$d/.agents/skills/.keep"
   cp -R "$ROOT/bin" "$d/bin"
-  cp -R "$ROOT/cortex/bin" "$d/cortex/bin"
+  cp -R "$ROOT/nexus/bin" "$d/nexus/bin"
   printf 'config/\n' > "$d/.gitignore"
   git -C "$d" add -A
   git -C "$d" commit -qm 'this checkout'
   P=$(cd private && pwd -P)
-  printf '%s\n' "$P" > "$d/config/cortex-private"
+  printf '%s\n' "$P" > "$d/config/nexus-private"
 }
 
-real_code_reads_the_cortex_switches() {
+real_code_reads_the_nexus_switches() {
   make_real_home real
   # Each alone, so the pairing rule does not enter.
-  for name in cortex-error-pause cortex-update-notice-dedupe supervision-handoff-ack cortex-fleet-text; do
+  for name in nexus-error-pause nexus-update-notice-dedupe supervision-handoff-ack nexus-fleet-text; do
     flags "main $name"
     "$PRIV" switches real > out 2> err || fail "$name: exit $?: $(cat out err)"
     grep -q "switch $name: would create" out || fail "$name is not read as a switch by this checkout's code: $(cat out)"
@@ -545,11 +545,11 @@ real_code_reads_the_cortex_switches() {
 # code carries the change the pair needs.
 real_code_dry_run_names_all_four_switches() {
   make_real_home real
-  flags 'main cortex-update-notice-dedupe cortex-error-pause supervision-handoff-ack cortex-fleet-text'
+  flags 'main nexus-update-notice-dedupe nexus-error-pause supervision-handoff-ack nexus-fleet-text'
   before=$(snapshot real private)
   "$PRIV" switches real > out 2> err || fail "exit $?: $(cat out err)"
-  for name in cortex-update-notice-dedupe cortex-error-pause supervision-handoff-ack cortex-fleet-text; do
-    grep -qx "cortex-private.sh: switch $name: would create $PWD/real/config/$name" out || fail "$name: $(cat out)"
+  for name in nexus-update-notice-dedupe nexus-error-pause supervision-handoff-ack nexus-fleet-text; do
+    grep -qx "nexus-private.sh: switch $name: would create $PWD/real/config/$name" out || fail "$name: $(cat out)"
   done
   grep -q 'dry run: nothing was created; --apply would create 4 of 4 switches' out || fail "closing line: $(cat out)"
   ! grep -q 'refused\|warning' <<<"$(placed)" || fail "a refusal or a warning among the four: $(cat out)"
@@ -558,7 +558,7 @@ real_code_dry_run_names_all_four_switches() {
 
 real_code_refuses_settings_that_hold_content() {
   make_real_home real
-  for name in cortex-primary self-update-source; do
+  for name in nexus-primary self-update-source; do
     flags "main $name"
     "$PRIV" switches real --apply > out 2> err
     rc=$?
@@ -567,10 +567,10 @@ real_code_refuses_settings_that_hold_content() {
     [ ! -e "real/config/$name" ] || fail "$name was created empty"
   done
   # The pointer itself is there, and it is not empty.
-  flags 'main cortex-private'
+  flags 'main nexus-private'
   "$PRIV" switches real --apply > out 2> err
   [ "$?" = 1 ] || fail "the pointer's own name was accepted: $(cat out err)"
-  [ "$(cat real/config/cortex-private)" = "$P" ] || fail "the pointer was rewritten"
+  [ "$(cat real/config/nexus-private)" = "$P" ] || fail "the pointer was rewritten"
 }
 
 for c in \
@@ -591,7 +591,7 @@ for c in \
   paired_switches_are_created_once_the_code_carries_the_change \
   code_that_is_not_its_commit_is_refused \
   usage_errors \
-  real_code_reads_the_cortex_switches \
+  real_code_reads_the_nexus_switches \
   real_code_dry_run_names_all_four_switches \
   real_code_refuses_settings_that_hold_content; do
   run_case "$c"

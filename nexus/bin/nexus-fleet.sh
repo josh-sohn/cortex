@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# cortex-fleet.sh - read-only digest of every listed machine: what waits on the owner, its pull requests, its workers and whether its primary can take input.
+# nexus-fleet.sh - read-only digest of every listed machine: what waits on the owner, its pull requests, its workers and whether its primary can take input.
 #
-# Usage: cortex-fleet.sh status         (reached as `cortex fleet status`)
-#        cortex-fleet.sh -h | --help
+# Usage: nexus-fleet.sh status         (reached as `nexus fleet status`)
+#        nexus-fleet.sh -h | --help
 #
 # Owns: the calling side of the fleet view: how each listed machine is asked,
 # how its answer is checked, the digest and the record of when each machine
-# was last read. cortex-fleet-lib.sh owns the machine list's format,
-# cortex-fleet-gate.sh the far side and what crosses, and cortex/docs/fleet.md
+# was last read. nexus-fleet-lib.sh owns the machine list's format,
+# nexus-fleet-gate.sh the far side and what crosses, and nexus/docs/fleet.md
 # the setup on each machine.
 #
 # Read-only, here and there. It starts no model, agent or session and sends
@@ -21,11 +21,11 @@
 # private layer, a folder without that file or a file that names no machine
 # prints one line and ends with status 0, with nothing contacted. A pointer or
 # a file that cannot be used, or one malformed line, prints one line that
-# starts with `cortex fleet status: broken:` and ends with status 3, also with
+# starts with `nexus fleet status: broken:` and ends with status 3, also with
 # nothing contacted.
 #
 # How a machine is asked. A machine listed as `local` is asked by running
-# cortex-fleet-gate.sh for its home, with no ssh. Any other is asked with one
+# nexus-fleet-gate.sh for its home, with no ssh. Any other is asked with one
 # ssh call to its alias, with these options on the command line, where they
 # take precedence over the user's SSH configuration:
 #   -T, RequestTTY=no                              no terminal
@@ -38,15 +38,15 @@
 #                                                  no command of the configuration's own, and no
 #                                                  shared connection left behind
 #   ConnectTimeout, ServerAliveInterval=5, ServerAliveCountMax=3, LogLevel=ERROR
-# The words sent are `cortex-fleet-status-1 <home>`, the home being the one the
+# The words sent are `nexus-fleet-status-1 <home>`, the home being the one the
 # list gives for that machine, and standard input is closed. No word of any
 # call comes from anything a machine answered. Each machine is bounded twice:
-# CORTEX_FLEET_CONNECT_SECONDS for the connection (default 10) and
-# CORTEX_FLEET_TOTAL_SECONDS for the whole read (default 90), after which the
+# NEXUS_FLEET_CONNECT_SECONDS for the connection (default 10) and
+# NEXUS_FLEET_TOTAL_SECONDS for the whole read (default 90), after which the
 # call is ended. Both are whole seconds from 1 to 3600.
 #
 # What a machine answers is untrusted. At most 2097152 bytes of it are read.
-# It must be the reply cortex-fleet-gate.sh states, record for record, every
+# It must be the reply nexus-fleet-gate.sh states, record for record, every
 # value from that script's fixed lists or a number; anything else makes the
 # whole answer unreadable, for that machine only. No part of it is run, used
 # as an argument or read as an option. Text a machine sends at its text level
@@ -72,15 +72,15 @@
 # A machine that does not answer is "not reachable", never stopped or dead:
 # this command cannot tell a sleeping machine from a closed network. A value
 # that could not be read says "not checked: <reason>". Times are UTC.
-# cortex/docs/fleet.md owns what each line means.
+# nexus/docs/fleet.md owns what each line means.
 #
-# The record is <home>/state/cortex-fleet-reached: one line per listed machine,
+# The record is <home>/state/nexus-fleet-reached: one line per listed machine,
 # its name, when it was last read and since when it has not answered, tab
 # separated, `-` for neither. It is rewritten at the end of every run. Deleting
 # it loses only those times: the next run shows each machine as never reached
 # from this home until it answers, and counts "since" from that run.
 #
-# Root and home resolve as in cortex-status.sh: the code root is the repository
+# Root and home resolve as in nexus-status.sh: the code root is the repository
 # two levels above this file (FM_ROOT_OVERRIDE replaces it), and the home is
 # FM_HOME, which defaults to that root.
 #
@@ -94,10 +94,10 @@ SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "$SCRIPT_PATH")" && pwd -P)
 CODE_ROOT=$(CDPATH='' cd -P -- "$SCRIPT_DIR/../.." && pwd -P)
 FM_ROOT="${FM_ROOT_OVERRIDE:-$CODE_ROOT}"
 FM_HOME="${FM_HOME:-$FM_ROOT}"
-GATE=$SCRIPT_DIR/cortex-fleet-gate.sh
-RECORD=$FM_HOME/state/cortex-fleet-reached
+GATE=$SCRIPT_DIR/nexus-fleet-gate.sh
+RECORD=$FM_HOME/state/nexus-fleet-reached
 
-REQUEST_WORD=cortex-fleet-status-1
+REQUEST_WORD=nexus-fleet-status-1
 MAX_BYTES=2097152
 ERR_BYTES=4096
 MAX_RECORDS=400
@@ -117,11 +117,11 @@ case "$#:${1-}" in
   1:status) ;;
   *)
     if [ "$#" -eq 0 ]; then
-      echo "cortex fleet: a command is required" >&2
+      echo "nexus fleet: a command is required" >&2
     else
-      echo "cortex fleet: 'status' and '--help' are the only words, and neither takes an argument" >&2
+      echo "nexus fleet: 'status' and '--help' are the only words, and neither takes an argument" >&2
     fi
-    echo "usage: cortex fleet status | cortex fleet --help" >&2
+    echo "usage: nexus fleet status | nexus fleet --help" >&2
     exit 2
     ;;
 esac
@@ -131,38 +131,38 @@ fl_seconds() {
   local value=${2:-$3}
   case $value in
     *[!0-9]* | 0* | ?????*)
-      echo "cortex fleet: $1 must be a whole number of seconds from 1 to 3600" >&2
+      echo "nexus fleet: $1 must be a whole number of seconds from 1 to 3600" >&2
       return 2
       ;;
   esac
   if [ "$value" -gt 3600 ]; then
-    echo "cortex fleet: $1 must be a whole number of seconds from 1 to 3600" >&2
+    echo "nexus fleet: $1 must be a whole number of seconds from 1 to 3600" >&2
     return 2
   fi
   printf '%s' "$value"
 }
-CONNECT_SECONDS=$(fl_seconds CORTEX_FLEET_CONNECT_SECONDS "${CORTEX_FLEET_CONNECT_SECONDS-}" 10) || exit 2
-TOTAL_SECONDS=$(fl_seconds CORTEX_FLEET_TOTAL_SECONDS "${CORTEX_FLEET_TOTAL_SECONDS-}" 90) || exit 2
+CONNECT_SECONDS=$(fl_seconds NEXUS_FLEET_CONNECT_SECONDS "${NEXUS_FLEET_CONNECT_SECONDS-}" 10) || exit 2
+TOTAL_SECONDS=$(fl_seconds NEXUS_FLEET_TOTAL_SECONDS "${NEXUS_FLEET_TOTAL_SECONDS-}" 90) || exit 2
 
-# shellcheck source=cortex/bin/cortex-fleet-lib.sh
-. "$SCRIPT_DIR/cortex-fleet-lib.sh"
+# shellcheck source=nexus/bin/nexus-fleet-lib.sh
+. "$SCRIPT_DIR/nexus-fleet-lib.sh"
 
 LIST_STATUS=0
-cortex_fleet_list "$FM_HOME" || LIST_STATUS=$?
+nexus_fleet_list "$FM_HOME" || LIST_STATUS=$?
 case $LIST_STATUS in
   0) ;;
   3)
-    echo "cortex fleet status: no machine is listed: $CORTEX_FLEET_REASON; nothing was contacted"
+    echo "nexus fleet status: no machine is listed: $NEXUS_FLEET_REASON; nothing was contacted"
     exit 0
     ;;
   *)
-    echo "cortex fleet status: broken: $CORTEX_FLEET_REASON; nothing was contacted"
+    echo "nexus fleet status: broken: $NEXUS_FLEET_REASON; nothing was contacted"
     exit 3
     ;;
 esac
 
 if [ ! -f "$CODE_ROOT/bin/fm-timeout-lib.sh" ]; then
-  echo "cortex fleet status: broken: $CODE_ROOT/bin/fm-timeout-lib.sh, which bounds every read, is missing; nothing was contacted"
+  echo "nexus fleet status: broken: $CODE_ROOT/bin/fm-timeout-lib.sh, which bounds every read, is missing; nothing was contacted"
   exit 3
 fi
 # Upstream's bounded runner: the one owner of "stop this command after N seconds".
@@ -175,8 +175,8 @@ fl_cleanup() {
 }
 trap fl_cleanup EXIT
 trap 'exit 1' HUP INT TERM
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/cortex-fleet.XXXXXX") || {
-  echo "cortex fleet status: broken: cannot create a scratch folder; nothing was contacted"
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/nexus-fleet.XXXXXX") || {
+  echo "nexus fleet status: broken: cannot create a scratch folder; nothing was contacted"
   exit 3
 }
 
@@ -221,7 +221,7 @@ fl_record_load() {
   local name reached since
   [ -f "$RECORD" ] && [ ! -L "$RECORD" ] && [ -r "$RECORD" ] || return 0
   while IFS=$'\t' read -r name reached since || [ -n "$name" ]; do
-    cortex_fleet_plain_word "$name" 32 || continue
+    nexus_fleet_plain_word "$name" 32 || continue
     [[ $reached =~ $TIME_RE ]] || reached=-
     [[ $since =~ $TIME_RE ]] || since=-
     OLD_NAME[OLD_COUNT]=$name
@@ -257,7 +257,7 @@ fl_record_save() {
     RECORD_NOTE="the times are not kept: $RECORD is not a regular file"
     return 0
   fi
-  staged=$(mktemp "$dir/.cortex-fleet-reached.XXXXXX" 2> /dev/null) || {
+  staged=$(mktemp "$dir/.nexus-fleet-reached.XXXXXX" 2> /dev/null) || {
     RECORD_NOTE="the times are not kept: cannot write in $dir"
     return 0
   }
@@ -387,8 +387,8 @@ fl_parse() {
     case $n in
       1)
         case $line in
-          'cortex-fleet-reply 1') continue ;;
-          'cortex-fleet-reply '[0-9]*)
+          'nexus-fleet-reply 1') continue ;;
+          'nexus-fleet-reply '[0-9]*)
             P_ERROR="it answers in a newer form than this command reads"
             return 1
             ;;
@@ -673,14 +673,14 @@ fl_miss() {
 
 fl_record_load
 
-echo "cortex fleet status: home $FM_HOME"
-echo "machines: $CORTEX_FLEET_COUNT listed in $CORTEX_FLEET_FILE"
+echo "nexus fleet status: home $FM_HOME"
+echo "machines: $NEXUS_FLEET_COUNT listed in $NEXUS_FLEET_FILE"
 
 I=0
-while [ "$I" -lt "$CORTEX_FLEET_COUNT" ]; do
-  NAME=${CORTEX_FLEET_NAME[I]}
-  ALIAS=${CORTEX_FLEET_ALIAS[I]}
-  FAR_HOME=${CORTEX_FLEET_HOME[I]}
+while [ "$I" -lt "$NEXUS_FLEET_COUNT" ]; do
+  NAME=${NEXUS_FLEET_NAME[I]}
+  ALIAS=${NEXUS_FLEET_ALIAS[I]}
+  FAR_HOME=${NEXUS_FLEET_HOME[I]}
   I=$((I + 1))
   fl_record_of "$NAME"
   fl_ask "$ALIAS" "$FAR_HOME"
@@ -700,9 +700,9 @@ while [ "$I" -lt "$CORTEX_FLEET_COUNT" ]; do
   elif [ -n "$ALIAS" ] && [ "$ASK_RC" = 255 ]; then
     N_UNREACHABLE=$((N_UNREACHABLE + 1))
     fl_miss "$NAME" "not reachable" "${REASON:-ssh gave no reason}"
-  elif [ "$ASK_RC" = 2 ] && [ "${REASON#cortex-fleet-gate: refused: }" != "$REASON" ]; then
+  elif [ "$ASK_RC" = 2 ] && [ "${REASON#nexus-fleet-gate: refused: }" != "$REASON" ]; then
     N_REFUSED=$((N_REFUSED + 1))
-    fl_miss "$NAME" "refused" "${REASON#cortex-fleet-gate: refused: }"
+    fl_miss "$NAME" "refused" "${REASON#nexus-fleet-gate: refused: }"
   elif [ "$ASK_RC" != 0 ]; then
     N_UNREADABLE=$((N_UNREADABLE + 1))
     if [ "$ASK_RC" = 127 ]; then
@@ -725,7 +725,7 @@ done
 
 fl_record_save
 
-SUMMARY="$N_READ of $(fl_plural "$CORTEX_FLEET_COUNT" machine) read, $N_UNREACHABLE not reachable, $N_REFUSED refused, $N_UNREADABLE not understood"
+SUMMARY="$N_READ of $(fl_plural "$NEXUS_FLEET_COUNT" machine) read, $N_UNREACHABLE not reachable, $N_REFUSED refused, $N_UNREADABLE not understood"
 [ -z "$RECORD_NOTE" ] || SUMMARY="$SUMMARY; $RECORD_NOTE"
 echo "summary: $SUMMARY"
-[ "$N_READ" -eq "$CORTEX_FLEET_COUNT" ]
+[ "$N_READ" -eq "$NEXUS_FLEET_COUNT" ]

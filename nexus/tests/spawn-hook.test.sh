@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests for integration point IP1: the one line in bin/fm-spawn.sh and the
-# script it runs, cortex/bin/cortex-spawn-hook.sh.
+# script it runs, nexus/bin/nexus-spawn-hook.sh.
 #
 # What these pin: a ship worker's first launch gets exactly one quality
 # section, at the level its task text declares in a reasoned `Quality:` line,
@@ -12,15 +12,15 @@
 # are never touched and never read a quality setting; a
 # malformed setting and the strict refusal stop the launch before anything is
 # started; and a home with no private layer, a home whose mode is off, and a
-# copy of this code without the Cortex file all launch exactly as the launch
-# script does without its Cortex line, line or no line.
+# copy of this code without the Nexus file all launch exactly as the launch
+# script does without its Nexus line, line or no line.
 #
 # Every launch runs the real bin/fm-spawn.sh through upstream's spawn-world
 # fixtures (tests/fixtures.sh): a fake terminal, a fake worktree pool, a
 # throwaway user home and a lab home from bin/fm-lab-home.sh. No harness, no
 # model, no network and no real home is touched. The private layer is always a
-# temporary folder handed over through CORTEX_PRIVATE_DIR or
-# CORTEX_PRIVATE_POINTER, so no test home ever holds config/cortex-private.
+# temporary folder handed over through NEXUS_PRIVATE_DIR or
+# NEXUS_PRIVATE_POINTER, so no test home ever holds config/nexus-private.
 #
 # The hook is never told which harness is launching, so every case that
 # launches a worker runs three times: with the launch script's codex, claude
@@ -33,7 +33,7 @@
 # A launch leaves two folders under the fixed path /tmp/fm-<task-id>, so every
 # task id carries this run's process id and the exit trap removes them.
 #
-# Run from the repository root: bash cortex/tests/spawn-hook.test.sh
+# Run from the repository root: bash nexus/tests/spawn-hook.test.sh
 set -u
 
 # shellcheck source=tests/fixtures.sh
@@ -41,15 +41,15 @@ set -u
 # shellcheck source=bin/fm-brief-heading-lib.sh
 . "$ROOT/bin/fm-brief-heading-lib.sh"
 
-HOOK="$ROOT/cortex/bin/cortex-spawn-hook.sh"
-QUALITY="$ROOT/cortex/bin/cortex-quality.sh"
-IP_MARKER='cortex:IP1'
-TMP_ROOT=$(fm_test_tmproot cortex-spawn-hook)
-ID_PREFIX="cxh$$"
+HOOK="$ROOT/nexus/bin/nexus-spawn-hook.sh"
+QUALITY="$ROOT/nexus/bin/nexus-quality.sh"
+IP_MARKER='nexus:IP1'
+TMP_ROOT=$(fm_test_tmproot nexus-spawn-hook)
+ID_PREFIX="nxh$$"
 
 # Nothing from the caller's environment may point a run at a real private
 # layer or other quality texts; each case sets what it needs.
-unset CORTEX_PRIVATE_DIR CORTEX_PRIVATE_POINTER CORTEX_QUALITY_DIR
+unset NEXUS_PRIVATE_DIR NEXUS_PRIVATE_POINTER NEXUS_QUALITY_DIR
 
 # Fixture commits get one fixed identity and date, so two builds of the same
 # case are the same bytes.
@@ -164,7 +164,7 @@ launch() {
     pointer:*) pointer=${private#pointer:} ;;
     *) dir=$private ;;
   esac
-  OUT=$(ROOT="$code" CORTEX_PRIVATE_DIR="$dir" CORTEX_PRIVATE_POINTER="$pointer" \
+  OUT=$(ROOT="$code" NEXUS_PRIVATE_DIR="$dir" NEXUS_PRIVATE_POINTER="$pointer" \
     fm_test_run_spawn "$HOME_DIR" "$POOL_DIR" "$FAKEBIN_DIR" "$@")
   STATUS=$?
   # A launch that started a worker says which template it used.
@@ -192,7 +192,7 @@ expected_brief() {
   [ -d "$TASK_DIR/quality" ] || fail "the launch left no reference copies in the task data folder"
   cp -R "$TASK_DIR/quality" "$launched"
   cp "$CASE_DIR/brief.scaffolded" "$3"
-  "$BASH" "$1/cortex/bin/cortex-quality.sh" render "$3" "$2" --task-data "$TASK_DIR" \
+  "$BASH" "$1/nexus/bin/nexus-quality.sh" render "$3" "$2" --task-data "$TASK_DIR" \
     --references "$TASK_DIR/quality" >/dev/null \
     || fail "the quality script could not render level $2 for the comparison"
   diff -r "$launched" "$TASK_DIR/quality" >/dev/null \
@@ -231,11 +231,11 @@ assert_nothing_started() {  # <id> <label>
   cmp -s "$CASE_DIR/brief.scaffolded" "$BRIEF_FILE" || fail "$label: the instruction file was changed"
 }
 
-# --- a copy of this code, to launch with the Cortex file removed --------------
+# --- a copy of this code, to launch with the Nexus file removed --------------
 
 CODE="$TMP_ROOT/code"
 mkdir -p "$CODE"
-cp -R "$ROOT/bin" "$ROOT/cortex" "$ROOT/.agents" "$ROOT/docs" "$CODE/" || fail "the code copy was not made"
+cp -R "$ROOT/bin" "$ROOT/nexus" "$ROOT/.agents" "$ROOT/docs" "$CODE/" || fail "the code copy was not made"
 cp "$ROOT/AGENTS.md" "$CODE/AGENTS.md"
 # A publishing launch asks whether the project shares the code root's history,
 # so the copy needs a history of its own.
@@ -248,12 +248,12 @@ grep -v -F -e "$IP_MARKER" "$ROOT/bin/fm-spawn.sh" > "$TMP_ROOT/fm-spawn.upstrea
 chmod +x "$TMP_ROOT/fm-spawn.upstream"
 
 # code_variant <hooked|absent|upstream>: the copy as this tree is, the copy
-# without the Cortex file, or that plus the launch script without its line.
+# without the Nexus file, or that plus the launch script without its line.
 code_variant() {
-  rm -f "$CODE/cortex/bin/cortex-spawn-hook.sh" "$CODE/bin/fm-spawn.sh"
+  rm -f "$CODE/nexus/bin/nexus-spawn-hook.sh" "$CODE/bin/fm-spawn.sh"
   case $1 in
     hooked)
-      cp -p "$HOOK" "$CODE/cortex/bin/cortex-spawn-hook.sh"
+      cp -p "$HOOK" "$CODE/nexus/bin/nexus-spawn-hook.sh"
       cp -p "$ROOT/bin/fm-spawn.sh" "$CODE/bin/fm-spawn.sh" ;;
     absent) cp -p "$ROOT/bin/fm-spawn.sh" "$CODE/bin/fm-spawn.sh" ;;
     upstream) cp -p "$TMP_ROOT/fm-spawn.upstream" "$CODE/bin/fm-spawn.sh" ;;
@@ -307,7 +307,7 @@ test_no_private_layer_is_byte_identical() {
   assert_no_grep quality "$TMP_ROOT/snap/nolayer/hooked/task-data-listing" "with no private layer something was copied into the task data folder"
   assert_equals 0 "$(quality_headings "$TMP_ROOT/snap/nolayer/hooked/launch-brief.md")" \
     "with no private layer the launch file holds a quality section"
-  pass "no private layer: the instruction file, the launch file and the output are byte-identical to a launch without the Cortex file"
+  pass "no private layer: the instruction file, the launch file and the output are byte-identical to a launch without the Nexus file"
 }
 
 test_mode_off_is_byte_identical() {
@@ -325,29 +325,29 @@ test_mode_off_is_byte_identical() {
     expect_code 0 "$STATUS" "mode off ($v): the launch should succeed"$'\n'"$OUT"
     snapshot "$TMP_ROOT/snap/off/$v"
   done
-  same_snapshot "$TMP_ROOT/snap/off/hooked" "$TMP_ROOT/snap/off/absent" "mode off against no Cortex file"
+  same_snapshot "$TMP_ROOT/snap/off/hooked" "$TMP_ROOT/snap/off/absent" "mode off against no Nexus file"
   cmp -s "$CASE_DIR/brief.scaffolded" "$TMP_ROOT/snap/off/hooked/brief.md" \
     || fail "under mode off the instruction file was changed"
   assert_absent "$TMP_ROOT/snap/off/hooked/quality.record" "under mode off a record was written"
   assert_no_grep quality "$TMP_ROOT/snap/off/hooked/task-data-listing" "under mode off something was copied into the task data folder"
-  pass "mode off: the instruction file, the launch file and the output are byte-identical to a launch without the Cortex file"
+  pass "mode off: the instruction file, the launch file and the output are byte-identical to a launch without the Nexus file"
 }
 
-test_cortex_file_absent_behaves_as_upstream() {
+test_nexus_file_absent_behaves_as_upstream() {
   local id p="$TMP_ROOT/private-absent"
   # A setting that would refuse this launch, and one that would stop any
-  # launch that reads it: without the Cortex file neither is ever read.
+  # launch that reads it: without the Nexus file neither is ever read.
   make_private "$p" 'default strict'
   id="$ID_PREFIX-absent-ship"
   compare_variants absent-ship "$id" local-only "$HIGH_TASK" "$p" absent upstream --mode local-only --yolo off
-  cmp -s "$CASE_DIR/brief.scaffolded" "$BRIEF_FILE" || fail "without the Cortex file the instruction file was changed"
-  assert_absent "$RECORD" "without the Cortex file a record was written"
+  cmp -s "$CASE_DIR/brief.scaffolded" "$BRIEF_FILE" || fail "without the Nexus file the instruction file was changed"
+  assert_absent "$RECORD" "without the Nexus file a record was written"
   id="$ID_PREFIX-absent-pipeline"
   compare_variants absent-pipeline "$id" no-mistakes "$HIGH_TASK" "$p" absent upstream --mode no-mistakes --yolo off
   make_private "$p" 'default sometimes'
   id="$ID_PREFIX-absent-scout"
   compare_variants absent-scout "$id" scout "$HIGH_TASK" "$p" absent upstream --scout
-  pass "Cortex file absent: ship and scout launches leave the same bytes and output as the launch script without its Cortex line"
+  pass "Nexus file absent: ship and scout launches leave the same bytes and output as the launch script without its Nexus line"
 }
 
 # --- the automatic mode ----------------------------------------------------
@@ -374,7 +374,7 @@ test_auto_adds_one_section_at_the_declared_level() {
     assert_equals 1 "$(quality_headings "$BRIEF_FILE")" "auto ($line): quality sections in the instruction file"
     assert_equals 1 "$(quality_headings "$LAUNCH_FILE")" "auto ($line): quality sections in the launch file"
     assert_grep "# Quality: $level" "$LAUNCH_FILE" "auto ($line): the launch file lacks the $level section"
-    assert_no_grep "$ROOT/cortex/quality" "$LAUNCH_FILE" \
+    assert_no_grep "$ROOT/nexus/quality" "$LAUNCH_FILE" \
       "auto ($line): the launch file names the code root's quality folder, which a worker's file tools are not granted"
     assert_contains "$OUT" "quality level $level added to the instructions of $id (mode auto from default): its task text declares $level - $reason" \
       "auto ($line): the launch did not say which level it chose and why"
@@ -385,7 +385,7 @@ test_auto_adds_one_section_at_the_declared_level() {
       "auto ($line): the record should hold its nine facts and nothing about the words of the task text"
     assert_grep 'delivery=no-mistakes' "$RECORD" "auto ($line): the record lacks the delivery mode"
     assert_grep 'home=main' "$RECORD" "auto ($line): the record lacks the home id"
-    assert_not_contains "$(placed "$OUT")" 'notice: cortex-spawn-hook' "auto ($line): a pipeline launch was warned about"
+    assert_not_contains "$(placed "$OUT")" 'notice: nexus-spawn-hook' "auto ($line): a pipeline launch was warned about"
   done
   pass "auto: the section is present once, in the instruction file and the launch file, at the level the task text's line declares (low, standard and high), whatever its words imply"
 }
@@ -412,7 +412,7 @@ test_the_declared_level_alone_decides() {
   assert_equals "$RECORD_KEYS" "$(record_keys "$RECORD")" "the record should hold nothing about the path the task text names"
   assert_contains "$OUT" "quality level standard added to the instructions of $id (mode auto from default): its task text declares standard - a rename, and its callers are in one file" \
     "the launch did not give the declaration as its reason"
-  assert_not_contains "$(placed "$OUT")" 'notice: cortex-spawn-hook' "a task declared standard was warned about as high risk"
+  assert_not_contains "$(placed "$OUT")" 'notice: nexus-spawn-hook' "a task declared standard was warned about as high risk"
 
   # A task declared high whose words say nothing risky is the one auto warns
   # about outside the pipeline.
@@ -420,7 +420,7 @@ test_the_declared_level_alone_decides() {
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   expect_code 0 "$STATUS" "a high-risk task under auto still launches"$'\n'"$OUT"
   assert_grep '# Quality: high' "$LAUNCH_FILE" "the launch file lacks the high section"
-  assert_contains "$OUT" "notice: cortex-spawn-hook: $id is high risk and ships in delivery mode local-only" \
+  assert_contains "$OUT" "notice: nexus-spawn-hook: $id is high risk and ships in delivery mode local-only" \
     "auto should warn that high-risk work is skipping the pipeline"
 
   # Under strict a path the default rules call high refuses nothing when the
@@ -454,7 +454,7 @@ test_a_task_text_without_a_reasoned_line_stops_the_launch() {
     make_private "$p" "default $mode"
     make_case line "$id" no-mistakes "$HIGH_TASK"
     launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode no-mistakes --yolo off
-    assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: quality mode $mode (default) takes a ship task's level" \
+    assert_contains "$OUT" "error: nexus-spawn-hook: launch of $id stopped: quality mode $mode (default) takes a ship task's level" \
       "$mode, no line: the stop should name the mode and its source"
     assert_stopped_for_the_line "$id" "$mode, no line" "the # Task section of $BRIEF_FILE has none" \
       'Write the line under its ## Firstmate spec heading'
@@ -567,7 +567,7 @@ test_relaunch_adds_nothing() {
   cmp -s "$CASE_DIR/record.launched" "$RECORD" || fail "the relaunch rewrote the quality record"
   diff -r "$CASE_DIR/references.before-relaunch" "$TASK_DIR/quality" >/dev/null \
     || fail "the relaunch rewrote the reference copies"
-  assert_not_contains "$(placed "$OUT")" 'cortex-spawn-hook:' "the relaunch should print nothing from the hook"
+  assert_not_contains "$(placed "$OUT")" 'nexus-spawn-hook:' "the relaunch should print nothing from the hook"
 
   # A relaunch reads no quality setting, so one that would stop a first launch
   # does not reach a task that is under way.
@@ -606,7 +606,7 @@ test_scout_is_untouched() {
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --scout
   expect_code 0 "$STATUS" "a scout launch must not depend on the quality settings"$'\n'"$OUT"
   cmp -s "$CASE_DIR/brief.scaffolded" "$BRIEF_FILE" || fail "the scout's instruction file was changed"
-  pass "scout: the instruction file, the launch file and the output are byte-identical to a launch without the Cortex file, and no quality setting is read"
+  pass "scout: the instruction file, the launch file and the output are byte-identical to a launch without the Nexus file, and no quality setting is read"
 }
 
 test_secondmate_launch_is_untouched() {
@@ -633,7 +633,7 @@ test_secondmate_launch_is_untouched() {
   assert_contains "$OUT" "spawned $id" "the secondmate launch did not report its agent"
   cmp -s "$CASE_DIR/charter.before" "$charter" || fail "the secondmate's charter was changed"
   assert_equals '' "$(find "$HOME_DIR" "$mate" -name quality.record)" "a quality record was written for a secondmate"
-  assert_not_contains "$(placed "$OUT")" 'cortex-spawn-hook:' "the secondmate launch should print nothing from the hook"
+  assert_not_contains "$(placed "$OUT")" 'nexus-spawn-hook:' "the secondmate launch should print nothing from the hook"
   pass "secondmate: the launch reads no quality setting, and the charter stays as it was"
 }
 
@@ -643,7 +643,7 @@ run_hook() {  # <private> <hook args...>
   local dir=$1
   shift
   [ "$dir" != - ] || dir=''
-  OUT=$(CORTEX_PRIVATE_DIR="$dir" FM_HOME="$UNIT_HOME" "$BASH" "$HOOK" "$@" 2> "$TMP_ROOT/hook.err")
+  OUT=$(NEXUS_PRIVATE_DIR="$dir" FM_HOME="$UNIT_HOME" "$BASH" "$HOOK" "$@" 2> "$TMP_ROOT/hook.err")
   STATUS=$?
   ERR=$(cat "$TMP_ROOT/hook.err")
 }
@@ -785,7 +785,7 @@ test_malformed_setting_stops_the_launch() {
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   [ "$STATUS" -ne 0 ] || fail "a malformed quality.conf did not stop the launch"$'\n'"$OUT"
   assert_equals 1 "$(printf '%s\n' "$OUT" | grep -c .)" "a malformed setting should stop the launch with one line"$'\n'"$OUT"
-  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
+  assert_contains "$OUT" "error: nexus-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
   assert_contains "$OUT" "$p/quality.conf" "the message should name the settings file"
   assert_contains "$OUT" 'auot' "the message should name the word at fault"
   assert_nothing_started "$id" "malformed quality.conf"
@@ -796,7 +796,7 @@ test_malformed_setting_stops_the_launch() {
   launch "$ROOT" "pointer:$pointer" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   [ "$STATUS" -ne 0 ] || fail "a malformed pointer did not stop the launch"$'\n'"$OUT"
   assert_equals 1 "$(printf '%s\n' "$OUT" | grep -c .)" "a malformed pointer should stop the launch with one line"$'\n'"$OUT"
-  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
+  assert_contains "$OUT" "error: nexus-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
   assert_contains "$OUT" "$pointer" "the message should name the pointer file"
   assert_nothing_started "$id" "malformed pointer"
 
@@ -806,7 +806,7 @@ test_malformed_setting_stops_the_launch() {
   make_case bad "$id" local-only "$STANDARD_TASK" "$STANDARD_LINE"
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   [ "$STATUS" -ne 0 ] || fail "a malformed rule did not stop the launch"$'\n'"$OUT"
-  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
+  assert_contains "$OUT" "error: nexus-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
   assert_contains "$OUT" "$p/quality-rules" "the message should name the rules file"
   assert_contains "$OUT" 'urgent' "the message should name the word at fault"
   assert_nothing_started "$id" "malformed rule"
@@ -819,14 +819,14 @@ test_malformed_setting_stops_the_launch() {
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   [ "$STATUS" -ne 0 ] || fail "a private rules file that holds a word rule did not stop the launch"$'\n'"$OUT"
   assert_equals 1 "$(printf '%s\n' "$OUT" | grep -c .)" "a word rule should stop the launch with one line"$'\n'"$OUT"
-  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: $p/quality-rules:2: 'high word ledger' is a word rule, and word rules are no longer read" \
+  assert_contains "$OUT" "error: nexus-spawn-hook: launch of $id stopped: $p/quality-rules:2: 'high word ledger' is a word rule, and word rules are no longer read" \
     "the message should name the rules file, the rule's line and say that the form is no longer read"
   assert_nothing_started "$id" "word rule"
   rm -f "$p/quality-rules"
   make_case bad "$id" local-only "$STANDARD_TASK"$'\n''Quality: low - wording only'$'\n''Quality: high - or not'
   launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode local-only --yolo off
   [ "$STATUS" -ne 0 ] || fail "a task text with two Quality: lines did not stop the launch"$'\n'"$OUT"
-  assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
+  assert_contains "$OUT" "error: nexus-spawn-hook: launch of $id stopped: " "the message should say the launch stopped"
   assert_contains "$OUT" "$BRIEF_FILE" "the message should name the instruction file whose task text is at fault"
   assert_nothing_started "$id" "two declarations"
   pass "malformed setting, pointer, rule or declaration, and a private rule of the form that is no longer read: the launch stops with one clear message and starts nothing"
@@ -842,7 +842,7 @@ test_strict_refuses_high_risk_outside_the_pipeline() {
     launch "$ROOT" "$p" "$id" "$PROJECT_DIR" --mode "$mode" --yolo off
     [ "$STATUS" -ne 0 ] || fail "strict launched a high-risk task in $mode"$'\n'"$OUT"
     assert_equals 1 "$(printf '%s\n' "$OUT" | grep -c .)" "strict ($mode): the refusal should be one line"$'\n'"$OUT"
-    assert_contains "$OUT" "error: cortex-spawn-hook: launch of $id stopped: quality mode strict (project project) refuses a high-risk task in delivery mode $mode, which does not run the validation pipeline" \
+    assert_contains "$OUT" "error: nexus-spawn-hook: launch of $id stopped: quality mode strict (project project) refuses a high-risk task in delivery mode $mode, which does not run the validation pipeline" \
       "strict ($mode): the refusal should give the mode, its source and the delivery mode"
     assert_contains "$OUT" "this task is high because its task text declares high - ${HIGH_LINE#Quality: high - }. " \
       "strict ($mode): the refusal should say why the task is high"
@@ -940,7 +940,7 @@ test_the_stop_for_the_line_names_where_it_looked() {
   run_hook_as "$p" ship 0 local-only
   expect_code 1 "$STATUS" "a task text with no line should stop the launch"
   assert_equals "1|" "$(printf '%s\n' "$ERR" | grep -c .)|$OUT" "the stop should be one line and nothing else"$'\n'"$ERR"
-  assert_equals "error: cortex-spawn-hook: launch of unit-task stopped: quality mode auto (default) takes a ship task's level from one line of its task text, 'Quality: <low|standard|high> - <reason>', and the # Task section of $UNIT_FILE has none. $LEVEL_HELP Write the line under its ## Firstmate spec heading and launch again" \
+  assert_equals "error: nexus-spawn-hook: launch of unit-task stopped: quality mode auto (default) takes a ship task's level from one line of its task text, 'Quality: <low|standard|high> - <reason>', and the # Task section of $UNIT_FILE has none. $LEVEL_HELP Write the line under its ## Firstmate spec heading and launch again" \
     "$ERR" "the whole stop for a scaffolded task text"
   cmp -s "$TMP_ROOT/unit/where/brief.before" "$UNIT_FILE" || fail "the stop changed the instruction file"
   assert_equals 'brief.md' "$(ls -A "$UNIT_DATA")" "the stopped run left something beside the instruction file"
@@ -982,7 +982,7 @@ test_unwritable_task_data_stops_the_launch() {
   chmod 755 "$UNIT_DATA"
   expect_code 1 "$STATUS" "reference copies that cannot be written should stop the launch"
   assert_equals "1|" "$(printf '%s\n' "$ERR" | grep -c .)|$OUT" "the stop should be one line and nothing else"$'\n'"$ERR"
-  assert_contains "$ERR" "error: cortex-spawn-hook: launch of unit-task stopped: " "the message should say the launch stopped"
+  assert_contains "$ERR" "error: nexus-spawn-hook: launch of unit-task stopped: " "the message should say the launch stopped"
   assert_contains "$ERR" "$UNIT_DATA/quality" "the message should name the folder that could not be made"
   cmp -s "$TMP_ROOT/unit/record/brief.before" "$UNIT_FILE" \
     || fail "a launch stopped for its reference copies changed the instruction file"
@@ -995,7 +995,7 @@ test_unwritable_task_data_stops_the_launch() {
   chmod 755 "$UNIT_DATA"
   expect_code 1 "$STATUS" "a record that cannot be written should stop the launch"
   assert_equals "1|" "$(printf '%s\n' "$ERR" | grep -c .)|$OUT" "the stop should be one line and nothing else"$'\n'"$ERR"
-  assert_contains "$ERR" "error: cortex-spawn-hook: launch of unit-task stopped: the section # Quality: standard was added to $UNIT_FILE, but $UNIT_DATA/quality.record could not be written" \
+  assert_contains "$ERR" "error: nexus-spawn-hook: launch of unit-task stopped: the section # Quality: standard was added to $UNIT_FILE, but $UNIT_DATA/quality.record could not be written" \
     "the message should say what was added and what could not be written"
   assert_equals "$UNIT_DATA/brief.md"$'\n'"$UNIT_DATA/quality" "$(find "$UNIT_DATA" -mindepth 1 -maxdepth 1 | sort)" \
     "the stopped run left a file beside the instruction file and the copies"
@@ -1023,7 +1023,7 @@ test_a_folder_in_the_records_place_stops_the_launch() {
     run_hook_as "$p" ship 0 local-only
     expect_code 1 "$STATUS" "a $kind where the record belongs should stop the launch"
     assert_equals "1|" "$(printf '%s\n' "$ERR" | grep -c .)|$OUT" "$kind: the stop should be one line and nothing else"$'\n'"$ERR"
-    assert_contains "$ERR" "error: cortex-spawn-hook: launch of unit-task stopped: '$UNIT_DATA/quality.record', where the quality record belongs, is a folder" \
+    assert_contains "$ERR" "error: nexus-spawn-hook: launch of unit-task stopped: '$UNIT_DATA/quality.record', where the quality record belongs, is a folder" \
       "$kind: the message should name what is in the record's place"
     cmp -s "$TMP_ROOT/unit/record-$kind/brief.before" "$UNIT_FILE" || fail "$kind: the stopped run changed the instruction file"
     assert_absent "$UNIT_DATA/quality" "$kind: the stopped run copied reference files"
@@ -1067,7 +1067,7 @@ test_home_and_project_lines_select_the_mode() {
   printf '../escape\n' > "$UNIT_HOME/.fm-secondmate-home"
   run_hook_as "$p" ship 0 no-mistakes
   expect_code 1 "$STATUS" "an unusable home marker should stop the launch when a quality.conf exists"
-  assert_contains "$ERR" "error: cortex-spawn-hook: launch of unit-task stopped: " "the message should say the launch stopped"
+  assert_contains "$ERR" "error: nexus-spawn-hook: launch of unit-task stopped: " "the message should say the launch stopped"
   assert_contains "$ERR" "$UNIT_HOME/.fm-secondmate-home" "the message should name the marker"
   cmp -s "$TMP_ROOT/unit/lines-broken/brief.before" "$UNIT_FILE" || fail "the stopped run changed the instruction file"
   run_hook_as - ship 0 no-mistakes
@@ -1076,7 +1076,7 @@ test_home_and_project_lines_select_the_mode() {
   # The pointer in the home's own config folder is the one a real home uses.
   unit_case lines-pointer "$STANDARD_TASK" "$STANDARD_LINE"
   mkdir -p "$TMP_ROOT/unit/lines-pointer/pointer-config"
-  printf '%s\n' "$p" > "$TMP_ROOT/unit/lines-pointer/pointer-config/cortex-private"
+  printf '%s\n' "$p" > "$TMP_ROOT/unit/lines-pointer/pointer-config/nexus-private"
   OUT=$(FM_HOME="$UNIT_HOME" FM_CONFIG_OVERRIDE="$TMP_ROOT/unit/lines-pointer/pointer-config" \
     "$BASH" "$HOOK" --kind ship --relaunch 0 --task unit-task --instructions "$UNIT_FILE" \
     --task-data "$UNIT_DATA" --mode no-mistakes --project /projects/payments 2>&1)
@@ -1090,12 +1090,12 @@ test_usage() {
   unit_case usage "$STANDARD_TASK"
   run_hook - --help
   expect_code 0 "$STATUS" "--help should exit 0"
-  assert_contains "$OUT" 'Usage: cortex-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id>' "--help should print the usage"
-  assert_equals '# cortex-spawn-hook.sh - adds the quality section to a ship worker'"'"'s instructions when the worker is first launched.' \
+  assert_contains "$OUT" 'Usage: nexus-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id>' "--help should print the usage"
+  assert_equals '# nexus-spawn-hook.sh - adds the quality section to a ship worker'"'"'s instructions when the worker is first launched.' \
     "$(sed -n '2p' "$HOOK")" "line 2 should be the one-sentence summary the launcher prints"
   run_hook - --kind ship --relaunch 0
   expect_code 2 "$STATUS" "a missing option should be a usage error"
-  assert_contains "$ERR" 'cortex-spawn-hook: --task is required' "a missing option should be named"
+  assert_contains "$ERR" 'nexus-spawn-hook: --task is required' "a missing option should be named"
   run_hook - --kind ship --relaunch maybe --task t --instructions "$UNIT_FILE" --task-data "$UNIT_DATA" --mode local-only --project /p
   expect_code 2 "$STATUS" "a bad --relaunch value should be a usage error"
   run_hook - --kind ship --relaunch 0 --task t --instructions "$UNIT_FILE" --task-data relative/dir --mode local-only --project /p
@@ -1107,7 +1107,7 @@ test_usage() {
 # use_template <template>: the launching cases that follow run with it. A
 # change of template empties the work folder first, so a case never meets what
 # the same case left under the template before; the code copy and the launch
-# script without its Cortex line are kept.
+# script without its Nexus line are kept.
 TEMPLATE_IN_USE=''
 use_template() {
   local entry
@@ -1127,7 +1127,7 @@ use_template() {
 LAUNCH_CASES='
   test_no_private_layer_is_byte_identical
   test_mode_off_is_byte_identical
-  test_cortex_file_absent_behaves_as_upstream
+  test_nexus_file_absent_behaves_as_upstream
   test_auto_adds_one_section_at_the_declared_level
   test_the_declared_level_alone_decides
   test_a_task_text_without_a_reasoned_line_stops_the_launch

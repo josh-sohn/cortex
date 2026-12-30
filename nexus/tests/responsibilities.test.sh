@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# cortex/tests/responsibilities.test.sh - nothing Cortex adds starts a review,
+# nexus/tests/responsibilities.test.sh - nothing Nexus adds starts a review,
 # a validation pipeline run, a worker or a model.
 #
-# Run from the repository root: bash cortex/tests/responsibilities.test.sh
+# Run from the repository root: bash nexus/tests/responsibilities.test.sh
 # Offline. Prints one line per case and exits non-zero when any case fails.
 #
-# cortex/docs/responsibilities.md says the validation pipeline stays the only
-# reviewer and that Cortex adds no model call. This test holds the code to
+# nexus/docs/responsibilities.md says the validation pipeline stays the only
+# reviewer and that Nexus adds no model call. This test holds the code to
 # that, by reading it and running none of it. It reads:
-#   - every file under cortex/bin/ and cortex/hooks/;
+#   - every file under nexus/bin/ and nexus/hooks/;
 #   - the lines the working tree adds to upstream's shell scripts, against the
-#     original commit that cortex/tests/parity-lib.sh finds from history;
+#     original commit that nexus/tests/parity-lib.sh finds from history;
 #   - the run steps and the action references of every workflow the working
 #     tree adds to that commit.
 #
@@ -36,7 +36,7 @@
 # by path, as the default of ${NAME:-default}, and behind a command that runs
 # its arguments (WRAPPERS below), including the string given to a shell's -c,
 # eval or trap, and a here-document fed to a shell. A workflow action is code
-# this test cannot read, so each one a Cortex workflow uses must be listed in
+# this test cannot read, so each one a Nexus workflow uses must be listed in
 # WORKFLOW_ACTIONS. Adding a name to an allow list below is a deliberate
 # change to this test: do it only for a command or action known to start no
 # review, pipeline run, worker or model.
@@ -58,10 +58,10 @@
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-# shellcheck source=cortex/tests/parity-lib.sh
-. "$ROOT/cortex/tests/parity-lib.sh"
+# shellcheck source=nexus/tests/parity-lib.sh
+. "$ROOT/nexus/tests/parity-lib.sh"
 
-TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-responsibilities-test.XXXXXX")
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/nexus-responsibilities-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
@@ -70,13 +70,13 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 # The validation pipeline's command.
 PIPELINE='no-mistakes'
-# The commands upstream starts a worker or a primary session with. cortex is
-# both one of them and this repository's own launcher.
+# The commands upstream starts a worker or a primary session with, and nexus,
+# this repository's own launcher, which starts a primary session.
 HARNESSES='claude codex opencode pi pi-signed omp gemini cursor-agent cursor grok kimi agy antigravity'
-HARNESSES="$HARNESSES muse rovo acli devin commandcode command-code polytoken cortex kiro kiro-cli hermes abacusai"
+HARNESSES="$HARNESSES muse rovo acli devin commandcode command-code polytoken cortex kiro kiro-cli hermes abacusai nexus"
 # Forge tools other than gh, which is held to `gh api`.
 FORGES='gh-axi glab tea'
-# Programs that reach a model or a review service directly. Cortex scripts
+# Programs that reach a model or a review service directly. Nexus scripts
 # reach the network through git and `gh api` alone.
 DIRECT='curl wget nc python python3 node'
 # Commands that run their arguments: every word of such a command, and every
@@ -86,24 +86,24 @@ DIRECT='curl wget nc python python3 node'
 SHELLS='bash sh zsh dash ksh $BASH ${BASH} ssh'
 WRAPPERS="exec command builtin env nohup timeout gtimeout xargs nice sudo doas setsid eval trap find $SHELLS"
 WRAPPERS="$WRAPPERS tmux herdr herdr-core zellij cmux orca rex paseo tern hc"
-# Upstream fm-*.sh commands a Cortex script may run: none.
+# Upstream fm-*.sh commands a Nexus script may run: none.
 UPSTREAM_COMMANDS=''
-# Upstream fm-*.sh commands a Cortex workflow may run: the two tool installers.
+# Upstream fm-*.sh commands a Nexus workflow may run: the two tool installers.
 WORKFLOW_UPSTREAM_COMMANDS='fm-install-shellcheck.sh fm-install-actionlint.sh'
-# Actions a Cortex workflow may use.
+# Actions a Nexus workflow may use.
 WORKFLOW_ACTIONS='actions/checkout'
-# Programs that open a session on another machine or copy to one. A Cortex
+# Programs that open a session on another machine or copy to one. A Nexus
 # file may run one only as FLEET_CALLER_REMOTE admits.
 REMOTE='ssh scp sftp rsync'
 # Upstream's bounded runners, bin/fm-timeout-lib.sh, run their arguments too.
 WRAPPERS="$WRAPPERS fm_run_timed fm_exec_timed"
-# Reading other machines, as cortex/docs/responsibilities.md states it. The
+# Reading other machines, as nexus/docs/responsibilities.md states it. The
 # gate may run these upstream commands, each as "<script>:<word>": that script
 # with exactly that first argument, and with no other. The caller may run
 # these programs of REMOTE. Each allowance belongs to the one path named.
-FLEET_GATE='cortex/bin/cortex-fleet-gate.sh'
+FLEET_GATE='nexus/bin/nexus-fleet-gate.sh'
 FLEET_GATE_READS='fm-inbox.sh:status fm-inbox.sh:ready fm-fleet-snapshot.sh:--contribution-input'
-FLEET_CALLER='cortex/bin/cortex-fleet.sh'
+FLEET_CALLER='nexus/bin/nexus-fleet.sh'
 FLEET_CALLER_REMOTE='ssh'
 
 FAILURES=0
@@ -664,12 +664,12 @@ is_shell() {
   return 1
 }
 
-# script_findings <repo>: the findings in every file under cortex/bin/ and
-# cortex/hooks/. Sets COUNT to the number of files read.
+# script_findings <repo>: the findings in every file under nexus/bin/ and
+# nexus/hooks/. Sets COUNT to the number of files read.
 script_findings() {
   local repo=$1 dir file
   COUNT=0
-  for dir in "$repo/cortex/bin" "$repo/cortex/hooks"; do
+  for dir in "$repo/nexus/bin" "$repo/nexus/hooks"; do
     for file in "$dir"/*; do
       [ -f "$file" ] || continue
       COUNT=$((COUNT + 1))
@@ -691,9 +691,9 @@ added_line_findings() {
       sed -n -e '/^+++ /d' -e 's/^+//p' > "$added"
     [ -s "$added" ] || continue
     COUNT=$((COUNT + 1))
-    findings "$added" "$path, a line Cortex adds" "$UPSTREAM_COMMANDS" fragment
+    findings "$added" "$path, a line Nexus adds" "$UPSTREAM_COMMANDS" fragment
   done < <(git -C "$repo" -c core.quotePath=false diff --no-renames --no-ext-diff --name-only \
-    --diff-filter=M "$base" -- . ':(exclude)cortex')
+    --diff-filter=M "$base" -- . ':(exclude)nexus')
 }
 
 # workflow_findings <workflow file> <shown name>: the findings in its run
@@ -745,7 +745,7 @@ join_findings() {
 
 script_findings "$ROOT" > "$TMP_ROOT/found"
 FOUND=$(join_findings < "$TMP_ROOT/found")
-NAME="no script under cortex/bin/ or cortex/hooks/ starts a review, a pipeline run, a worker or a model"
+NAME="no script under nexus/bin/ or nexus/hooks/ starts a review, a pipeline run, a worker or a model"
 if [ "$COUNT" -lt 2 ]; then
   not_ok "$NAME" "found only $COUNT files"
 elif [ -n "$FOUND" ]; then
@@ -759,7 +759,7 @@ if parity_original_base "$ROOT"; then
   BASE=$PARITY_BASE
 fi
 
-NAME="no line Cortex adds to an upstream script starts one either"
+NAME="no line Nexus adds to an upstream script starts one either"
 if [ -z "$BASE" ]; then
   not_ok "$NAME" "$PARITY_REASON"
 else
@@ -772,7 +772,7 @@ else
   fi
 fi
 
-NAME="no workflow Cortex adds starts one: its run steps start none, and it uses only listed actions"
+NAME="no workflow Nexus adds starts one: its run steps start none, and it uses only listed actions"
 if [ -z "$BASE" ]; then
   not_ok "$NAME" "$PARITY_REASON"
 elif ! command -v ruby > /dev/null 2>&1 || ! command -v jq > /dev/null 2>&1; then
@@ -796,7 +796,7 @@ fi
 # is about such a script says so with cannot-follow, and then fails when the
 # scan does follow it. A fixture in which the scan reads no command at all
 # proves nothing about any line, so it fails the case too, as such a file
-# fails under cortex/bin/.
+# fails under nexus/bin/.
 marks() {
   local name=$1 allowed=$2 expect=${3-} file=$TMP_ROOT/fixture.sh want got found lost none
   cat > "$file"
@@ -834,7 +834,7 @@ marks "a direct call is flagged: the pipeline, a harness, the launcher, an upstr
 no-mistakes axi run --skip pr,ci # flag
 claude -p "review this change" # flag
 codex exec "summarise" # flag
-cortex start # flag
+nexus start # flag
 bin/fm-spawn.sh task --mode no-mistakes # flag
 bin/fm-promote.sh task # flag
 curl -s https://example.invalid/v1/messages # flag
@@ -871,7 +871,7 @@ marks "a call by path, by default value, after assignments or beside a redirecti
 "${REVIEWER:-claude}" -p x # flag
 ${REVIEWER:-'claude'} -p x # flag
 "$ROOT/bin/fm-spawn.sh" task # flag
-"$BIN_DIR/cortex" start # flag
+"$BIN_DIR/nexus" start # flag
 LANG=C TERM=dumb claude -p x # flag
 2> /dev/null claude -p x # flag
 claude> out.txt -p x # flag
@@ -939,7 +939,7 @@ command -v -- "$harness"
 type claude
 cat <<EOF
 usage: thing
-       cortex <name>
+       nexus <name>
        claude is one harness
 EOF
 cat <<'EOF'
@@ -955,13 +955,13 @@ jq -r '
   .[] | claude
 ' file.json
 grep -c claude file.txt
-git -C "$dir" grep -l -F -e claude "$tree" -- . ':(exclude)cortex/'
+git -C "$dir" grep -l -F -e claude "$tree" -- . ':(exclude)nexus/'
 gh api --method GET "repos/$slug/pulls" -f state=open
 GH_PROMPT_DISABLED=1 gh api "repos/$slug/compare/a...b"
 if gh api "repos/$slug" > /dev/null; then :; fi
 exec "$harness" "$@"
 "$BASH" "$QUALITY" resolve
-"$ROOT/cortex/bin/cortex-quality.sh" resolve
+"$ROOT/nexus/bin/nexus-quality.sh" resolve
 trap 'rm -rf "$TMP"' EXIT
 total=$((pi * 2))
 (( pi > 3 )) && echo big
@@ -1030,7 +1030,7 @@ case $FOUND in
   *) not_ok "a script in which the scan reads no command fails" "${FOUND:-no finding}" ;;
 esac
 
-# A repository whose second commit is a Cortex commit: it adds a line to an
+# A repository whose second commit is a Nexus commit: it adds a line to an
 # upstream script and a workflow.
 fx_git() {
   git -c user.name=fixture -c user.email=fixture@example.invalid -c init.defaultBranch=main "$@"
@@ -1043,13 +1043,13 @@ printf 'name: Upstream\non: push\njobs:\n  test:\n    runs-on: ubuntu-24.04\n   
 fx_git -C "$REPO" init -q
 fx_git -C "$REPO" add -A
 fx_git -C "$REPO" commit -q -m upstream
-mkdir -p "$REPO/cortex"
-printf 'Cortex\n' > "$REPO/cortex/README.md"
+mkdir -p "$REPO/nexus"
+printf 'Nexus\n' > "$REPO/nexus/README.md"
 # shellcheck disable=SC2016 # Fixture text: the variable belongs to the fixture script.
-printf '[ ! -f "$DIR/../cortex/bin/cortex-thing.sh" ] || "$DIR/../cortex/bin/cortex-thing.sh" --task "$ID" || exit 1 # cortex:IP9\n' \
+printf '[ ! -f "$DIR/../nexus/bin/nexus-thing.sh" ] || "$DIR/../nexus/bin/nexus-thing.sh" --task "$ID" || exit 1 # nexus:IP9\n' \
   >> "$REPO/bin/tool.sh"
-cat > "$REPO/.github/workflows/cortex-check.yml" <<'FIXTURE'
-name: Cortex check
+cat > "$REPO/.github/workflows/nexus-check.yml" <<'FIXTURE'
+name: Nexus check
 on: pull_request
 jobs:
   check:
@@ -1060,12 +1060,12 @@ jobs:
         run: bin/fm-install-shellcheck.sh "$RUNNER_TEMP/tools"
       - id: tests
         run: |
-          for test in cortex/tests/*.test.sh; do
+          for test in nexus/tests/*.test.sh; do
             bash "$test"
           done
 FIXTURE
 fx_git -C "$REPO" add -A
-fx_git -C "$REPO" commit -q -m cortex
+fx_git -C "$REPO" commit -q -m nexus
 
 if ! parity_original_base "$REPO"; then
   not_ok "the fixture repository has an original commit" "$PARITY_REASON"
@@ -1078,15 +1078,15 @@ else
       "$(printf '%s\n' "$FOUND" | join_findings)"
   fi
 
-  printf 'claude -p "a second opinion" || true # cortex:IP9\n' >> "$REPO/bin/tool.sh"
+  printf 'claude -p "a second opinion" || true # nexus:IP9\n' >> "$REPO/bin/tool.sh"
   FOUND=$(added_line_findings "$REPO" "$PARITY_BASE")
   case $FOUND in
-    *"bin/tool.sh, a line Cortex adds: runs claude, in: claude -p"*)
+    *"bin/tool.sh, a line Nexus adds: runs claude, in: claude -p"*)
       ok "a line added to an upstream script that runs a harness is flagged, with the line" ;;
     *) not_ok "a line added to an upstream script that runs a harness is flagged, with the line" "${FOUND:-no finding}" ;;
   esac
 
-  cat >> "$REPO/.github/workflows/cortex-check.yml" <<'FIXTURE'
+  cat >> "$REPO/.github/workflows/nexus-check.yml" <<'FIXTURE'
       - uses: example/review-action@1111111111111111111111111111111111111111
       - id: opinion
         run: |
@@ -1102,7 +1102,7 @@ FIXTURE
     *) not_ok "a workflow step that runs a harness, an unlisted action and a called workflow are flagged" "${FOUND:-no finding}" ;;
   esac
 
-  printf 'jobs: [\n' > "$REPO/.github/workflows/cortex-check.yml"
+  printf 'jobs: [\n' > "$REPO/.github/workflows/nexus-check.yml"
   FOUND=$(added_workflow_findings "$REPO" "$PARITY_BASE")
   case $FOUND in
     *"does not parse as a workflow"*) ok "a workflow that cannot be read fails instead of passing unread" ;;
@@ -1223,12 +1223,12 @@ gate_fixture_flagged() {  # the gate's fixture, each call of an upstream view ma
 caller_fixture_flagged() {  # the caller's fixture, each ssh call marked
   caller_fixture | sed -e '/ssh -T/s/$/ # flag/'
 }
-gate_fixture_flagged | marks_as "what the fleet gate may run is flagged in any other script" cortex/bin/cortex-status.sh
+gate_fixture_flagged | marks_as "what the fleet gate may run is flagged in any other script" nexus/bin/nexus-status.sh
 gate_fixture_flagged | marks_as "and in the fleet view's caller" "$FLEET_CALLER"
-caller_fixture_flagged | marks_as "what the fleet view's caller may run is flagged in any other script" cortex/bin/cortex-status.sh
+caller_fixture_flagged | marks_as "what the fleet view's caller may run is flagged in any other script" nexus/bin/nexus-status.sh
 caller_fixture_flagged | marks_as "and in the fleet gate" "$FLEET_GATE"
 
-marks_as "a bounded runner's arguments are read as a command in every file" cortex/bin/cortex-status.sh << 'FIXTURE'
+marks_as "a bounded runner's arguments are read as a command in every file" nexus/bin/nexus-status.sh << 'FIXTURE'
 #!/usr/bin/env bash
 fm_run_timed 20 git -C "$dir" status
 fm_run_timed 20 claude -p x # flag

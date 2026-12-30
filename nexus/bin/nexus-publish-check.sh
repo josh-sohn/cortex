@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# cortex-publish-check.sh - refuse private or secret material in outgoing commits.
+# nexus-publish-check.sh - refuse private or secret material in outgoing commits.
 #
-# Owns: the publish check of the private layer. cortex/docs/private-layer.md
+# Owns: the publish check of the private layer. nexus/docs/private-layer.md
 # owns where it sits among the four layers that keep private material out of
 # public history; this header owns the exact rules.
 #
 # Usage:
-#   cortex-publish-check.sh [options] [--] <revision>...
-#   cortex-publish-check.sh --help
+#   nexus-publish-check.sh [options] [--] <revision>...
+#   nexus-publish-check.sh --help
 #
 # <revision>... selects the outgoing commits exactly as git rev-list does, for
 # example <base>..<head>, or <head> --not --remotes. Put -- before revisions
@@ -41,26 +41,26 @@
 # matched case-insensitively as a whole word (ASCII letters, digits and '_'
 # are word characters); blank lines and lines starting with '#' are ignored.
 # Without --private, the private folder is the one named by the first pointer
-# file config/cortex-private found in: the repository's top level, its main
+# file config/nexus-private found in: the repository's top level, its main
 # copy (the folder holding the shared .git), or the home whose projects/ folder
 # holds that main copy. No pointer means no private layer: the deny list is
 # skipped and the report says so. A pointer that does not resolve, by the rules
-# of cortex-private-lib.sh, is an error.
+# of nexus-private-lib.sh, is an error.
 #
 # Output: one line per finding, never the matched secret text, then a summary.
 # Exit status: 0 nothing refused, 1 refused, 2 usage or configuration error.
 set -u
 
-PROG=cortex-publish-check.sh
-POINTER_REL=config/cortex-private
+PROG=nexus-publish-check.sh
+POINTER_REL=config/nexus-private
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-if [ ! -f "$SCRIPT_DIR/cortex-private-lib.sh" ]; then
-  echo "$PROG: missing $SCRIPT_DIR/cortex-private-lib.sh, which reads the pointer" >&2
+if [ ! -f "$SCRIPT_DIR/nexus-private-lib.sh" ]; then
+  echo "$PROG: missing $SCRIPT_DIR/nexus-private-lib.sh, which reads the pointer" >&2
   exit 2
 fi
-# shellcheck source=cortex/bin/cortex-private-lib.sh
-. "$SCRIPT_DIR/cortex-private-lib.sh"
+# shellcheck source=nexus/bin/nexus-private-lib.sh
+. "$SCRIPT_DIR/nexus-private-lib.sh"
 
 # name<TAB>extended regular expression. Patterns avoid \b so every grep agrees.
 SECRET_RULES='private-key	-----BEGIN ([A-Z0-9]+ )*PRIVATE KEY( BLOCK)?-----
@@ -183,8 +183,8 @@ else
   if [ -n "$PRIVATE_ARG" ]; then
     private=$(physical_dir "$PRIVATE_ARG") || die "$PRIVATE_ARG is not a directory"
   elif pointer=$(find_pointer); then
-    cortex_private_resolve "$pointer" || die "$CORTEX_PRIVATE_LIB_REASON"
-    private=$CORTEX_PRIVATE_LIB_PATH
+    nexus_private_resolve "$pointer" || die "$NEXUS_PRIVATE_LIB_REASON"
+    private=$NEXUS_PRIVATE_LIB_PATH
   fi
   if [ -z "$private" ]; then
     DENY_NOTE="deny list: skipped (no private layer found)"
@@ -205,7 +205,7 @@ for ref in ${UPSTREAM[@]+"${UPSTREAM[@]}"}; do
   EXCLUDE_UPSTREAM+=("^$sha")
 done
 
-WORK=$(mktemp -d "${TMPDIR:-/tmp}/cortex-publish-check.XXXXXX") || die "cannot create a temporary folder"
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/nexus-publish-check.XXXXXX") || die "cannot create a temporary folder"
 trap 'rm -rf "$WORK"' EXIT
 
 # Upstream exclusions come first: a --not among the given revisions flips only

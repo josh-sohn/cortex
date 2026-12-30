@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Regression tests for the two switches together: Cortex's
-# config/cortex-error-pause and upstream's config/supervision-handoff-ack in
+# Regression tests for the two switches together: Nexus's
+# config/nexus-error-pause and upstream's config/supervision-handoff-ack in
 # one home, while main's turns keep ending in an API error.
 #
 # The case these exist for: upstream's hand-back owner rings main again at a
 # fixed interval for as long as its hand-back is unacknowledged, and a failing
 # turn acknowledges nothing. With the two switches in one home the ring started
 # a turn in every gap of the growing pause, so the pause saved nothing. The
-# Cortex file now hands a firing that ends a failed turn a retry interval of
-# its own pause plus upstream's cooldown (cortex/bin/cortex-error-pause-lib.sh,
+# Nexus file now hands a firing that ends a failed turn a retry interval of
+# its own pause plus upstream's cooldown (nexus/bin/nexus-error-pause-lib.sh,
 # "The hand-back retry"). These cases pin what that must give: no ring before a
 # continuation that arrives, a ring for one that never does, and upstream's own
-# interval again once a turn is answered. cortex/tests/error-pause.test.sh
+# interval again once a turn is answered. nexus/tests/error-pause.test.sh
 # holds the cases for the exported value itself and for a home without the
 # error pause.
 #
 # What is real and what is not. The scripts are the real ones: the Stop and
-# StopFailure hook, the Cortex file, the supervision host, the hand-back owner,
+# StopFailure hook, the Nexus file, the supervision host, the hand-back owner,
 # the watcher and its arm, the wake queue and the drain. Upstream's own fixture
 # (tests/supervision-host-helpers.sh) supplies the rest: main's session is a
 # bash process named "claude" that holds the home's session lock, the pane the
@@ -49,7 +49,7 @@
 #
 # Needs node and perl, as upstream's fixture does.
 #
-# Run from the repository root: bash cortex/tests/error-pause-handback.test.sh
+# Run from the repository root: bash nexus/tests/error-pause-handback.test.sh
 # shellcheck disable=SC2016 # single quotes are deliberate: variables expand inside the fake session
 set -u
 
@@ -58,8 +58,8 @@ for tool in node perl; do
   command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
 done
 if [ -n "$missing" ]; then
-  if [ "${CORTEX_TEST_REQUIRE_TOOLS:-}" = 1 ]; then
-    printf 'not ok - error pause with the hand-back switch [CORTEX_TEST_REQUIRE_TOOLS is set and these are not installed:%s]\n' "$missing"
+  if [ "${NEXUS_TEST_REQUIRE_TOOLS:-}" = 1 ]; then
+    printf 'not ok - error pause with the hand-back switch [NEXUS_TEST_REQUIRE_TOOLS is set and these are not installed:%s]\n' "$missing"
     exit 1
   fi
   printf 'ok - error pause with the hand-back switch # SKIP not installed:%s\n' "$missing"
@@ -76,7 +76,7 @@ BASE=4
 CEILING=12
 RETRY_AT_CEILING=$((CEILING + BASE))
 
-unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN CORTEX_ERROR_PAUSE_MAX FM_SUPERVISION_HANDOFF_RETRY_SECONDS \
+unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN NEXUS_ERROR_PAUSE_MAX FM_SUPERVISION_HANDOFF_RETRY_SECONDS \
   FM_GUARD_GRACE TMUX TMUX_PANE
 
 mtime_of() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
@@ -128,7 +128,7 @@ SH
 # $home/hook.<n>.rc and tears the group down.
 start_session() {  # <home>
   local home=$1
-  TMUX_PANE=%77 FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=$BASE CORTEX_ERROR_PAUSE_MAX=$CEILING \
+  TMUX_PANE=%77 FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=$BASE NEXUS_ERROR_PAUSE_MAX=$CEILING \
     FM_SUPERVISION_HANDOFF_RETRY_SECONDS=$BASE \
     FM_HOME="$home" FM_ROOT_OVERRIDE="$home" FM_CREW_STATE_BIN="$home/fakebin/fm-crew-state.sh" \
     PATH="$home/fakebin:$PATH" "$FAKE_CLAUDE" -c '
@@ -223,7 +223,7 @@ rings_between() {  # <home> <after> <up to>: how many rings fell in (after, up t
 
 record_field() {  # <home> <field>
   local tok line=
-  IFS= read -r line 2>/dev/null < "$1/state/.cortex-error-pause" || true
+  IFS= read -r line 2>/dev/null < "$1/state/.nexus-error-pause" || true
   for tok in $line; do
     case "$tok" in "$2="*) printf '%s\n' "${tok#*=}"; return 0 ;; esac
   done
@@ -264,7 +264,7 @@ run_episode() {
   home=$(make_primary_home two-switches) || fail "could not build the fixture home"
   HOME_DIR=$home
   : > "$home/config/supervision-handoff-ack"
-  : > "$home/config/cortex-error-pause"
+  : > "$home/config/nexus-error-pause"
   write_forbidden_stubs "$home"
   write_pane "$home"
   start_session "$home"
@@ -276,7 +276,7 @@ run_episode() {
   wait_until 600 watcher_live "$home" || fail "first failed turn: no watcher was started: $(cat "$home/hook.1.err" 2>/dev/null)"
   append_status "$home" 'which export format?' needs-decision
   continuation_of "$home" 1 "first failed turn" >/dev/null || exit 1
-  [ "$(record_field "$home" count)" = 0 ] || fail "first failed turn: the Cortex record must count no continuation yet: $(cat "$home/state/.cortex-error-pause" 2>/dev/null)"
+  [ "$(record_field "$home" count)" = 0 ] || fail "first failed turn: the Nexus record must count no continuation yet: $(cat "$home/state/.nexus-error-pause" 2>/dev/null)"
   open_handback "$home" "first failed turn"
   first_token=$HANDBACK_TOKEN
 
@@ -287,7 +287,7 @@ run_episode() {
   open_handback "$home" "second failed turn"
   [ "$HANDBACK_TOKEN" != "$first_token" ] || fail "second failed turn: its firing made no hand-back of its own: $(timeline "$home")"
   PACED_HANDBACK_AT=$HANDBACK_AT
-  [ "$(record_field "$home" pause)" = "$CEILING" ] || fail "second failed turn: the pause must be at its ceiling of $CEILING: $(cat "$home/state/.cortex-error-pause" 2>/dev/null)"
+  [ "$(record_field "$home" pause)" = "$CEILING" ] || fail "second failed turn: the pause must be at its ceiling of $CEILING: $(cat "$home/state/.nexus-error-pause" 2>/dev/null)"
 
   # And that turn fails. This firing's continuation is the one main never
   # takes up.
@@ -298,7 +298,7 @@ run_episode() {
   LOST_HANDBACK_AT=$HANDBACK_AT
   LOST_HANDBACK_TOKEN=$HANDBACK_TOKEN
   [ "$(record_field "$home" count)" = 2 ] && [ "$(record_field "$home" pause)" = "$CEILING" ] \
-    || fail "third failed turn: the Cortex record must count two continuations at the ceiling: $(cat "$home/state/.cortex-error-pause" 2>/dev/null)"
+    || fail "third failed turn: the Nexus record must count two continuations at the ceiling: $(cat "$home/state/.nexus-error-pause" 2>/dev/null)"
 
   # Nothing happens in main. The owner's ring is the only thing left to come.
   wait_until_deadline $((RETRY_AT_CEILING + 60)) rang_after "$home" "$LOST_HANDBACK_AT" \
@@ -317,8 +317,8 @@ run_episode() {
   wait_until 300 bash -c '[ ! -e "$1/state/.supervision-handoff-pending" ]' _ "$home" \
     || fail "the acknowledgement did not close the hand-back: $(timeline "$home")"
   fire "$home" 4 answered
-  wait_until 600 bash -c '[ ! -e "$1/state/.cortex-error-pause" ]' _ "$home" \
-    || fail "an answered turn must end the error episode: $(cat "$home/state/.cortex-error-pause" 2>/dev/null)"
+  wait_until 600 bash -c '[ ! -e "$1/state/.nexus-error-pause" ]' _ "$home" \
+    || fail "an answered turn must end the error episode: $(cat "$home/state/.nexus-error-pause" 2>/dev/null)"
 
   # A worker asks again. This hand-back comes from the firing that ended the
   # answered turn, and main loses its continuation as well.

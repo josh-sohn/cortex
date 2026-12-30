@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# cortex/tests/fleet.test.sh - the fleet view: the gate on the far side, the
-# machine list, `cortex fleet status` and its digest.
+# nexus/tests/fleet.test.sh - the fleet view: the gate on the far side, the
+# machine list, `nexus fleet status` and its digest.
 #
-# Run from the repository root: bash cortex/tests/fleet.test.sh
+# Run from the repository root: bash nexus/tests/fleet.test.sh
 # Offline. No host is contacted and the real ssh is never run: a stand-in
 # named ssh is first on the PATH. It logs every call and answers for an alias
 # as that alias's file in the case's folder says. For a `gate` answer it does
@@ -32,14 +32,14 @@
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-GATE=$ROOT/cortex/bin/cortex-fleet-gate.sh
-WORD=cortex-fleet-status-1
+GATE=$ROOT/nexus/bin/nexus-fleet-gate.sh
+WORD=nexus-fleet-status-1
 
 # Nothing from the shell that started the suite may point a case at a real home.
 unset FM_HOME FM_ROOT FM_ROOT_OVERRIDE FM_STATE_OVERRIDE FM_DATA_OVERRIDE FM_CONFIG_OVERRIDE \
   FM_PROJECTS_OVERRIDE FM_TASK_ID FM_TASK_INBOX FM_BACKEND FM_SUPERVISION_MODEL HERDR_ENV \
   HERDR_PANE_ID HERDR_SOCKET_PATH HERDR_SESSION TMUX TMUX_PANE SSH_ORIGINAL_COMMAND \
-  CORTEX_FLEET_CONNECT_SECONDS CORTEX_FLEET_TOTAL_SECONDS
+  NEXUS_FLEET_CONNECT_SECONDS NEXUS_FLEET_TOTAL_SECONDS
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
 # The gate is installed as a forced command, `<gate> <home>`, which the server
@@ -50,13 +50,13 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 # gate is reached through a link from it.
 TMP_BASE=${TMPDIR:-/tmp}
 case $TMP_BASE in *[!A-Za-z0-9._/-]*) TMP_BASE=/tmp ;; esac
-TMP_ROOT=$(mktemp -d "$TMP_BASE/cortex-fleet-test.XXXXXX")
+TMP_ROOT=$(mktemp -d "$TMP_BASE/nexus-fleet-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 case $GATE in
   *[!A-Za-z0-9._/-]*)
-    ln -s "$ROOT/cortex/bin" "$TMP_ROOT/cortex-bin"
-    GATE=$TMP_ROOT/cortex-bin/cortex-fleet-gate.sh
+    ln -s "$ROOT/nexus/bin" "$TMP_ROOT/nexus-bin"
+    GATE=$TMP_ROOT/nexus-bin/nexus-fleet-gate.sh
     ;;
 esac
 
@@ -403,19 +403,19 @@ RC=0
 OUT=$("$BASH" "$GATE" --help 2>&1) || RC=$?
 ERR=''
 expect "--help: exit 0" status_is 0
-expect "--help: the usage" has "$OUT" "cortex-fleet-gate.sh <home>"
+expect "--help: the usage" has "$OUT" "nexus-fleet-gate.sh <home>"
 expect "--help: the request it serves" has "$OUT" "$WORD <home>"
 SAMPLE=$(sample_home sample)
 for bad in "relative/home" "$SAMPLE/" "$SAMPLE/../sample" "$SAMPLE/./state" "/tmp//x" "'$HOMES/with space'" "/"; do
   gate "$bad" "$WORD $SAMPLE"
   expect "a home argument like [$bad]: exit 2" status_is 2
   expect "a home argument like [$bad]: one refusal line" one_line "$ERR"
-  expect "a home argument like [$bad]: refused" starts "$ERR" "cortex-fleet-gate: refused: "
+  expect "a home argument like [$bad]: refused" starts "$ERR" "nexus-fleet-gate: refused: "
   expect "a home argument like [$bad]: nothing answered" equal "$OUT" ""
 done
 gate "$SAMPLE $SAMPLE" "$WORD $SAMPLE"
 expect "two arguments: exit 2" status_is 2
-expect "two arguments: refused" starts "$ERR" "cortex-fleet-gate: refused: this gate takes one argument"
+expect "two arguments: refused" starts "$ERR" "nexus-fleet-gate: refused: this gate takes one argument"
 finish automated "the gate prints its help, and refuses a home argument that is not one plain absolute path"
 
 # 2. A served request at the default level: the records, and no free text.
@@ -425,7 +425,7 @@ before=$(tree "$SAMPLE")
 gate "$SAMPLE" "$WORD $SAMPLE"
 expect "exit 0" status_is 0
 expect "nothing on standard error" equal "$ERR" ""
-expect "the first line" equal "$(printf '%s\n' "$OUT" | sed -n '1p')" "cortex-fleet-reply 1"
+expect "the first line" equal "$(printf '%s\n' "$OUT" | sed -n '1p')" "nexus-fleet-reply 1"
 expect "the level is counts" equal "$(printf '%s\n' "$OUT" | sed -n '2p')" "level counts"
 expect "the far clock" matches "$(printf '%s\n' "$OUT" | sed -n '3p')" "^observed $TIME\$"
 expect "the last line" equal "$(printf '%s\n' "$OUT" | tail -n 1)" "end"
@@ -440,7 +440,7 @@ finish automated "a served request at the default level sends counts, states, ti
 
 # 3. The text level is the far machine's own switch.
 counts_answer=$(records)
-touch "$SAMPLE/config/cortex-fleet-text"
+touch "$SAMPLE/config/nexus-fleet-text"
 touch "$TMP_ROOT/marker"
 sleep 1
 before=$(tree "$SAMPLE")
@@ -458,23 +458,23 @@ expect "the backlog view as it prints, readable as what upstream printed" equal 
   "NARWHAL choose a route"
 expect "the home is as it was, file for file" equal "$(tree "$SAMPLE")" "$before"
 expect "nothing in the home was written or touched" untouched "$SAMPLE" "$TMP_ROOT/marker"
-rm "$SAMPLE/config/cortex-fleet-text"
-ln -s "$SAMPLE/data/backlog.md" "$SAMPLE/config/cortex-fleet-text"
+rm "$SAMPLE/config/nexus-fleet-text"
+ln -s "$SAMPLE/data/backlog.md" "$SAMPLE/config/nexus-fleet-text"
 gate "$SAMPLE" "$WORD $SAMPLE"
 expect "a link in the switch's place leaves the level at counts" equal "$(printf '%s\n' "$OUT" | sed -n '2p')" "level counts"
-rm "$SAMPLE/config/cortex-fleet-text"
+rm "$SAMPLE/config/nexus-fleet-text"
 finish automated "with the home's own switch the gate also sends each view as it prints, and writes nothing"
 
 # 4. The caller cannot raise the level.
 for request in "$WORD $SAMPLE text" "$WORD $SAMPLE --text" "$WORD --level=text $SAMPLE" "$WORD-text $SAMPLE" \
-  "cortex-fleet-status-2 $SAMPLE" "cortex-fleet-text-1 $SAMPLE"; do
+  "nexus-fleet-status-2 $SAMPLE" "nexus-fleet-text-1 $SAMPLE"; do
   gate "$SAMPLE" "$request"
   expect "[$request]: refused" status_is 2
   expect "[$request]: nothing answered" equal "$OUT" ""
 done
 RC=0
 OUT=$(env -i "HOME=$FAKE_FAR_HOME" "PATH=$FAR_PATH" "SSH_ORIGINAL_COMMAND=$WORD $SAMPLE" LEVEL=text \
-  CORTEX_FLEET_LEVEL=text CORTEX_FLEET_TEXT=1 "FM_CONFIG_OVERRIDE=$TMP_ROOT/elsewhere" /bin/sh -c "$GATE $SAMPLE" 2> /dev/null) || RC=$?
+  NEXUS_FLEET_LEVEL=text NEXUS_FLEET_TEXT=1 "FM_CONFIG_OVERRIDE=$TMP_ROOT/elsewhere" /bin/sh -c "$GATE $SAMPLE" 2> /dev/null) || RC=$?
 expect "variables in the gate's environment change nothing: served" status_is 0
 expect "variables in the gate's environment change nothing: counts" equal "$(printf '%s\n' "$OUT" | sed -n '2p')" "level counts"
 expect "variables in the gate's environment change nothing: no free text" no_secret "$OUT" "$SAMPLE"
@@ -494,7 +494,7 @@ refused() {  # <what> <request> [<reason>]: one fixed line, so nothing of the re
   rm -f "$CANARY"
   gate "$FAKE" "$2"
   expect "$1: exit 2" status_is 2
-  expect "$1: the one fixed line" equal "$ERR" "cortex-fleet-gate: refused: ${3:-$NOT_SERVED}"
+  expect "$1: the one fixed line" equal "$ERR" "nexus-fleet-gate: refused: ${3:-$NOT_SERVED}"
   expect "$1: nothing answered" equal "$OUT" ""
   expect "$1: no view ran" equal "$(ran refusals)" ""
   expect "$1: nothing of the request ran" absent "$CANARY"
@@ -527,7 +527,7 @@ refused "two blanks" "$WORD  $FAKE"
 refused "a blank in front" " $WORD $FAKE"
 refused "a blank behind" "$WORD $FAKE "
 refused "a tab" "$WORD	$FAKE"
-refused "another letter case" "CORTEX-FLEET-STATUS-1 $FAKE"
+refused "another letter case" "NEXUS-FLEET-STATUS-1 $FAKE"
 refused "an empty request" "" "$NO_REQUEST"
 refused "no request at all" UNSET "$NO_REQUEST"
 refused "an over-long request" "$WORD $FAKE$(printf 'x%.0s' $(seq 1 3000))" "$TOO_LONG"
@@ -535,7 +535,7 @@ refused "an over-long request of the right start" "$WORD $FAKE $(printf 'a %.0s'
 gate "$FAKE" "$WORD $OTHER"
 expect "another home: exit 2" status_is 2
 expect "another home: said so, in one line" equal "$ERR" \
-  "cortex-fleet-gate: refused: the request names another home than the one this key may read"
+  "nexus-fleet-gate: refused: the request names another home than the one this key may read"
 expect "another home: no view ran in either home" equal "$(ran refusals)$(ran other)" ""
 gate "$FAKE" "$WORD $FAKE"
 expect "the one form is served" status_is 0
@@ -585,7 +585,7 @@ expect "no HOME, PATH $FAR_PATH: exit 0" status_is 0
 expect "no HOME, PATH $FAR_PATH: nothing on standard error" equal "$ERR" ""
 expect "no HOME, PATH $FAR_PATH: the sample home's records" equal "$(records)" "$SAMPLE_RECORDS"
 # A copy of the gate alone in a folder of its own, as on a machine that holds
-# no other Cortex file.
+# no other Nexus file.
 mkdir -p "$TMP_ROOT/alone"
 cp "$GATE" "$TMP_ROOT/alone/gate.sh"
 RC=0
@@ -776,7 +776,7 @@ expect "100 pull request records" equal "$(printf '%s\n' "$OUT" | grep -c '^pr '
 expect "and the count of the rest" has "$OUT" "
 prs-more 5
 "
-touch "$MANY/config/cortex-fleet-text"
+touch "$MANY/config/nexus-fleet-text"
 head -c 600000 /dev/zero | tr '\0' 'x' > "$VIEWS/ready.out"
 STARTED=$SECONDS
 gate "$MANY" "$WORD $MANY"
@@ -808,10 +808,10 @@ t ready {"
 expect "many short lines: the whole reply is under what a reader takes" [ "${#OUT}" -lt 2097152 ]
 finish simulated "task records past 200, links past 100 and a view past its size limit are counted or left out, never sent"
 
-# === cortex fleet status ================================================================
+# === nexus fleet status ================================================================
 
-FLEET=$ROOT/cortex/bin/cortex-fleet.sh
-LAUNCHER=$ROOT/cortex/bin/cortex
+FLEET=$ROOT/nexus/bin/nexus-fleet.sh
+LAUNCHER=$ROOT/nexus/bin/nexus
 TOTAL=''
 
 # new_world <name> [<folder>]: a calling home with a private layer, and the
@@ -822,7 +822,7 @@ new_world() {
   CALLER=$W/caller
   LIST=$W/private/machines
   mkdir -p "$CALLER/state" "$CALLER/config" "$CALLER/data" "$W/private" "$W/ssh" "$W/tmp"
-  printf '%s\n' "$W/private" > "$CALLER/config/cortex-private"
+  printf '%s\n' "$W/private" > "$CALLER/config/nexus-private"
   : > "$W/ssh/calls"
   : > "$W/ssh/guard"
   TOTAL=''
@@ -840,7 +840,7 @@ body() {  # <alias>, with its answer on standard input
 # standard error in ERR, exit status in RC.
 fleet() {
   RC=0
-  OUT=$(env "FM_HOME=$CALLER" "FAKE_SSH_DIR=$W/ssh" "TMPDIR=$W/tmp" ${TOTAL:+"CORTEX_FLEET_TOTAL_SECONDS=$TOTAL"} \
+  OUT=$(env "FM_HOME=$CALLER" "FAKE_SSH_DIR=$W/ssh" "TMPDIR=$W/tmp" ${TOTAL:+"NEXUS_FLEET_TOTAL_SECONDS=$TOTAL"} \
     "$BASH" "$FLEET" "$@" 2> "$W/stderr") || RC=$?
   ERR=$(cat "$W/stderr")
 }
@@ -848,14 +848,14 @@ fleet() {
 calls() { cat "$W/ssh/calls"; }
 n_calls() { wc -l < "$W/ssh/calls" | tr -d ' '; }
 no_guard_hit() { [ ! -s "$W/ssh/guard" ]; }
-record() { cat "$CALLER/state/cortex-fleet-reached" 2> /dev/null; }
+record() { cat "$CALLER/state/nexus-fleet-reached" 2> /dev/null; }
 summary() { printf '%s\n' "$OUT" | tail -n 1; }
 
 # A small, valid answer at the counts level, as a healthy machine's gate sends it.
 healthy() {  # <alias>
   answer "$1" print 0
   body "$1" << 'EOF'
-cortex-fleet-reply 1
+nexus-fleet-reply 1
 level counts
 observed 2026-12-01T10:00:00Z
 view status ok
@@ -887,27 +887,27 @@ digest_of() {  # <name>: the indented lines of that machine in the last output
 # 12. Nothing listed: one plain line, exit 0, nothing contacted.
 LOCAL=$(fake_home local-probe)
 new_world no-pointer
-rm "$CALLER/config/cortex-private"
+rm "$CALLER/config/nexus-private"
 fleet status
 expect "no pointer: exit 0" status_is 0
 expect "no pointer: one line" one_line "$OUT"
 expect "no pointer: the line" equal "$OUT" \
-  "cortex fleet status: no machine is listed: this home has no private layer; nothing was contacted"
+  "nexus fleet status: no machine is listed: this home has no private layer; nothing was contacted"
 expect "no pointer: nothing on standard error" equal "$ERR" ""
 expect "no pointer: the stand-in was never called" equal "$(n_calls)" 0
-expect "no pointer: no record written" absent "$CALLER/state/cortex-fleet-reached"
+expect "no pointer: no record written" absent "$CALLER/state/nexus-fleet-reached"
 new_world no-file
 fleet status
 expect "no file: exit 0" status_is 0
 expect "no file: the line" equal "$OUT" \
-  "cortex fleet status: no machine is listed: $LIST does not exist; nothing was contacted"
+  "nexus fleet status: no machine is listed: $LIST does not exist; nothing was contacted"
 expect "no file: the stand-in was never called" equal "$(n_calls)" 0
 new_world empty-file
 : > "$LIST"
 fleet status
 expect "an empty file: exit 0" status_is 0
 expect "an empty file: the line" equal "$OUT" \
-  "cortex fleet status: no machine is listed: $LIST names no machine; nothing was contacted"
+  "nexus fleet status: no machine is listed: $LIST names no machine; nothing was contacted"
 printf '\n   \n# desk-1 local %s\n\t# nothing yet\n' "$LOCAL" > "$LIST"
 fleet status
 expect "only comments and blanks: exit 0" status_is 0
@@ -928,11 +928,11 @@ malformed() {  # <what> <line>: after a good local machine and a good remote one
   fleet status
   expect "$1: exit 3" status_is 3
   expect "$1: one line" one_line "$OUT"
-  expect "$1: broken, naming the file and the line" starts "$OUT" "cortex fleet status: broken: $LIST line 3: "
+  expect "$1: broken, naming the file and the line" starts "$OUT" "nexus fleet status: broken: $LIST line 3: "
   expect "$1: says nothing was contacted" has "$OUT" "; nothing was contacted"
   expect "$1: the stand-in was never called" equal "$(n_calls)" 0
   expect "$1: the local machine was not read" equal "$(ran local-probe)" ""
-  expect "$1: no record written" absent "$CALLER/state/cortex-fleet-reached"
+  expect "$1: no record written" absent "$CALLER/state/nexus-fleet-reached"
 }
 malformed "two fields" "lap-a ssh:lap-a"
 malformed "four fields" "lap-a ssh:lap-a /srv/home extra"
@@ -969,16 +969,16 @@ finish automated "every malformed line stops the run with one broken line naming
 
 # 14. A pointer or a file that cannot be used is the same result.
 new_world unusable
-printf 'not/an/absolute/path\n' > "$CALLER/config/cortex-private"
+printf 'not/an/absolute/path\n' > "$CALLER/config/nexus-private"
 fleet status
 expect "an unusable pointer: exit 3" status_is 3
-expect "an unusable pointer: one broken line" starts "$OUT" "cortex fleet status: broken: $CALLER/config/cortex-private "
-printf '%s\n' "$W/private" > "$CALLER/config/cortex-private"
+expect "an unusable pointer: one broken line" starts "$OUT" "nexus fleet status: broken: $CALLER/config/nexus-private "
+printf '%s\n' "$W/private" > "$CALLER/config/nexus-private"
 mkdir "$LIST"
 fleet status
 expect "a folder in the file's place: exit 3" status_is 3
 expect "a folder in the file's place: said so" equal "$OUT" \
-  "cortex fleet status: broken: $LIST is not a regular file; nothing was contacted"
+  "nexus fleet status: broken: $LIST is not a regular file; nothing was contacted"
 rmdir "$LIST"
 printf 'desk-1 local %s\n' "$LOCAL" > "$W/elsewhere"
 ln -s "$W/elsewhere" "$LIST"
@@ -994,11 +994,11 @@ healthy ok-1
 printf 'ok-1 ssh:ok-1 /srv/home\n' > "$LIST"
 fleet --help
 expect "--help: exit 0" status_is 0
-expect "--help: the usage" has "$OUT" "Usage: cortex-fleet.sh status"
+expect "--help: the usage" has "$OUT" "Usage: nexus-fleet.sh status"
 HELP=$OUT
 fleet
 expect "no word: exit 2" status_is 2
-expect "no word: the usage on standard error" has "$ERR" "usage: cortex fleet status | cortex fleet --help"
+expect "no word: the usage on standard error" has "$ERR" "usage: nexus fleet status | nexus fleet --help"
 expect "no word: nothing on standard output" equal "$OUT" ""
 fleet status now
 expect "a second argument: exit 2" status_is 2
@@ -1007,8 +1007,8 @@ for word in say send note notes receipts ledger follow watch read list machines 
     fleet "$word" ${target:+"$target"}
     expect "$word $target: exit 2" status_is 2
     expect "$word $target: only the usage, which does not name it" equal "$ERR" \
-      "cortex fleet: 'status' and '--help' are the only words, and neither takes an argument
-usage: cortex fleet status | cortex fleet --help"
+      "nexus fleet: 'status' and '--help' are the only words, and neither takes an argument
+usage: nexus fleet status | nexus fleet --help"
     expect "$word $target: nothing on standard output" equal "$OUT" ""
   done
 done
@@ -1017,7 +1017,7 @@ expect "the help names no ledger" lacks "$(printf '%s\n' "$HELP" | tr '[:upper:]
 TOTAL=0
 fleet status
 expect "a bound of 0: exit 2" status_is 2
-expect "a bound of 0: said so" has "$ERR" "CORTEX_FLEET_TOTAL_SECONDS must be a whole number of seconds from 1 to 3600"
+expect "a bound of 0: said so" has "$ERR" "NEXUS_FLEET_TOTAL_SECONDS must be a whole number of seconds from 1 to 3600"
 TOTAL='5; id'
 fleet status
 expect "a bound that is not a number: exit 2" status_is 2
@@ -1030,10 +1030,10 @@ finish automated "status and --help are the only words, a later stage's word or 
 RC=0
 OUT=$(env "FM_HOME=$CALLER" "FAKE_SSH_DIR=$W/ssh" "TMPDIR=$W/tmp" "$BASH" "$LAUNCHER" fleet status 2> "$W/stderr") || RC=$?
 ERR=$(cat "$W/stderr")
-expect "cortex fleet status, through the launcher: exit 0" status_is 0
-expect "cortex fleet status, through the launcher: the digest" equal "$(digest_of ok-1)" "$(healthy_lines ok-1)"
-expect "cortex --help lists the command" grep -q -E '^ *fleet +read-only digest of every listed machine' <<< "$("$LAUNCHER" --help)"
-finish simulated "the launcher reaches the command: cortex fleet status prints the listed machine's digest, and cortex --help lists it"
+expect "nexus fleet status, through the launcher: exit 0" status_is 0
+expect "nexus fleet status, through the launcher: the digest" equal "$(digest_of ok-1)" "$(healthy_lines ok-1)"
+expect "nexus --help lists the command" grep -q -E '^ *fleet +read-only digest of every listed machine' <<< "$("$LAUNCHER" --help)"
+finish simulated "the launcher reaches the command: nexus fleet status prints the listed machine's digest, and nexus --help lists it"
 
 # 16. This machine is read without ssh.
 new_world local
@@ -1045,7 +1045,7 @@ before=$(tree "$HERE")
 fleet status
 expect "exit 0" status_is 0
 expect "nothing on standard error" equal "$ERR" ""
-expect "the first line names the calling home" equal "$(printf '%s\n' "$OUT" | sed -n '1p')" "cortex fleet status: home $CALLER"
+expect "the first line names the calling home" equal "$(printf '%s\n' "$OUT" | sed -n '1p')" "nexus fleet status: home $CALLER"
 expect "the list" equal "$(line machines)" "1 listed in $LIST"
 expect "reached, as this machine, with counts only" matches "$(line 'machine desk-1')" \
   "^reached at $TIME, this machine, counts only; its clock read $TIME\$"
@@ -1066,8 +1066,8 @@ expect "the record holds the time it was read" matches "$(record)" "^desk-1	$TIM
 expect "the home read is as it was, file for file" equal "$(tree "$HERE")" "$before"
 expect "nothing in the home read was written or touched" untouched "$HERE" "$W/marker"
 expect "the calling home gained only the record" equal "$(cd "$CALLER" && find . -type f | LC_ALL=C sort)" \
-  "./config/cortex-private
-./state/cortex-fleet-reached"
+  "./config/nexus-private
+./state/nexus-fleet-reached"
 expect "no scratch folder is left" equal "$(ls -A "$W/tmp")" ""
 finish automated "a machine listed as local is read without ssh, the digest is exact, and only the calling home's record is written"
 
@@ -1105,7 +1105,7 @@ expect "no agent forwarding is asked for" lacks "$CALL" "	-A"
 expect "no guard stub was run" no_guard_hit
 expect "the home read is as it was, file for file" equal "$(tree "$FAR")" "$before"
 expect "nothing in the home read was written or touched" untouched "$FAR" "$W/marker"
-touch "$FAR/config/cortex-fleet-text"
+touch "$FAR/config/nexus-fleet-text"
 touch "$W/marker"
 sleep 1
 before=$(tree "$FAR")
@@ -1155,7 +1155,7 @@ answer noisy-1 print 0
   cat "$W/ssh/ok-1.body"
 } | body noisy-1
 answer newer-1 print 0
-sed '1s/.*/cortex-fleet-reply 2/' "$W/ssh/ok-1.body" | body newer-1
+sed '1s/.*/nexus-fleet-reply 2/' "$W/ssh/ok-1.body" | body newer-1
 answer cut-1 print 0
 sed '$d' "$W/ssh/ok-1.body" | body cut-1
 answer empty-1 print 0
@@ -1276,7 +1276,7 @@ sed 's/^end$/t status a line of text\nend/' "$OK_BODY" | awk '{ gsub(/\\n/, "\n"
 sed 's/^worker ship working .*/worker ship workin9 1/' "$OK_BODY" | hostile word-1
 sed 's/^inbox 0$/inbox -1/' "$OK_BODY" | hostile count-1
 sed 's/^observed .*/observed yesterday/' "$OK_BODY" | hostile time-1
-printf 'cortex-fleet-reply 1\0\nlevel counts\n' | hostile nul-1
+printf 'nexus-fleet-reply 1\0\nlevel counts\n' | hostile nul-1
 fleet status
 expect "exit 1" status_is 1
 expect "the healthy machine beside them is read" equal "$(digest_of ok-1)" "$(healthy_lines ok-1)"
@@ -1303,7 +1303,7 @@ finish simulated "an answer with escape sequences, option-like lines, substituti
 new_world hostile-text
 TEXTY=$(fake_home texty)
 VIEWS=$HOMES/texty.views
-touch "$TEXTY/config/cortex-fleet-text"
+touch "$TEXTY/config/nexus-fleet-text"
 {
   cat "$VIEWS/status.out"
   printf '%s[31mred%s[0m and a bell\a and a title %s]0;owned\a\n' "$ESC" "$ESC" "$ESC"
@@ -1362,7 +1362,7 @@ finish simulated "text a machine sends is shown with control characters removed 
 new_world partial
 answer part-1 print 0
 body part-1 << 'EOF'
-cortex-fleet-reply 1
+nexus-fleet-reply 1
 level counts
 observed 2026-12-01T10:00:00Z
 view status ok
@@ -1375,7 +1375,7 @@ end
 EOF
 answer part-2 print 0
 body part-2 << 'EOF'
-cortex-fleet-reply 1
+nexus-fleet-reply 1
 level counts
 observed 2026-12-01T10:00:00Z
 missing jq
@@ -1417,7 +1417,7 @@ healthy lap-a
 healthy lap-b
 printf 'lap-a ssh:lap-a /srv/a\nlap-b ssh:lap-b /srv/b\n' > "$LIST"
 printf 'lap-a\t2026-01-01T00:00:00Z\t-\nlap-b\tnot-a-time\t2026-02-02T02:02:02Z\ngone-1\t2026-01-01T00:00:00Z\t-\na line that is no record\n' \
-  > "$CALLER/state/cortex-fleet-reached"
+  > "$CALLER/state/nexus-fleet-reached"
 answer lap-a down
 fleet status
 expect "exit 1" status_is 1
@@ -1439,7 +1439,7 @@ fleet status
 expect "exit 0 once every machine answers" status_is 0
 expect "reached again" matches "$(line 'machine lap-a')" "^reached at $TIME, "
 expect "since is cleared" matches "$(record | sed -n '1p')" "^lap-a	$TIME	-\$"
-rm "$CALLER/state/cortex-fleet-reached"
+rm "$CALLER/state/nexus-fleet-reached"
 answer lap-a down
 fleet status
 expect "without the record a machine that does not answer was never reached from this home" matches "$(line 'machine lap-a')" \
@@ -1483,7 +1483,7 @@ for tried in /srv/home /srv/home.d/a_b-c /a "$LONG_HOME" "${LONG_HOME}x" relativ
   in_list=no
   # Under a language whose letter ranges hold more than A to Z, where an
   # older bash reads [A-Z] by that language's order.
-  ( LC_ALL=en_US.UTF-8 && . "$ROOT/cortex/bin/cortex-fleet-lib.sh" && cortex_fleet_plain_home "$tried" ) 2> /dev/null &&
+  ( LC_ALL=en_US.UTF-8 && . "$ROOT/nexus/bin/nexus-fleet-lib.sh" && nexus_fleet_plain_home "$tried" ) 2> /dev/null &&
     in_list=yes
   RC=0
   ERR=$(env -i "PATH=$FAR_PATH" "SSH_ORIGINAL_COMMAND=$WORD $tried" "$BASH" "$GATE" "$tried" 2>&1 > /dev/null) || RC=$?
@@ -1492,21 +1492,21 @@ for tried in /srv/home /srv/home.d/a_b-c /a "$LONG_HOME" "${LONG_HOME}x" relativ
   [ "$in_list" = "$at_gate" ] || agree="$agree [$tried: list $in_list, gate $at_gate]"
 done
 expect "the list and the gate agree on every path:$agree" equal "$agree" ""
-( . "$ROOT/cortex/bin/cortex-fleet-lib.sh" && cortex_fleet_plain_home /srv/home && ! cortex_fleet_plain_home /srv/home/ )
+( . "$ROOT/nexus/bin/nexus-fleet-lib.sh" && nexus_fleet_plain_home /srv/home && ! nexus_fleet_plain_home /srv/home/ )
 expect "the rule takes a plain path and refuses a trailing slash" [ "$?" -eq 0 ]
 RC=0
-OUT=$("$BASH" "$ROOT/cortex/bin/cortex-fleet-lib.sh" --help 2>&1) || RC=$?
+OUT=$("$BASH" "$ROOT/nexus/bin/nexus-fleet-lib.sh" --help 2>&1) || RC=$?
 expect "the library's --help states the format it owns" has "$OUT" "<name> <reach> <home>"
 RC=0
-OUT=$("$BASH" "$ROOT/cortex/bin/cortex-fleet-lib.sh" 2>&1) || RC=$?
+OUT=$("$BASH" "$ROOT/nexus/bin/nexus-fleet-lib.sh" 2>&1) || RC=$?
 expect "the library is not a command" status_is 2
 finish automated "the list and the gate hold a home to one rule, and the library that owns the list's format says so in its help"
 
-# === the cortex status line ==============================================================
+# === the nexus status line ==============================================================
 
-STATUS=$ROOT/cortex/bin/cortex-status.sh
+STATUS=$ROOT/nexus/bin/nexus-status.sh
 
-# status_report: `cortex status --offline` on the current world's calling
+# status_report: `nexus status --offline` on the current world's calling
 # home, with an empty repository as its code root: the lines about that
 # repository are not this test's, only the machines line is.
 status_report() {
@@ -1516,7 +1516,7 @@ status_report() {
   ERR=$(cat "$W/stderr")
 }
 
-# 25. `cortex status` counts the list `cortex fleet status` reads, names that
+# 25. `nexus status` counts the list `nexus fleet status` reads, names that
 # command, and contacts nothing: not the stand-in, and not the home of the
 # machine listed as this one.
 PROBE=$(fake_home status-probe)
@@ -1524,17 +1524,17 @@ new_world status-line
 git -c init.defaultBranch=main init -q "$W/root" 2> /dev/null
 status_report
 expect "no list: the line" equal "$(line machines)" \
-  "none listed, $LIST does not exist; \`cortex fleet status\` reads the machines a list names"
+  "none listed, $LIST does not exist; \`nexus fleet status\` reads the machines a list names"
 fleet status
 expect "no list: the command gives the same reason" equal "$OUT" \
-  "cortex fleet status: no machine is listed: $LIST does not exist; nothing was contacted"
-printf 'desk-1 local %s\nlap-a ssh:lap-a /srv/cortex\nmini-b ssh:mini-b /srv/cortex\n' "$PROBE" > "$LIST"
+  "nexus fleet status: no machine is listed: $LIST does not exist; nothing was contacted"
+printf 'desk-1 local %s\nlap-a ssh:lap-a /srv/nexus\nmini-b ssh:mini-b /srv/nexus\n' "$PROBE" > "$LIST"
 healthy lap-a
 healthy mini-b
 before=$(tree "$CALLER")
 status_report
 expect "three machines: the line" equal "$(line machines)" \
-  "3 machines listed in $LIST; \`cortex fleet status\` reads them, this report contacts none"
+  "3 machines listed in $LIST; \`nexus fleet status\` reads them, this report contacts none"
 expect "three machines: the line is the last before the summary" starts \
   "$(printf '%s\n' "$OUT" | tail -n 2 | sed -n '1p')" "machines: 3 machines listed"
 expect "three machines: the stand-in was never called" equal "$(n_calls)" 0
@@ -1546,7 +1546,7 @@ fleet status
 expect "the command reads the same three from the same file" equal "$(line machines)" "3 listed in $LIST"
 expect "and it is the one that contacts them" equal "$(n_calls)" 2
 expect "and reads this machine's home" has "$(ran status-probe)" "fm-inbox.sh status"
-printf 'lap-a ssh:lap-a /srv/cortex\nlap-a ssh:other /srv/cortex\n' > "$LIST"
+printf 'lap-a ssh:lap-a /srv/nexus\nlap-a ssh:other /srv/nexus\n' > "$LIST"
 : > "$W/ssh/calls"
 status_report
 expect "a malformed list: exit 1" status_is 1
@@ -1554,10 +1554,10 @@ expect "a malformed list: broken, naming the line" equal "$(line machines)" \
   "broken: $LIST line 2: the name lap-a is used by an earlier line"
 fleet status
 expect "a malformed list: the command stops on the same line" equal "$OUT" \
-  "cortex fleet status: broken: $LIST line 2: the name lap-a is used by an earlier line; nothing was contacted"
+  "nexus fleet status: broken: $LIST line 2: the name lap-a is used by an earlier line; nothing was contacted"
 expect "a malformed list: nothing contacted by either" equal "$(n_calls)" 0
 expect "no guard stub was run" no_guard_hit
-finish simulated "cortex status counts the machines of the same list, names the command that reads them, and contacts nothing"
+finish simulated "nexus status counts the machines of the same list, names the command that reads them, and contacts nothing"
 
 # 26. Where the temporary folder lies decides nothing: a calling home under a
 # folder whose name holds the fixture's own words gives a digest that passes
@@ -1569,7 +1569,7 @@ printf 'desk-1 local %s\n' "$THERE" > "$LIST"
 fleet status
 expect "exit 0" status_is 0
 expect "the digest prints the calling home, whose path holds the words" equal \
-  "$(printf '%s\n' "$OUT" | sed -n '1p')" "cortex fleet status: home $MARKED/w-marked/caller"
+  "$(printf '%s\n' "$OUT" | sed -n '1p')" "nexus fleet status: home $MARKED/w-marked/caller"
 expect "and the list's path" equal "$(line machines)" "1 listed in $MARKED/w-marked/private/machines"
 expect "searched as it is, this digest would be taken for one that holds free text" not no_secret_under "" "$OUT"
 expect "with the folder's own path taken out it holds none" no_secret_under "$MARKED" "$OUT" "$THERE"

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# cortex-doctor.sh - read-only check that this home updates from Cortex and from nothing else.
+# nexus-doctor.sh - read-only check that this home updates from Nexus and from nothing else.
 #
-# Usage: cortex-doctor.sh [--help]          (reached as `cortex doctor`)
+# Usage: nexus-doctor.sh [--help]          (reached as `nexus doctor`)
 #
 # It only reads: no fetch, no network, no git config write, no file write.
 # Each check prints one line, `pass <check>: <detail>`, `fail <check>: <detail>`
@@ -14,34 +14,34 @@
 # defaults to that root. Run it in the primary home: second-mate homes follow
 # the primary and carry no update source of their own.
 #
-# A home updates from Cortex in one of two layouts, told apart by the remote
+# A home updates from Nexus in one of two layouts, told apart by the remote
 # the updater fetches, which the checks below call the update remote:
 #   adopted   a Firstmate home that went through the cutover: the update
-#             remote is cortex, named by config/self-update-source, and origin
+#             remote is nexus, named by config/self-update-source, and origin
 #             stays the original.
-#   cloned    a clone of the Cortex repository: there is no
+#   cloned    a clone of the Nexus repository: there is no
 #             config/self-update-source, so the updater follows origin, and
-#             origin is Cortex's recorded repository. The update remote is
+#             origin is Nexus's recorded repository. The update remote is
 #             origin.
 #
 # Checks, in order:
-#   provenance    cortex/provenance/firstmate.json in the code root names
-#                 the original's and Cortex's repository and branch, each
+#   provenance    nexus/provenance/firstmate.json in the code root names
+#                 the original's and Nexus's repository and branch, each
 #                 repository as host/owner/repo, a remote URL, or an absolute
 #                 path (a local stand-in), under the rules of
-#                 cortex-provenance-lib.sh, which the status command and the
+#                 nexus-provenance-lib.sh, which the status command and the
 #                 sync share.
 #   source        config/self-update-source in the home is the one line
-#                 "cortex <branch>", <branch> being Cortex's recorded branch,
+#                 "nexus <branch>", <branch> being Nexus's recorded branch,
 #                 under the same parsing rules as bin/fm-update.sh. In a
 #                 cloned home there is no such file, and the default branch,
-#                 which the updater then follows, is Cortex's recorded branch.
-#   address       the update remote resolves to Cortex's recorded repository.
+#                 which the updater then follows, is Nexus's recorded branch.
+#   address       the update remote resolves to Nexus's recorded repository.
 #   not-original  the remote the updater would fetch (the one the settings
 #                 file names, or origin when the file is absent) does not
 #                 resolve to the original's recorded repository.
 #   lineage       the primary's default-branch commit is the last fetched
-#                 refs/remotes/<update remote>/<Cortex branch> or an ancestor
+#                 refs/remotes/<update remote>/<Nexus branch> or an ancestor
 #                 of it, which is the fast-forward condition the updater
 #                 moves on. It fails when the primary is ahead of that branch
 #                 (the branch went backwards, for example by a forced sync) and,
@@ -51,14 +51,14 @@
 #                 A reference never fetched is an unknown skip, not a failure.
 #   git           three local git settings of the code root:
 #                 branch.<default>.remote = <update remote>,
-#                 branch.<default>.merge = refs/heads/<Cortex branch>,
+#                 branch.<default>.merge = refs/heads/<Nexus branch>,
 #                 pull.ff = only. The cutover sets pull.ff, so a cloned home
 #                 where it is unset gets a skip that says so; any other value
 #                 fails there too.
 #   secondmate    every home registered in the home's data/secondmates.md is
 #                 at the primary's default-branch commit; a remote home is
 #                 skipped, since only its own host can read it.
-#   integration   every file under cortex/integration-points/ in the code root
+#   integration   every file under nexus/integration-points/ in the code root
 #                 holds one tab-separated line "<upstream file> <marker> ..."
 #                 and that upstream file contains the marker text.
 #
@@ -68,14 +68,14 @@
 # identity of that repository's own origin, so a local copy of the original
 # still counts as the original.
 #
-# A home with neither config/self-update-source nor a remote named cortex,
-# whose origin is not Cortex either, has not adopted Cortex: the doctor prints
+# A home with neither config/self-update-source nor a remote named nexus,
+# whose origin is not Nexus either, has not adopted Nexus: the doctor prints
 # one `not adopted:` line instead of failing every check. When the provenance
-# record is there but cannot be read, whether origin is Cortex is unknown, so
+# record is there but cannot be read, whether origin is Nexus is unknown, so
 # the checks run and say so.
 #
 # Exit status: 0 when no check failed; 1 when at least one failed; 2 for a
-# usage error; 3 when the home has not adopted Cortex.
+# usage error; 3 when the home has not adopted Nexus.
 set -eu
 
 SCRIPT_PATH=${BASH_SOURCE[0]}
@@ -95,7 +95,7 @@ case "${1:-}" in
     ;;
   '') [ $# -eq 0 ] || { usage >&2; exit 2; } ;;
   *)
-    echo "cortex doctor: unknown argument '$1'" >&2
+    echo "nexus doctor: unknown argument '$1'" >&2
     usage >&2
     exit 2
     ;;
@@ -105,12 +105,12 @@ esac
 . "$CODE_ROOT/bin/fm-ff-lib.sh"
 # shellcheck source=bin/fm-role-lib.sh
 . "$CODE_ROOT/bin/fm-role-lib.sh"
-# shellcheck source=cortex/bin/cortex-provenance-lib.sh
-. "$SCRIPT_DIR/cortex-provenance-lib.sh"
+# shellcheck source=nexus/bin/nexus-provenance-lib.sh
+. "$SCRIPT_DIR/nexus-provenance-lib.sh"
 
 SOURCE_FILE=$FM_HOME/config/self-update-source
-PROVENANCE_FILE=$FM_ROOT/$CORTEX_PROVENANCE_FIRSTMATE
-INTEGRATION_DIR=$FM_ROOT/cortex/integration-points
+PROVENANCE_FILE=$FM_ROOT/$NEXUS_PROVENANCE_FIRSTMATE
+INTEGRATION_DIR=$FM_ROOT/nexus/integration-points
 REGISTRY=$FM_HOME/data/secondmates.md
 
 PASSED=0
@@ -138,7 +138,7 @@ has_remote() {  # <remote>
   git -C "$FM_ROOT" remote get-url "$1" >/dev/null 2>&1
 }
 
-echo "cortex doctor: home $FM_HOME, code root $FM_ROOT"
+echo "nexus doctor: home $FM_HOME, code root $FM_ROOT"
 
 if ! git -C "$FM_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   report fail root "$FM_ROOT is not a git working tree"
@@ -152,28 +152,28 @@ PROVENANCE_OK=no
 PROVENANCE_REASON=
 ORIGINAL_ID=
 ORIGINAL_BRANCH=
-CORTEX_ID=
-CORTEX_BRANCH=
+NEXUS_ID=
+NEXUS_BRANCH=
 
 read_provenance() {
   if ! command -v jq >/dev/null 2>&1; then
-    PROVENANCE_REASON="jq is not installed, so $CORTEX_PROVENANCE_FIRSTMATE cannot be read"
+    PROVENANCE_REASON="jq is not installed, so $NEXUS_PROVENANCE_FIRSTMATE cannot be read"
     return 0
   fi
-  if ! cortex_provenance_firstmate "$PROVENANCE_FILE" "$CORTEX_PROVENANCE_FIRSTMATE"; then
-    PROVENANCE_REASON=$CORTEX_PROVENANCE_REASON
+  if ! nexus_provenance_firstmate "$PROVENANCE_FILE" "$NEXUS_PROVENANCE_FIRSTMATE"; then
+    PROVENANCE_REASON=$NEXUS_PROVENANCE_REASON
     return 0
   fi
-  ORIGINAL_ID=$CORTEX_PROVENANCE_ORIGINAL_ID
-  ORIGINAL_BRANCH=$CORTEX_PROVENANCE_ORIGINAL_BRANCH
-  CORTEX_ID=$CORTEX_PROVENANCE_CORTEX_ID
-  CORTEX_BRANCH=$CORTEX_PROVENANCE_CORTEX_BRANCH
+  ORIGINAL_ID=$NEXUS_PROVENANCE_ORIGINAL_ID
+  ORIGINAL_BRANCH=$NEXUS_PROVENANCE_ORIGINAL_BRANCH
+  NEXUS_ID=$NEXUS_PROVENANCE_NEXUS_ID
+  NEXUS_BRANCH=$NEXUS_PROVENANCE_NEXUS_BRANCH
   PROVENANCE_OK=yes
 }
 
 check_provenance() {
   if [ "$PROVENANCE_OK" = yes ]; then
-    report pass provenance "original $ORIGINAL_ID $ORIGINAL_BRANCH, Cortex $CORTEX_ID $CORTEX_BRANCH"
+    report pass provenance "original $ORIGINAL_ID $ORIGINAL_BRANCH, Nexus $NEXUS_ID $NEXUS_BRANCH"
   else
     report fail provenance "$PROVENANCE_REASON"
   fi
@@ -183,7 +183,7 @@ check_provenance() {
 
 # The remote a home of this layout updates from; the header owns the two
 # layouts. Exits when the home has neither.
-UPDATE_REMOTE=cortex
+UPDATE_REMOTE=nexus
 
 source_file_absent() {
   [ ! -e "$SOURCE_FILE" ] && [ ! -L "$SOURCE_FILE" ]
@@ -191,13 +191,13 @@ source_file_absent() {
 
 choose_layout() {
   source_file_absent || return 0
-  if [ "$PROVENANCE_OK" = yes ] && [ "$(remote_identity origin)" = "$CORTEX_ID" ]; then
+  if [ "$PROVENANCE_OK" = yes ] && [ "$(remote_identity origin)" = "$NEXUS_ID" ]; then
     UPDATE_REMOTE=origin
     return 0
   fi
-  ! has_remote cortex || return 0
+  ! has_remote nexus || return 0
   if [ "$PROVENANCE_OK" = yes ] || [ ! -e "$PROVENANCE_FILE" ]; then
-    echo "not adopted: this home has no config/self-update-source and its repository has no remote named cortex, so its updates do not come from Cortex; cortex/docs/launcher.md describes what adoption adds"
+    echo "not adopted: this home has no config/self-update-source and its repository has no remote named nexus, so its updates do not come from Nexus; nexus/docs/launcher.md describes what adoption adds"
     exit 3
   fi
   UPDATE_REMOTE=origin
@@ -216,11 +216,11 @@ check_source() {
     if [ "$UPDATE_REMOTE" != origin ]; then
       report fail source "config/self-update-source is absent, so the updater follows origin"
     elif [ "$PROVENANCE_OK" != yes ]; then
-      report fail source "config/self-update-source is absent, so the updater follows origin; whether that is Cortex is not compared, the provenance record is unusable"
-    elif [ "$branch" != "$CORTEX_BRANCH" ]; then
-      report fail source "config/self-update-source is absent, so the updater follows origin $branch, but Cortex's recorded branch is $CORTEX_BRANCH"
+      report fail source "config/self-update-source is absent, so the updater follows origin; whether that is Nexus is not compared, the provenance record is unusable"
+    elif [ "$branch" != "$NEXUS_BRANCH" ]; then
+      report fail source "config/self-update-source is absent, so the updater follows origin $branch, but Nexus's recorded branch is $NEXUS_BRANCH"
     else
-      report pass source "config/self-update-source is absent, so the updater follows origin $branch, and origin is Cortex"
+      report pass source "config/self-update-source is absent, so the updater follows origin $branch, and origin is Nexus"
     fi
     return 0
   fi
@@ -260,14 +260,14 @@ EOF
   fi
   SOURCE_STATE=ok
   SOURCE_REMOTE=$remote
-  if [ "$remote" != cortex ]; then
-    report fail source "config/self-update-source follows remote '$remote', not cortex"
+  if [ "$remote" != nexus ]; then
+    report fail source "config/self-update-source follows remote '$remote', not nexus"
   elif [ "$PROVENANCE_OK" != yes ]; then
-    report fail source "config/self-update-source follows cortex $branch; the branch is not compared, the provenance record is unusable"
-  elif [ "$branch" != "$CORTEX_BRANCH" ]; then
-    report fail source "config/self-update-source follows cortex $branch, but Cortex's recorded branch is $CORTEX_BRANCH"
+    report fail source "config/self-update-source follows nexus $branch; the branch is not compared, the provenance record is unusable"
+  elif [ "$branch" != "$NEXUS_BRANCH" ]; then
+    report fail source "config/self-update-source follows nexus $branch, but Nexus's recorded branch is $NEXUS_BRANCH"
   else
-    report pass source "config/self-update-source follows cortex $branch"
+    report pass source "config/self-update-source follows nexus $branch"
   fi
 }
 
@@ -284,10 +284,10 @@ check_address() {
     report fail address "the address of remote $UPDATE_REMOTE cannot be read as a repository"
   elif [ "$PROVENANCE_OK" != yes ]; then
     report fail address "remote $UPDATE_REMOTE is $id; not compared, the provenance record is unusable"
-  elif [ "$id" = "$CORTEX_ID" ]; then
+  elif [ "$id" = "$NEXUS_ID" ]; then
     report pass address "remote $UPDATE_REMOTE is $id, as recorded"
   else
-    report fail address "remote $UPDATE_REMOTE is $id, but the provenance record names $CORTEX_ID"
+    report fail address "remote $UPDATE_REMOTE is $id, but the provenance record names $NEXUS_ID"
   fi
 }
 
@@ -340,7 +340,7 @@ check_lineage() {
     report fail lineage "not compared, the provenance record is unusable"
     return 0
   fi
-  ref=refs/remotes/$UPDATE_REMOTE/$CORTEX_BRANCH
+  ref=refs/remotes/$UPDATE_REMOTE/$NEXUS_BRANCH
   if ! primary=$(primary_head_commit "$FM_ROOT"); then
     report fail lineage "the primary's default-branch commit cannot be resolved"
     return 0
@@ -366,9 +366,9 @@ check_lineage() {
   fi
   if [ "$rc" -eq 0 ]; then
     count=$(git -C "$FM_ROOT" rev-list --count "$tip..$primary" 2>/dev/null) || count=0
-    report fail lineage "the primary is $(commits "$count") ahead of $ref: the Cortex branch went backwards, for example by a forced sync, or the primary holds commits Cortex lacks, so updates will not move this home"
+    report fail lineage "the primary is $(commits "$count") ahead of $ref: the Nexus branch went backwards, for example by a forced sync, or the primary holds commits Nexus lacks, so updates will not move this home"
   elif [ "$rc" -eq 1 ]; then
-    report fail lineage "the primary (${primary:0:12}) and $ref (${tip:0:12}) share no line of history: the Cortex branch was replaced by another history, for example by a forced fork sync, so updates will not move this home"
+    report fail lineage "the primary (${primary:0:12}) and $ref (${tip:0:12}) share no line of history: the Nexus branch was replaced by another history, for example by a forced fork sync, so updates will not move this home"
   else
     report fail lineage "cannot compare the primary (${primary:0:12}) with $ref (${tip:0:12})"
   fi
@@ -394,12 +394,12 @@ check_git_settings() {
   fi
   check_git_setting "branch.$default.remote" "$UPDATE_REMOTE"
   if [ "$PROVENANCE_OK" = yes ]; then
-    check_git_setting "branch.$default.merge" "refs/heads/$CORTEX_BRANCH"
+    check_git_setting "branch.$default.merge" "refs/heads/$NEXUS_BRANCH"
   else
     report fail "git branch.$default.merge" "not compared, the provenance record is unusable"
   fi
   if [ "$UPDATE_REMOTE" = origin ] && ! git -C "$FM_ROOT" config --local --get pull.ff >/dev/null; then
-    report skip "git pull.ff" "unset, as git clone leaves it: the cutover sets it, which a clone of Cortex never goes through, and only a git pull typed by hand reads it, not the updater; \`git config pull.ff only\` sets it"
+    report skip "git pull.ff" "unset, as git clone leaves it: the cutover sets it, which a clone of Nexus never goes through, and only a git pull typed by hand reads it, not the updater; \`git config pull.ff only\` sets it"
   else
     check_git_setting pull.ff only
   fi
@@ -486,7 +486,7 @@ check_integration_points() {
       report fail "integration $id" "$file no longer contains its marker: $marker"
     fi
   done
-  [ "$count" -gt 0 ] || report pass integration "no integration points recorded in cortex/integration-points/"
+  [ "$count" -gt 0 ] || report pass integration "no integration points recorded in nexus/integration-points/"
 }
 
 read_provenance

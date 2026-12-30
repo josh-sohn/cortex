@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# cortex/tests/publish-check.test.sh - cortex/bin/cortex-publish-check.sh and
-# the sample pre-push hook cortex/hooks/pre-push.
+# nexus/tests/publish-check.test.sh - nexus/bin/nexus-publish-check.sh and
+# the sample pre-push hook nexus/hooks/pre-push.
 #
 # Covers: a clean commit passes; the check refuses each of its four cases (a
 # private path, a link upstream does not have, a deny-list word, a secret
@@ -11,33 +11,33 @@
 # through the pointer of the home that holds a project clone, from a linked
 # copy too; a pointer that does not resolve is an error; the sample hook,
 # installed with the documented command, refuses a bad push and lets a clean
-# one through; Cortex's own files pass the public check.
+# one through; Nexus's own files pass the public check.
 #
 # Every repository and private folder is a fake under a temporary root. Secret
 # values are assembled at run time so this file never holds one.
-# Run from the repository root: bash cortex/tests/publish-check.test.sh
+# Run from the repository root: bash nexus/tests/publish-check.test.sh
 # Every case runs through run_case by name, which shellcheck cannot follow.
 # shellcheck disable=SC2329
 set -u
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
-CHECK="$ROOT/cortex/bin/cortex-publish-check.sh"
+CHECK="$ROOT/nexus/bin/nexus-publish-check.sh"
 
 # No inherited home, task or git configuration may reach a fixture: an
 # inherited core.hooksPath would run another task's hooks in fixture
 # repositories and would hide the hook this suite installs.
-unset FM_HOME FM_ROOT FM_TASK_ID FM_TASK_INBOX CORTEX_UPSTREAM_REF
+unset FM_HOME FM_ROOT FM_TASK_ID FM_TASK_INBOX NEXUS_UPSTREAM_REF
 for v in $(compgen -v GIT_CONFIG_); do unset "$v"; done
 # shellcheck source=tests/git-config-helpers.sh
 . "$ROOT/tests/git-config-helpers.sh"
-export GIT_AUTHOR_NAME='Cortex Tests' GIT_AUTHOR_EMAIL=tests@example.invalid
+export GIT_AUTHOR_NAME='Nexus Tests' GIT_AUTHOR_EMAIL=tests@example.invalid
 export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
 
 base=${TMPDIR:-/tmp}
 if [ "$(git -C "$base" rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   base=/tmp
 fi
-T=$(mktemp -d "$base/cortex-publish-test.XXXXXX") || exit 1
+T=$(mktemp -d "$base/nexus-publish-test.XXXXXX") || exit 1
 T=$(cd "$T" && pwd -P) || exit 1
 trap 'rm -rf "$T"' EXIT
 
@@ -190,7 +190,7 @@ upstream_history_and_merges() {
   git -C r add -A
   git -C r commit -qm 'upstream adds a mod link'
   git -C r checkout -q main
-  commit_file r cortex.txt 'cortex work'
+  commit_file r nexus.txt 'nexus work'
   git -C r merge -q --no-ff --no-edit upstream
   run_check -C r --private p base..main
   expect_rc 1
@@ -299,11 +299,11 @@ history_is_checked_per_commit() {
 public_mode_skips_the_deny_list() {
   make_repo r
   mkdir -p r/config
-  echo /no/such/folder > r/config/cortex-private
+  echo /no/such/folder > r/config/nexus-private
   commit_file r docs/a.md 'examplecorp'
   run_check -C r base..HEAD
   expect_rc 2
-  # The reason's wording is cortex-private-lib.sh's; private-pointer.test.sh pins it.
+  # The reason's wording is nexus-private-lib.sh's; private-pointer.test.sh pins it.
   expect_line '/no/such/folder'
   run_check -C r --public base..HEAD
   expect_rc 0
@@ -328,7 +328,7 @@ finds_the_private_layer_of_the_home() {
   make_private private
   P=$(cd private && pwd -P)
   mkdir -p home/config home/projects pool
-  printf '%s\n' "$P" > home/config/cortex-private
+  printf '%s\n' "$P" > home/config/nexus-private
   make_repo home/projects/dev
   git -C home/projects/dev worktree add -q --detach "$PWD/pool/slot"
   commit_file pool/slot docs/a.md 'examplecorp'
@@ -363,14 +363,14 @@ sample_hook_guards_a_push() {
   git -C dev remote add origin "$PWD/remote.git"
   # The remote already holds upstream's history, as the fork does.
   git -C dev push -q origin main || fail "seeding the remote"
-  mkdir -p dev/cortex/bin dev/cortex/hooks
-  cp "$CHECK" "$ROOT/cortex/bin/cortex-private-lib.sh" dev/cortex/bin/
-  cp "$ROOT/cortex/hooks/pre-push" dev/cortex/hooks/
-  git -C dev add cortex
+  mkdir -p dev/nexus/bin dev/nexus/hooks
+  cp "$CHECK" "$ROOT/nexus/bin/nexus-private-lib.sh" dev/nexus/bin/
+  cp "$ROOT/nexus/hooks/pre-push" dev/nexus/hooks/
+  git -C dev add nexus
   git -C dev commit -qm 'add the publish check'
-  # The one install command from cortex/docs/private-layer.md, run at the top level.
+  # The one install command from nexus/docs/private-layer.md, run at the top level.
   (cd dev && hook=$(git rev-parse --git-path hooks/pre-push) &&
-    if [ -e "$hook" ]; then echo "a pre-push hook already exists: $hook"; else mkdir -p "$(dirname "$hook")" && install -m 0755 cortex/hooks/pre-push "$hook"; fi) ||
+    if [ -e "$hook" ]; then echo "a pre-push hook already exists: $hook"; else mkdir -p "$(dirname "$hook")" && install -m 0755 nexus/hooks/pre-push "$hook"; fi) ||
     fail "install command"
   [ -x dev/.git/hooks/pre-push ] || fail "hook not installed"
   git -C dev push -q origin main > out 2>&1 || fail "a clean push was refused: $(cat out)"
@@ -379,7 +379,7 @@ sample_hook_guards_a_push() {
   commit_file dev data/secret-notes.md 'private'
   git -C dev push -q origin main > out 2>&1 && fail "a push of a private path went through"
   expect_line 'adds private path data/secret-notes.md'
-  expect_line 'cortex pre-push: refusing the push'
+  expect_line 'nexus pre-push: refusing the push'
   [ "$(git -C remote.git rev-parse main)" = "$pushed" ] || fail "the remote moved"
   git -C dev push -q origin HEAD:refs/heads/topic > out 2>&1 && fail "a new branch with a private path went through"
   expect_line 'adds private path data/secret-notes.md'
@@ -395,11 +395,11 @@ sample_hook_guards_a_push() {
   expect_line 'adds private path state/run.log'
 }
 
-cortex_files_pass_the_public_check() {
+nexus_files_pass_the_public_check() {
   git init -q -b main r
-  cp -R "$ROOT/cortex" r/cortex
+  cp -R "$ROOT/nexus" r/nexus
   git -C r add -A
-  git -C r commit -qm 'cortex files'
+  git -C r commit -qm 'nexus files'
   run_check -C r --public HEAD
   expect_rc 0
   expect_line 'ok: 1 commits checked'
@@ -419,7 +419,7 @@ for c in \
   finds_the_private_layer_of_the_home \
   usage_errors \
   sample_hook_guards_a_push \
-  cortex_files_pass_the_public_check; do
+  nexus_files_pass_the_public_check; do
   run_case "$c"
 done
 exit "$FAILED"

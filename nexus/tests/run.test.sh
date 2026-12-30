@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# cortex/tests/run.test.sh - cortex/tests/run.sh, the runner for every Cortex
+# nexus/tests/run.test.sh - nexus/tests/run.sh, the runner for every Nexus
 # test: what it runs, in which environment, what it reports and how it exits.
 #
-# Run from the repository root: bash cortex/tests/run.test.sh
+# Run from the repository root: bash nexus/tests/run.test.sh
 # Offline. Prints one line per case and exits non-zero when any case fails.
 #
 # Each case copies the runner into a disposable repository root in a temporary
 # folder, next to small fixture tests, and runs it there with the bash running
 # this file. The fixture tests write what they see to a file named by
-# CORTEX_TEST_FACTS, the one kind of setting the runner passes through.
+# NEXUS_TEST_FACTS, the one kind of setting the runner passes through.
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-RUNNER=$ROOT/cortex/tests/run.sh
+RUNNER=$ROOT/nexus/tests/run.sh
 
-TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-run-test.XXXXXX")
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/nexus-run-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
@@ -30,10 +30,10 @@ not_ok() {
 fixture_root() {
   local dir=$TMP_ROOT/$1 name
   shift
-  mkdir -p "$dir/cortex/tests"
-  cp "$RUNNER" "$dir/cortex/tests/run.sh"
+  mkdir -p "$dir/nexus/tests"
+  cp "$RUNNER" "$dir/nexus/tests/run.sh"
   for name in "$@"; do
-    fixture_test "$name" >"$dir/cortex/tests/$name.test.sh"
+    fixture_test "$name" >"$dir/nexus/tests/$name.test.sh"
   done
   printf '%s' "$dir"
 }
@@ -44,16 +44,16 @@ fixture_test() {
     alpha | beta | gamma)
       cat <<'EOF'
 #!/usr/bin/env bash
-facts=${CORTEX_TEST_FACTS:-/dev/null}
+facts=${NEXUS_TEST_FACTS:-/dev/null}
 name=$(basename "$0" .test.sh)
 {
   printf '%s pwd=%s\n' "$name" "$(pwd -P)"
   printf '%s bash=%s\n' "$name" "$BASH_VERSION"
   printf '%s tmpdir=%s\n' "$name" "${TMPDIR-unset}"
   printf '%s tmpdir-entries=%s\n' "$name" "$(ls -A "${TMPDIR:-/nonexistent}" 2>/dev/null | wc -l | tr -d ' ')"
-  for var in FM_HOME FM_ROOT CORTEX_PRIVATE_DIR CORTEX_QUALITY_DIR GIT_DIR GIT_CONFIG_GLOBAL HERDR_ENV TMUX \
+  for var in FM_HOME FM_ROOT NEXUS_PRIVATE_DIR NEXUS_QUALITY_DIR GIT_DIR GIT_CONFIG_GLOBAL HERDR_ENV TMUX \
     ZELLIJ_SESSION_NAME TREEHOUSE_ROOT TASKS_AXI_FILE TERM_PROGRAM REX_SESSION CMUX_WORKSPACE_ID HC_SESSION \
-    CORTEX_TEST_FACTS RUN_TEST_KEEP; do
+    NEXUS_TEST_FACTS RUN_TEST_KEEP; do
     printf '%s %s=%s\n' "$name" "$var" "${!var-unset}"
   done
   if [ -t 0 ]; then echo "$name stdin=terminal"; elif read -r _; then echo "$name stdin=data"; else echo "$name stdin=empty"; fi
@@ -94,7 +94,7 @@ EOF
 trap 'kill "$pause" 2>/dev/null; exit 143' TERM
 sleep 60 &
 pause=$!
-printf 'started %s %s\n' "$$" "$pause" >"$CORTEX_TEST_FIFO"
+printf 'started %s %s\n' "$$" "$pause" >"$NEXUS_TEST_FIFO"
 wait "$pause"
 echo "ok - sleeping woke up"
 EOF
@@ -107,7 +107,7 @@ run_fixture() {
   local dir=$1
   shift
   RC=0
-  OUT=$("$BASH" "$dir/cortex/tests/run.sh" "$@" 2>"$TMP_ROOT/stderr") || RC=$?
+  OUT=$("$BASH" "$dir/nexus/tests/run.sh" "$@" 2>"$TMP_ROOT/stderr") || RC=$?
   ERR=$(cat "$TMP_ROOT/stderr")
 }
 
@@ -146,7 +146,7 @@ else
   ok "a failed file, a not ok line under exit 0 and a file without cases each fail the run"
 fi
 case $ERR in
-  *'--- output of cortex/tests/failing.test.sh ---'*'a diagnostic line'*'--- end of cortex/tests/failing.test.sh ---'*'--- output of cortex/tests/lying.test.sh ---'*'--- output of cortex/tests/silent.test.sh ---'*)
+  *'--- output of nexus/tests/failing.test.sh ---'*'a diagnostic line'*'--- end of nexus/tests/failing.test.sh ---'*'--- output of nexus/tests/lying.test.sh ---'*'--- output of nexus/tests/silent.test.sh ---'*)
     case $ERR in
       *'alpha one'*) not_ok "the output of each failed file, and only those, follows on stderr" "a passing file's output was printed: $ERR" ;;
       *) ok "the output of each failed file, and only those, follows on stderr" ;;
@@ -202,27 +202,27 @@ facts=$TMP_ROOT/facts.environment
 RC=0
 (
   cd "$TMP_ROOT" || exit 1
-  export FM_HOME=/nonexistent/home FM_ROOT=/nonexistent/root CORTEX_PRIVATE_DIR=/nonexistent/private
-  export CORTEX_QUALITY_DIR=/nonexistent/quality GIT_DIR=/nonexistent/git GIT_CONFIG_GLOBAL=/nonexistent/gitconfig
+  export FM_HOME=/nonexistent/home FM_ROOT=/nonexistent/root NEXUS_PRIVATE_DIR=/nonexistent/private
+  export NEXUS_QUALITY_DIR=/nonexistent/quality GIT_DIR=/nonexistent/git GIT_CONFIG_GLOBAL=/nonexistent/gitconfig
   export HERDR_ENV=1 TMUX=/nonexistent/tmux,1,0 ZELLIJ_SESSION_NAME=fixture TREEHOUSE_ROOT=/nonexistent/pool
   export TASKS_AXI_FILE=/nonexistent/backlog.md TERM_PROGRAM=fixture REX_SESSION=fixture
-  export CMUX_WORKSPACE_ID=fixture HC_SESSION=fixture RUN_TEST_KEEP=kept CORTEX_TEST_FACTS=$facts
-  echo "data on stdin" | "$BASH" "$dir/cortex/tests/run.sh" >/dev/null 2>&1
+  export CMUX_WORKSPACE_ID=fixture HC_SESSION=fixture RUN_TEST_KEEP=kept NEXUS_TEST_FACTS=$facts
+  echo "data on stdin" | "$BASH" "$dir/nexus/tests/run.sh" >/dev/null 2>&1
 ) || RC=$?
 fact() {  # <test> <name>: the value the fixture test recorded
   sed -n "s|^$1 $2=||p" "$facts"
 }
 problems=
-for var in FM_HOME FM_ROOT CORTEX_PRIVATE_DIR CORTEX_QUALITY_DIR GIT_DIR GIT_CONFIG_GLOBAL HERDR_ENV TMUX \
+for var in FM_HOME FM_ROOT NEXUS_PRIVATE_DIR NEXUS_QUALITY_DIR GIT_DIR GIT_CONFIG_GLOBAL HERDR_ENV TMUX \
   ZELLIJ_SESSION_NAME TREEHOUSE_ROOT TASKS_AXI_FILE TERM_PROGRAM REX_SESSION CMUX_WORKSPACE_ID HC_SESSION; do
   [ "$(fact alpha "$var")" = unset ] || problems="$problems $var=$(fact alpha "$var")"
 done
-if [ "$RC" -ne 0 ] || [ -n "$problems" ] || [ "$(fact alpha CORTEX_TEST_FACTS)" != "$facts" ] ||
+if [ "$RC" -ne 0 ] || [ -n "$problems" ] || [ "$(fact alpha NEXUS_TEST_FACTS)" != "$facts" ] ||
   [ "$(fact alpha RUN_TEST_KEEP)" != kept ]; then
-  not_ok "the variables that could reach a real home, session or repository are gone; CORTEX_TEST_ and the rest pass" \
+  not_ok "the variables that could reach a real home, session or repository are gone; NEXUS_TEST_ and the rest pass" \
     "exit $RC, still set:${problems:- none}, facts: $(tr '\n' ';' <"$facts")"
 else
-  ok "the variables that could reach a real home, session or repository are gone; CORTEX_TEST_ and the rest pass"
+  ok "the variables that could reach a real home, session or repository are gone; NEXUS_TEST_ and the rest pass"
 fi
 if [ "$(fact alpha pwd)" = "$dir" ] && [ "$(fact beta pwd)" = "$dir" ] && [ "$(fact alpha stdin)" = empty ] &&
   [ "$(fact alpha bash)" = "$BASH_VERSION" ]; then
@@ -243,9 +243,9 @@ fi
 # --- a named subset ---------------------------------------------------------------
 
 dir=$(fixture_root subset alpha beta gamma)
-run_fixture "$dir" gamma cortex/tests/alpha.test.sh
+run_fixture "$dir" gamma nexus/tests/alpha.test.sh
 first=$(printf '%s\n' "$OUT" | without_seconds)
-run_fixture "$dir" alpha.test.sh "$dir/cortex/tests/gamma.test.sh" alpha
+run_fixture "$dir" alpha.test.sh "$dir/nexus/tests/gamma.test.sh" alpha
 second=$(printf '%s\n' "$OUT" | without_seconds)
 expected='ok - alpha: 2 cases in Ns
 ok - gamma: 2 cases in Ns
@@ -267,8 +267,8 @@ fi
 run_fixture "$dir" --list beta
 listed=$OUT
 run_fixture "$dir" --list
-if [ "$listed" = cortex/tests/beta.test.sh ] &&
-  [ "$OUT" = "$(printf 'cortex/tests/alpha.test.sh\ncortex/tests/beta.test.sh\ncortex/tests/gamma.test.sh')" ]; then
+if [ "$listed" = nexus/tests/beta.test.sh ] &&
+  [ "$OUT" = "$(printf 'nexus/tests/alpha.test.sh\nnexus/tests/beta.test.sh\nnexus/tests/gamma.test.sh')" ]; then
   ok "--list prints the files that would run, as paths from the root"
 else
   not_ok "--list prints the files that would run, as paths from the root" "got: $listed / $OUT"
@@ -314,7 +314,7 @@ for jobs in 1 2; do
   fifo=$TMP_ROOT/fifo-$jobs
   mkfifo "$fifo"
   exec 3<>"$fifo"
-  CORTEX_TEST_FIFO=$fifo "$BASH" "$dir/cortex/tests/run.sh" --jobs "$jobs" >/dev/null 2>&1 &
+  NEXUS_TEST_FIFO=$fifo "$BASH" "$dir/nexus/tests/run.sh" --jobs "$jobs" >/dev/null 2>&1 &
   runner=$!
   word='' test_pid='' pause_pid=''
   read -r -t 30 -u 3 word test_pid pause_pid || true
@@ -337,11 +337,11 @@ done
 # --- this repository ------------------------------------------------------------------
 
 listed=$("$BASH" "$RUNNER" --list)
-expected=$(cd "$ROOT" && printf '%s\n' cortex/tests/*.test.sh | LC_ALL=C sort)
+expected=$(cd "$ROOT" && printf '%s\n' nexus/tests/*.test.sh | LC_ALL=C sort)
 if [ -n "$listed" ] && [ "$listed" = "$expected" ]; then
-  ok "in this repository it finds every cortex/tests/*.test.sh, this file included"
+  ok "in this repository it finds every nexus/tests/*.test.sh, this file included"
 else
-  not_ok "in this repository it finds every cortex/tests/*.test.sh, this file included" "listed: $listed"
+  not_ok "in this repository it finds every nexus/tests/*.test.sh, this file included" "listed: $listed"
 fi
 
 # not_executable <dir>: the *.test.sh files in <dir> without the executable
@@ -358,15 +358,15 @@ printf '#!/usr/bin/env bash\necho "ok - a"\n' >"$TMP_ROOT/modes/a.test.sh"
 cp "$TMP_ROOT/modes/a.test.sh" "$TMP_ROOT/modes/b.test.sh"
 chmod 755 "$TMP_ROOT/modes/a.test.sh"
 chmod 644 "$TMP_ROOT/modes/b.test.sh"
-found=$(not_executable "$ROOT/cortex/tests")
+found=$(not_executable "$ROOT/nexus/tests")
 if [ "$(not_executable "$TMP_ROOT/modes")" != b.test.sh ]; then
-  not_ok "every cortex/tests/*.test.sh is executable, so each runs alone as a program" \
+  not_ok "every nexus/tests/*.test.sh is executable, so each runs alone as a program" \
     "the check does not find a fixture test without the bit"
 elif [ -n "$found" ]; then
-  not_ok "every cortex/tests/*.test.sh is executable, so each runs alone as a program" \
+  not_ok "every nexus/tests/*.test.sh is executable, so each runs alone as a program" \
     "not executable: $(printf '%s' "$found" | tr '\n' ' ')"
 else
-  ok "every cortex/tests/*.test.sh is executable, so each runs alone as a program"
+  ok "every nexus/tests/*.test.sh is executable, so each runs alone as a program"
 fi
 
 [ "$FAILURES" -eq 0 ]

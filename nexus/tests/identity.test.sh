@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# cortex/tests/identity.test.sh - the identity layer: the landing page, the
+# nexus/tests/identity.test.sh - the identity layer: the landing page, the
 # compatibility table, an unchanged LICENSE and integration point IP2.
 #
-# Run from the repository root: bash cortex/tests/identity.test.sh
+# Run from the repository root: bash nexus/tests/identity.test.sh
 # Offline. Prints one line per case and exits non-zero when any case fails.
 #
 # The repository cases check this copy: the landing page and the compatibility
@@ -10,10 +10,10 @@
 # index reaches through it, LICENSE is byte-identical to upstream's, the IP2 marker line is in
 # AGENTS.md exactly once and opens its last section, and everything above it is
 # upstream's AGENTS.md unchanged, followed by the one blank line that separates
-# the Cortex section.
+# the Nexus section.
 #
 # "Upstream's file" is the file in the newest upstream Firstmate commit this
-# history has integrated, which cortex/tests/parity-lib.sh finds from history
+# history has integrated, which nexus/tests/parity-lib.sh finds from history
 # alone, so no remote is needed and the reference follows every integration.
 # A shallow clone hides it, and the cases that need the reference then fail
 # rather than pass.
@@ -24,12 +24,12 @@
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-# shellcheck source=cortex/tests/parity-lib.sh
-. "$ROOT/cortex/tests/parity-lib.sh"
-MARKER_TEXT='cortex:IP2'
-MARKER_LINE='<!-- cortex:IP2 - keep this section last -->'
+# shellcheck source=nexus/tests/parity-lib.sh
+. "$ROOT/nexus/tests/parity-lib.sh"
+MARKER_TEXT='nexus:IP2'
+MARKER_LINE='<!-- nexus:IP2 - keep this section last -->'
 
-TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-identity-test.XXXXXX")
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/nexus-identity-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
@@ -80,12 +80,12 @@ check_marker_once() {
   fi
   number=$(grep -nxF -- "$MARKER_LINE" "$agents" | cut -d: -f1)
   if ! sed -n "$((number + 1))p" "$agents" | grep -q '^## '; then
-    REASON="the line after the marker is not the Cortex section's heading"
+    REASON="the line after the marker is not the Nexus section's heading"
     return 1
   fi
   headings=$(tail -n "+$((number + 1))" "$agents" | grep -cE '^##? ')
   if [ "$headings" != 1 ]; then
-    REASON="$((headings - 1)) more section heading(s) follow the Cortex section, so it is not last"
+    REASON="$((headings - 1)) more section heading(s) follow the Nexus section, so it is not last"
     return 1
   fi
 }
@@ -113,12 +113,12 @@ check_above_marker() {
 # --- the repository ----------------------------------------------------------
 
 case_landing_page() {
-  local name="the landing page exists and points to the Cortex documentation and upstream"
+  local name="the landing page exists and points to the Nexus documentation and upstream"
   local page=$ROOT/.github/README.md
   if [ ! -s "$page" ]; then
     not_ok "$name" ".github/README.md is missing or empty"
-  elif ! grep -qF '(../cortex/README.md)' "$page"; then
-    not_ok "$name" ".github/README.md does not link to cortex/README.md"
+  elif ! grep -qF '(../nexus/README.md)' "$page"; then
+    not_ok "$name" ".github/README.md does not link to nexus/README.md"
   elif ! grep -qF 'https://github.com/kunchenguid/firstmate' "$page"; then
     not_ok "$name" ".github/README.md does not name upstream's repository"
   else
@@ -127,22 +127,22 @@ case_landing_page() {
 }
 
 # index_commands <index>: the launcher, and each script the index reaches as a
-# command of its own, whose cell is `cortex <name>` and nothing more. A script
+# command of its own, whose cell is `nexus <name>` and nothing more. A script
 # something else runs or sources is not listed.
 index_commands() {
   printf 'launcher\n'
   # shellcheck disable=SC2016  # backticks are Markdown in the index's rows
-  sed -n 's/^| \[`bin\/cortex-[a-z-]*\.sh`\]([^)]*) | `cortex \([a-z-]*\)` |$/\1/p' "$1"
+  sed -n 's/^| \[`bin\/nexus-[a-z-]*\.sh`\]([^)]*) | `nexus \([a-z-]*\)` |$/\1/p' "$1"
 }
 
 # check_landing_list <landing page> <index>: print each of those the landing
-# page's section "What Cortex adds" does not name. That list is a summary in
+# page's section "What Nexus adds" does not name. That list is a summary in
 # prose, and this is the one thing the index states that a summary can be
 # held to. A name is looked for as a word, in any case, a hyphen read as a
 # blank.
 check_landing_list() {
   local page=$1 index=$2 section name
-  section=$(awk '/^## / { inside = ($0 == "## What Cortex adds") } inside' "$page" \
+  section=$(awk '/^## / { inside = ($0 == "## What Nexus adds") } inside' "$page" \
     | tr '[:upper:]' '[:lower:]' | tr -- '-' ' ')
   index_commands "$index" | while IFS= read -r name; do
     printf '%s\n' "$section" | grep -q -w -e "$(printf '%s' "$name" | tr -- '-' ' ')" || printf '%s\n' "$name"
@@ -150,15 +150,15 @@ check_landing_list() {
 }
 
 case_landing_list() {
-  local name="the landing page's list names the launcher and every command the index reaches as cortex <name>"
-  local page=$ROOT/.github/README.md index=$ROOT/cortex/README.md missing broken
+  local name="the landing page's list names the launcher and every command the index reaches as nexus <name>"
+  local page=$ROOT/.github/README.md index=$ROOT/nexus/README.md missing broken
   missing=$(check_landing_list "$page" "$index" | tr '\n' ' ')
   # The same check on a copy of the page without the sentence that names the
   # doctor, to show that it rejects a list that leaves a command out.
   broken=$TMP_ROOT/landing-without-one-sentence.md
   grep -v -w -F 'doctor' "$page" > "$broken"
   if [ "$(index_commands "$index" | wc -l)" -lt 2 ]; then
-    not_ok "$name" "cortex/README.md reaches no script as cortex <name>, so nothing was checked"
+    not_ok "$name" "nexus/README.md reaches no script as nexus <name>, so nothing was checked"
   elif [ -n "$missing" ]; then
     not_ok "$name" ".github/README.md does not name: $missing"
   elif ! check_landing_list "$broken" "$index" | grep -q -x doctor; then
@@ -170,11 +170,11 @@ case_landing_list() {
 
 case_compatibility_table() {
   local name="the compatibility table exists"
-  local doc=$ROOT/cortex/docs/compatibility.md
+  local doc=$ROOT/nexus/docs/compatibility.md
   if [ ! -s "$doc" ]; then
-    not_ok "$name" "cortex/docs/compatibility.md is missing or empty"
+    not_ok "$name" "nexus/docs/compatibility.md is missing or empty"
   elif ! grep -qx '| Identifier | .* |' "$doc" || ! grep -qx '| --- | --- | --- |' "$doc"; then
-    not_ok "$name" "cortex/docs/compatibility.md has no identifier table"
+    not_ok "$name" "nexus/docs/compatibility.md has no identifier table"
   elif [ "$(grep -c '^| ' "$doc")" -lt 3 ]; then
     not_ok "$name" "the identifier table has no rows"
   else
@@ -227,8 +227,8 @@ fgit() {
   local dir=$1
   shift
   GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-    GIT_AUTHOR_NAME=cortex-test GIT_AUTHOR_EMAIL=cortex-test@example.invalid \
-    GIT_COMMITTER_NAME=cortex-test GIT_COMMITTER_EMAIL=cortex-test@example.invalid \
+    GIT_AUTHOR_NAME=nexus-test GIT_AUTHOR_EMAIL=nexus-test@example.invalid \
+    GIT_COMMITTER_NAME=nexus-test GIT_COMMITTER_EMAIL=nexus-test@example.invalid \
     git -C "$dir" -c core.hooksPath=/dev/null "$@"
 }
 
@@ -238,12 +238,12 @@ commit_all() {
 
 SECTION="
 $MARKER_LINE
-## Cortex
+## Nexus
 
 Fixture identity section."
 
-# make_fixture <name>: upstream commit U0 (AGENTS.md, LICENSE, no cortex/) on
-# branch upstream, then one Cortex commit on main that adds cortex/ and appends
+# make_fixture <name>: upstream commit U0 (AGENTS.md, LICENSE, no nexus/) on
+# branch upstream, then one Nexus commit on main that adds nexus/ and appends
 # the identity section. Prints the repository path.
 make_fixture() {
   local dir=$TMP_ROOT/$1
@@ -253,10 +253,10 @@ make_fixture() {
   printf 'MIT License\n\nCopyright (c) fixture\n' > "$dir/LICENSE"
   commit_all "$dir" "upstream 0"
   fgit "$dir" checkout -q -b main
-  mkdir -p "$dir/cortex"
-  printf 'x\n' > "$dir/cortex/README.md"
+  mkdir -p "$dir/nexus"
+  printf 'x\n' > "$dir/nexus/README.md"
   printf '%s\n' "$SECTION" >> "$dir/AGENTS.md"
-  commit_all "$dir" "cortex 1"
+  commit_all "$dir" "nexus 1"
   printf '%s\n' "$dir"
 }
 
@@ -281,7 +281,7 @@ expect_fails() {
 }
 
 case_fixture_passes() {
-  local name="fixture: a correct Cortex copy passes every check" dir up
+  local name="fixture: a correct Nexus copy passes every check" dir up
   dir=$(make_fixture pass)
   if ! find_upstream "$dir"; then
     not_ok "$name" "$REASON"
@@ -334,7 +334,7 @@ case_fixture_merge_moves_reference() {
 case_fixture_edit_above_marker() {
   local dir
   dir=$(make_fixture edited)
-  sed 's/^line 3$/line 3, edited by Cortex/' "$dir/AGENTS.md" > "$TMP_ROOT/agents.edited"
+  sed 's/^line 3$/line 3, edited by Nexus/' "$dir/AGENTS.md" > "$TMP_ROOT/agents.edited"
   cp "$TMP_ROOT/agents.edited" "$dir/AGENTS.md"
   commit_all "$dir" "edit upstream text"
   expect_fails "fixture: an edit above the marker is caught" check_above_marker "$dir" upstream
@@ -343,14 +343,14 @@ case_fixture_edit_above_marker() {
 case_fixture_section_not_last() {
   local dir
   dir=$(make_fixture not-last)
-  printf 'line 7, after the Cortex section\n' >> "$dir/AGENTS.md"
+  printf 'line 7, after the Nexus section\n' >> "$dir/AGENTS.md"
   commit_all "$dir" "text after the section"
   fgit "$dir" checkout -q upstream
-  printf 'line 7, after the Cortex section\n' >> "$dir/AGENTS.md"
+  printf 'line 7, after the Nexus section\n' >> "$dir/AGENTS.md"
   commit_all "$dir" "upstream appends"
   fgit "$dir" checkout -q main
   fgit "$dir" merge -q --no-edit -s ours upstream > /dev/null
-  expect_fails "fixture: upstream text placed after the Cortex section is caught" check_above_marker "$dir" upstream
+  expect_fails "fixture: upstream text placed after the Nexus section is caught" check_above_marker "$dir" upstream
 }
 
 case_fixture_marker_twice() {
@@ -361,12 +361,12 @@ case_fixture_marker_twice() {
   expect_fails "fixture: a second marker is caught" check_marker_once "$dir"
 }
 
-case_fixture_section_after_cortex() {
+case_fixture_section_after_nexus() {
   local dir
   dir=$(make_fixture after)
   printf '\n## Another section\n' >> "$dir/AGENTS.md"
-  commit_all "$dir" "a section after the Cortex section"
-  expect_fails "fixture: a section added after the Cortex section is caught" check_marker_once "$dir"
+  commit_all "$dir" "a section after the Nexus section"
+  expect_fails "fixture: a section added after the Nexus section is caught" check_marker_once "$dir"
 }
 
 case_fixture_license_edit() {
@@ -402,7 +402,7 @@ case_fixture_merge_moves_reference
 case_fixture_edit_above_marker
 case_fixture_section_not_last
 case_fixture_marker_twice
-case_fixture_section_after_cortex
+case_fixture_section_after_nexus
 case_fixture_license_edit
 case_fixture_shallow
 

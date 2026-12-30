@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# cortex/tests/provenance.test.sh - offline checks of the pstack provenance record.
+# nexus/tests/provenance.test.sh - offline checks of the pstack provenance record.
 #
-# Usage: bash cortex/tests/provenance.test.sh
+# Usage: bash nexus/tests/provenance.test.sh
 #
-# Checks cortex/provenance/pstack.json against the format that
-# cortex/docs/provenance.md owns: the record parses, has every required field
+# Checks nexus/provenance/pstack.json against the format that
+# nexus/docs/provenance.md owns: the record parses, has every required field
 # and no other, every hash is a full lowercase SHA-1, every local mapping is a
-# path under cortex/, "last integrated" is never ahead of "last reviewed", the
+# path under nexus/, "last integrated" is never ahead of "last reviewed", the
 # skill lists and the file mappings agree, the file is in jq's canonical layout,
 # and the notice file carries the license text whose blob the record names.
 # Each check is then run on copies of the record broken in one way, to show it
 # rejects what it guards and names the reason.
 #
 # Needs bash, jq and git. Reads no network and no upstream clone; the hand
-# verification against upstream is described in cortex/docs/provenance.md.
+# verification against upstream is described in nexus/docs/provenance.md.
 # Prints one "ok" or "not ok" line per case and exits non-zero on any failure.
 
 # shellcheck disable=SC2016 # The single-quoted programs are jq; jq, not the shell, expands their $names.
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-RECORD=$ROOT/cortex/provenance/pstack.json
+RECORD=$ROOT/nexus/provenance/pstack.json
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -97,7 +97,7 @@ check_hashes() {
 check_local() {
   jq_errors '
     [(.files[].local[]), (.adapted_behaviors[].local[])] | unique | .[]
-    | select(relpath and startswith("cortex/") | not) | "local mapping is not a path under cortex/: \(.)"' "$1"
+    | select(relpath and startswith("nexus/") | not) | "local mapping is not a path under nexus/: \(.)"' "$1"
 }
 
 check_integrated() {
@@ -218,7 +218,7 @@ OTHER=0123456789abcdef0123456789abcdef01234567
 accepts check_parse "the record parses as a JSON object"
 accepts check_fields "the record has every required field and no other"
 accepts check_hashes "every commit, tree and blob hash is a full lowercase SHA-1"
-accepts check_local "every local mapping is a path under cortex/"
+accepts check_local "every local mapping is a path under nexus/"
 accepts check_integrated "last integrated is not ahead of last reviewed"
 accepts check_lists "selected and excluded name each skill and principle once"
 accepts check_mappings "files and adapted behaviors name the same upstream-to-local mappings"
@@ -241,10 +241,10 @@ rejects check_hashes "blob of skills/architect/SKILL.md" "an abbreviated blob ha
   '.files[0].blob = "0c1a1338ff46"'
 rejects check_hashes "last_detected.tree" "an uppercase tree hash is rejected" \
   '.last_detected.tree |= ascii_upcase'
-rejects check_local "bin/fm-spawn.sh" "a local mapping outside cortex/ is rejected" \
+rejects check_local "bin/fm-spawn.sh" "a local mapping outside nexus/ is rejected" \
   '.files[0].local = ["bin/fm-spawn.sh"]'
-rejects check_local "cortex/../bin/x.sh" "a local mapping that climbs out of cortex/ is rejected" \
-  '.files[0].local = ["cortex/../bin/x.sh"]'
+rejects check_local "nexus/../bin/x.sh" "a local mapping that climbs out of nexus/ is rejected" \
+  '.files[0].local = ["nexus/../bin/x.sh"]'
 rejects check_integrated "is ahead of last_reviewed" "last integrated ahead of last reviewed is rejected" \
   ".last_integrated = {commit: \"$OTHER\", committed_at: \"2026-12-05T00:00:00Z\"}"
 rejects check_integrated "different committed_at" "last integrated naming the reviewed commit with another date is rejected" \
@@ -255,11 +255,11 @@ rejects check_lists "file inside an excluded skill" "a file entry under a skill 
   '.selected.skills |= map(if startswith("poteto-mode/") then "tdd/extra.md" else . end) | .selected.skills |= sort'
 rejects check_lists "not sorted" "an unsorted list is rejected" '.selected.principles |= reverse'
 rejects check_mappings "but no adapted behavior does" "a file mapping no behavior names is rejected" \
-  '.files[0].local += ["cortex/quality/zz.md"]'
+  '.files[0].local += ["nexus/quality/zz.md"]'
 rejects check_mappings "has no file entry" "a selected skill without a file entry is rejected" \
   '.selected.skills += ["zz"]'
 rejects check_mappings "is not inside a selected skill" "a file outside every selected skill is rejected" \
-  '.files += [{path: "skills/zz/SKILL.md", blob: .files[0].blob, local: ["cortex/quality/high.md"]}]'
+  '.files += [{path: "skills/zz/SKILL.md", blob: .files[0].blob, local: ["nexus/quality/high.md"]}]'
 rejects check_layout "layout jq . prints" "a record not in the layout jq . prints is rejected" '.' -c
 rejects check_notice "not the recorded" "a license blob the notice does not match is rejected" \
   ".license.blob = \"$OTHER\""

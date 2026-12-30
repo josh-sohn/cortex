@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# cortex-spawn-hook.sh - adds the quality section to a ship worker's instructions when the worker is first launched.
+# nexus-spawn-hook.sh - adds the quality section to a ship worker's instructions when the worker is first launched.
 #
 # Owns: integration point IP1, the one line in bin/fm-spawn.sh that runs this
 # script before the launch file is rendered; which launches get a quality
 # section; the launch refusal under the strict mode; and the record
-# <task-data>/quality.record. cortex/bin/cortex-quality.sh owns the mode, the
+# <task-data>/quality.record. nexus/bin/nexus-quality.sh owns the mode, the
 # level and the section text, and is called only through its documented
-# commands; cortex/bin/cortex-private-lib.sh owns the home's id.
-# cortex/docs/spawn-hook.md describes the behavior and how to turn it off;
+# commands; nexus/bin/nexus-private-lib.sh owns the home's id.
+# nexus/docs/spawn-hook.md describes the behavior and how to turn it off;
 # this header owns the arguments, the output and the record format.
 #
-# Usage: cortex-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id>
+# Usage: nexus-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id>
 #          --instructions <file> --task-data <dir> --mode <delivery-mode>
 #          --project <dir>
-#        cortex-spawn-hook.sh -h | --help
+#        nexus-spawn-hook.sh -h | --help
 #
 #   --kind          the launch kind: ship, scout or secondmate
 #   --relaunch      1 when a replacement agent is launched for an existing task
@@ -32,9 +32,9 @@
 #   1. Any kind but ship, and every relaunch: exits 0, having read no setting
 #      and written nothing. A relaunch reuses the instruction file as the
 #      first launch left it, so a section added then is still there.
-#   2. `cortex-quality.sh resolve` for this home and project. Mode off, which
+#   2. `nexus-quality.sh resolve` for this home and project. Mode off, which
 #      includes a home with no private layer: exits 0, silent, nothing written.
-#   3. `cortex-quality.sh declared` on the instruction file. The task's
+#   3. `nexus-quality.sh declared` on the instruction file. The task's
 #      level is the one its task text declares in the line
 #      `Quality: <low|standard|high> - <reason>`, raised to the minimum from
 #      step 2 when that is higher. With no such line, or with one that gives
@@ -44,11 +44,11 @@
 #   4. Strict mode, level high, and a delivery mode other than no-mistakes:
 #      the launch is refused and nothing is written. So is a launch whose
 #      <task-data>/quality.record is a folder: a record could not replace it.
-#   5. `cortex-quality.sh render` copies the level's text and the files it
+#   5. `nexus-quality.sh render` copies the level's text and the files it
 #      names into <task-data>/quality/, filled in, and appends the section
 #      `# Quality: <level>`, which names those copies: a worker's file tools
 #      are granted the task's data folder, not the code root's quality folder.
-#      `cortex-quality.sh check` later reads the copy of the level's text.
+#      `nexus-quality.sh check` later reads the copy of the level's text.
 #      When the file already holds a quality section, nothing is written and
 #      that section's level stands; a high one is refused as in step 4.
 #   6. When a section was added, writes <task-data>/quality.record.
@@ -81,16 +81,16 @@
 #
 # Environment:
 #   FM_HOME             the home being launched from (default: the repository
-#                       root above cortex/)
+#                       root above nexus/)
 #   FM_CONFIG_OVERRIDE  that home's config folder (default: $FM_HOME/config)
-#   CORTEX_PRIVATE_DIR, CORTEX_PRIVATE_POINTER, CORTEX_QUALITY_DIR
-#                       read by cortex-quality.sh, which owns them
+#   NEXUS_PRIVATE_DIR, NEXUS_PRIVATE_POINTER, NEXUS_QUALITY_DIR
+#                       read by nexus-quality.sh, which owns them
 #
 # This script starts no model, no agent, no watcher and no network request.
 set -eu
 export LC_ALL=C
 
-PROG=cortex-spawn-hook
+PROG=nexus-spawn-hook
 
 usage() {
   # The whole leading comment block, ending at the first non-comment line.
@@ -99,7 +99,7 @@ usage() {
 
 die_usage() {  # <message>
   echo "$PROG: $1" >&2
-  echo "usage: cortex-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id> --instructions <file> --task-data <dir> --mode <delivery-mode> --project <dir> (see --help)" >&2
+  echo "usage: nexus-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id> --instructions <file> --task-data <dir> --mode <delivery-mode> --project <dir> (see --help)" >&2
   exit 2
 }
 
@@ -166,11 +166,11 @@ esac
 
 HOOK_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CODE_ROOT=$(cd "$HOOK_DIR/../.." && pwd)
-QUALITY=$HOOK_DIR/cortex-quality.sh
+QUALITY=$HOOK_DIR/nexus-quality.sh
 [ -f "$QUALITY" ] || stop "missing $QUALITY, which decides the quality mode and level"
-PRIVATE_LIB=$HOOK_DIR/cortex-private-lib.sh
+PRIVATE_LIB=$HOOK_DIR/nexus-private-lib.sh
 [ -f "$PRIVATE_LIB" ] || stop "missing $PRIVATE_LIB, which reads this home's id"
-# shellcheck source=cortex/bin/cortex-private-lib.sh
+# shellcheck source=nexus/bin/nexus-private-lib.sh
 . "$PRIVATE_LIB"
 
 # The quality script finds the private layer through the home, so both must
@@ -178,7 +178,7 @@ PRIVATE_LIB=$HOOK_DIR/cortex-private-lib.sh
 FM_HOME=${FM_HOME:-$CODE_ROOT}
 export FM_HOME
 
-HOOK_TMP=$(mktemp -d "${TMPDIR:-/tmp}/cortex-spawn-hook.XXXXXX") \
+HOOK_TMP=$(mktemp -d "${TMPDIR:-/tmp}/nexus-spawn-hook.XXXXXX") \
   || stop "cannot create a temporary folder"
 
 # Runs one quality script command and sets Q_OUT to its output. A failure
@@ -188,8 +188,8 @@ quality() {  # <command> [args...]
   Q_OUT=$("$BASH" "$QUALITY" "$@" 2> "$HOOK_TMP/err") || rc=$?
   [ "$rc" -ne 0 ] || return 0
   reason=$(sed -n '1p' "$HOOK_TMP/err")
-  reason=${reason#cortex-quality: }
-  stop "${reason:-cortex-quality.sh $1 failed with status $rc}"
+  reason=${reason#nexus-quality: }
+  stop "${reason:-nexus-quality.sh $1 failed with status $rc}"
 }
 
 # The value of the first <key>= line of the last quality output.
@@ -210,7 +210,7 @@ level_rank() {  # <level>
 # strict mode. Called only while this run has written nothing.
 strict_gate() {  # <level> <why>
   [ "$QMODE" = strict ] && [ "$1" = high ] && [ "$MODE" != no-mistakes ] || return 0
-  stop "quality mode strict ($QSOURCE) refuses a high-risk task in delivery mode ${MODE:-none}, which does not run the validation pipeline; this task is high because $2. Launch it with --mode no-mistakes from a brief scaffolded for that mode, or correct the level as cortex/docs/spawn-hook.md describes"
+  stop "quality mode strict ($QSOURCE) refuses a high-risk task in delivery mode ${MODE:-none}, which does not run the validation pipeline; this task is high because $2. Launch it with --mode no-mistakes from a brief scaffolded for that mode, or correct the level as nexus/docs/spawn-hook.md describes"
 }
 
 # --- 2. the mode ------------------------------------------------------------
@@ -219,9 +219,9 @@ PROJECT_NAME=$(basename "$PROJECT")
 # HOME_ID is empty, with HOME_ID_ERROR set, when the home's marker cannot be
 # trusted. That stops the launch only once a quality.conf is known to exist.
 HOME_ID_ERROR=''
-cortex_private_home_id "$FM_HOME" \
-  || HOME_ID_ERROR="$CORTEX_PRIVATE_LIB_REASON, so this home's id cannot be trusted"
-HOME_ID=$CORTEX_PRIVATE_LIB_HOME_ID
+nexus_private_home_id "$FM_HOME" \
+  || HOME_ID_ERROR="$NEXUS_PRIVATE_LIB_REASON, so this home's id cannot be trusted"
+HOME_ID=$NEXUS_PRIVATE_LIB_HOME_ID
 if [ -n "$HOME_ID" ]; then
   quality resolve --home-id "$HOME_ID" --project "$PROJECT_NAME"
 else
@@ -238,7 +238,7 @@ esac
 case $QMODE in
   off) exit 0 ;;
   auto|strict) ;;
-  *) stop "cortex-quality.sh resolve printed no usable mode (found '${QMODE}')" ;;
+  *) stop "nexus-quality.sh resolve printed no usable mode (found '${QMODE}')" ;;
 esac
 
 # --- 3. the level -----------------------------------------------------------
@@ -248,7 +248,7 @@ SCOPE=$(q_value scope)
 DECLARED=$(q_value declared)
 REASON=$(q_value reason)
 [ "$(level_rank "$QMIN")" -gt 0 ] \
-  || stop "cortex-quality.sh resolve printed no usable minimum (found '${QMIN}')"
+  || stop "nexus-quality.sh resolve printed no usable minimum (found '${QMIN}')"
 
 # The level is the one the task text declares, with its reason. Whoever wrote
 # the task knows what it touches, and no word of the task text is read for the
@@ -272,7 +272,7 @@ elif [ -z "$REASON" ]; then
 fi
 [ -z "$FOUND" ] || stop "quality mode $QMODE ($QSOURCE) takes a ship task's level from one line of its task text, 'Quality: <low|standard|high> - <reason>', and $FOUND. low: typographical changes, documentation, formatting, nonfunctional cleanup; standard: localized bug fixes, ordinary feature development, isolated business logic, routine refactoring, local UI behavior; high: authentication, authorization, financial calculations, payments, data migrations, schema changes, concurrency, distributed processing, retry behavior, idempotency, cache invalidation, public API contracts, shared infrastructure, production deployment, potential data loss. When unsure between two, take the higher. $FIX and launch again"
 [ "$(level_rank "$DECLARED")" -gt 0 ] \
-  || stop "cortex-quality.sh declared printed no usable level (found '${DECLARED}')"
+  || stop "nexus-quality.sh declared printed no usable level (found '${DECLARED}')"
 
 # Why the level is what it is, for the output line and a refusal.
 LEVEL=$DECLARED
@@ -306,7 +306,7 @@ case $RENDER in
     [ "$EFFECTIVE" = "$LEVEL" ] \
       || SUMMARY="$SUMMARY; this launch would choose $LEVEL because $WHY - remove that section from $INSTRUCTIONS to have it rendered again"
     ;;
-  *) stop "cortex-quality.sh render reported '${RENDER}' for level $LEVEL" ;;
+  *) stop "nexus-quality.sh render reported '${RENDER}' for level $LEVEL" ;;
 esac
 
 # --- 6. the record ----------------------------------------------------------

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# cortex/tests/harnesses.test.sh - cortex/docs/harnesses.md labels every part Cortex holds for each harness, and claims no live run that is not listed.
+# nexus/tests/harnesses.test.sh - nexus/docs/harnesses.md labels every part Nexus holds for each harness, and claims no live run that is not listed.
 #
-# Run from the repository root: bash cortex/tests/harnesses.test.sh
+# Run from the repository root: bash nexus/tests/harnesses.test.sh
 # Offline. It reads the page and runs none of the parts.
 #
 # The page holds labelled tables: a table with the columns Claude Code, Pi
@@ -12,10 +12,10 @@
 #     name is lowercase letters, digits and dashes, used once on the page;
 #   - labels: each harness cell is exactly one of the five labels, followed
 #     by at most one of the three words, as `<label>` or `<label>, <word>`;
-#   - parts: the Parts column links every file under cortex/bin/,
-#     cortex/hooks/, cortex/quality/ and cortex/integration-points/, and
-#     every workflow and skill on PARITY_OUTSIDE (cortex/tests/parity-lib.sh),
-#     the one list of the files Cortex adds outside cortex/, so a part cannot
+#   - parts: the Parts column links every file under nexus/bin/,
+#     nexus/hooks/, nexus/quality/ and nexus/integration-points/, and
+#     every workflow and skill on PARITY_OUTSIDE (nexus/tests/parity-lib.sh),
+#     the one list of the files Nexus adds outside nexus/, so a part cannot
 #     be added without a row;
 #   - evidence: a row with an `automated test` or `simulated test` cell
 #     links, in its Evidence column, a test file that exists;
@@ -25,18 +25,18 @@
 # Each check then runs on a page or a tree broken in one way, to show that it
 # rejects what it guards. The page's links are not checked here: upstream's
 # documentation check does that for every classified page, and
-# cortex/tests/documentation-inventory.test.sh runs it.
+# nexus/tests/documentation-inventory.test.sh runs it.
 # Prints one line per case and exits non-zero when any case fails.
 
 # shellcheck disable=SC2016 # The sed programs and fixture lines hold literal backticks.
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-# shellcheck source=cortex/tests/parity-lib.sh
-. "$ROOT/cortex/tests/parity-lib.sh"
-PAGE=$ROOT/cortex/docs/harnesses.md
+# shellcheck source=nexus/tests/parity-lib.sh
+. "$ROOT/nexus/tests/parity-lib.sh"
+PAGE=$ROOT/nexus/docs/harnesses.md
 
-TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-harnesses-test.XXXXXX")
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/nexus-harnesses-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
@@ -109,15 +109,15 @@ parse() {
 }
 
 # link_targets: the targets of the markdown links on standard input, as paths
-# from the repository root. The page lives in cortex/docs/, so `../x` is
-# cortex/x and `../../x` is x. A link to a heading alone is dropped.
+# from the repository root. The page lives in nexus/docs/, so `../x` is
+# nexus/x and `../../x` is x. A link to a heading alone is dropped.
 link_targets() {
   grep -o -E '\]\([^)]+\)' | sed -e 's/^](//' -e 's/)$//' -e 's/#.*$//' | while IFS= read -r target; do
     case $target in
       '' | *://*) ;;
       ../../*) printf '%s\n' "${target#../../}" ;;
-      ../*) printf 'cortex/%s\n' "${target#../}" ;;
-      *) printf 'cortex/docs/%s\n' "$target" ;;
+      ../*) printf 'nexus/%s\n' "${target#../}" ;;
+      *) printf 'nexus/docs/%s\n' "$target" ;;
     esac
   done
 }
@@ -151,8 +151,8 @@ check_labels() {
 # a path from the root.
 required_parts() {
   local root=$1 outside=$2 part
-  for part in "$root"/cortex/bin/* "$root"/cortex/hooks/* "$root"/cortex/quality/* \
-    "$root"/cortex/integration-points/*; do
+  for part in "$root"/nexus/bin/* "$root"/nexus/hooks/* "$root"/nexus/quality/* \
+    "$root"/nexus/integration-points/*; do
     [ -f "$part" ] || continue
     printf '%s\n' "${part#"$root"/}"
   done
@@ -171,7 +171,7 @@ EOF
 check_parts() {
   local page=$1 root=${2:-$ROOT} outside=${3-$PARITY_OUTSIDE} linked part
   linked=$(parse "$page" | awk -F'|' '$1 == "row" { print $8 }' | link_targets | sort -u)
-  [ -n "$(required_parts "$root" "$outside")" ] || { printf 'no part of Cortex was found under %s\n' "$root"; return; }
+  [ -n "$(required_parts "$root" "$outside")" ] || { printf 'no part of Nexus was found under %s\n' "$root"; return; }
   while IFS= read -r part; do
     printf '%s\n' "$linked" | grep -q -x -F -e "$part" || printf '%s has no row\n' "$part"
   done <<EOF
@@ -284,51 +284,51 @@ with_live_run() {
 
 # --- the page as it is ------------------------------------------------------------
 
-[ -f "$PAGE" ] || { fail "the page exists" "cortex/docs/harnesses.md is missing"; printf '1 case(s) failed\n'; exit 1; }
+[ -f "$PAGE" ] || { fail "the page exists" "nexus/docs/harnesses.md is missing"; printf '1 case(s) failed\n'; exit 1; }
 
 expect_clean "every labelled table has the three harness columns, an Evidence column and one name per row" check_shape "$PAGE"
 expect_clean "every harness cell holds one label and at most one of the three words" check_labels "$PAGE"
-expect_clean "every script, hook, quality file, integration point, workflow and skill Cortex holds has a row" check_parts "$PAGE"
+expect_clean "every script, hook, quality file, integration point, workflow and skill Nexus holds has a row" check_parts "$PAGE"
 expect_clean "every row labelled as tested names a test that exists" check_evidence "$PAGE"
 expect_clean "every cell labelled live test has a live run that names its harness and its row" check_live "$PAGE"
 
 # --- parts: a part cannot exist without a row ------------------------------------
 
 edited '/^| `doctor` /d'
-rejects "a script whose row is removed is rejected" "cortex/bin/cortex-doctor.sh has no row" check_parts "$COPY"
-edited 's| \[`bin/cortex-provenance-lib.sh`\]([^)]*)||'
-rejects "a sourced library left out of its row is rejected" "cortex/bin/cortex-provenance-lib.sh has no row" check_parts "$COPY"
+rejects "a script whose row is removed is rejected" "nexus/bin/nexus-doctor.sh has no row" check_parts "$COPY"
+edited 's| \[`bin/nexus-provenance-lib.sh`\]([^)]*)||'
+rejects "a sourced library left out of its row is rejected" "nexus/bin/nexus-provenance-lib.sh has no row" check_parts "$COPY"
 edited 's|\[`integration-points/IP5`\]([^)]*)|its integration point|'
-rejects "an integration point named without its link is rejected" "cortex/integration-points/IP5 has no row" check_parts "$COPY"
-edited 's|, \[`cortex-sync-pstack.yml`\]([^)]*)||'
-rejects "a workflow left out is rejected" ".github/workflows/cortex-sync-pstack.yml has no row" check_parts "$COPY"
+rejects "an integration point named without its link is rejected" "nexus/integration-points/IP5 has no row" check_parts "$COPY"
+edited 's|, \[`nexus-sync-pstack.yml`\]([^)]*)||'
+rejects "a workflow left out is rejected" ".github/workflows/nexus-sync-pstack.yml has no row" check_parts "$COPY"
 
 # A tree that holds one new part of each kind beside nothing else: the page
 # as it is has no row for any of them.
 NEW=$TMP_ROOT/new-parts
-mkdir -p "$NEW/cortex/bin" "$NEW/cortex/hooks" "$NEW/cortex/quality" "$NEW/cortex/integration-points" \
-  "$NEW/.github/workflows" "$NEW/.agents/skills/newskill" "$NEW/cortex/docs"
-: > "$NEW/cortex/bin/cortex-new.sh"
-: > "$NEW/cortex/bin/cortex-new-lib.sh"
-: > "$NEW/cortex/hooks/post-merge"
-: > "$NEW/cortex/quality/extra.md"
-: > "$NEW/cortex/integration-points/IP9"
-: > "$NEW/.github/workflows/cortex-new.yml"
+mkdir -p "$NEW/nexus/bin" "$NEW/nexus/hooks" "$NEW/nexus/quality" "$NEW/nexus/integration-points" \
+  "$NEW/.github/workflows" "$NEW/.agents/skills/newskill" "$NEW/nexus/docs"
+: > "$NEW/nexus/bin/nexus-new.sh"
+: > "$NEW/nexus/bin/nexus-new-lib.sh"
+: > "$NEW/nexus/hooks/post-merge"
+: > "$NEW/nexus/quality/extra.md"
+: > "$NEW/nexus/integration-points/IP9"
+: > "$NEW/.github/workflows/nexus-new.yml"
 : > "$NEW/.agents/skills/newskill/SKILL.md"
 : > "$NEW/.github/NOTES.md"
 NEW_OUTSIDE='.agents/skills/newskill/SKILL.md
 .github/NOTES.md
-.github/workflows/cortex-new.yml'
-rejects "a new script without a row is rejected" "cortex/bin/cortex-new.sh has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
-rejects "a new sourced library without a row is rejected" "cortex/bin/cortex-new-lib.sh has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
-rejects "a new hook without a row is rejected" "cortex/hooks/post-merge has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
-rejects "a new quality file without a row is rejected" "cortex/quality/extra.md has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
-rejects "a new integration point without a row is rejected" "cortex/integration-points/IP9 has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
-rejects "a new workflow without a row is rejected" ".github/workflows/cortex-new.yml has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
+.github/workflows/nexus-new.yml'
+rejects "a new script without a row is rejected" "nexus/bin/nexus-new.sh has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
+rejects "a new sourced library without a row is rejected" "nexus/bin/nexus-new-lib.sh has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
+rejects "a new hook without a row is rejected" "nexus/hooks/post-merge has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
+rejects "a new quality file without a row is rejected" "nexus/quality/extra.md has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
+rejects "a new integration point without a row is rejected" "nexus/integration-points/IP9 has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
+rejects "a new workflow without a row is rejected" ".github/workflows/nexus-new.yml has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
 rejects "a new skill without a row is rejected" ".agents/skills/newskill/SKILL.md has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
 case "$(check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE")" in
-  *NOTES.md*) fail "a new prose file outside cortex/ needs no row" "it was asked for" ;;
-  *) pass "a new prose file outside cortex/ needs no row" ;;
+  *NOTES.md*) fail "a new prose file outside nexus/ needs no row" "it was asked for" ;;
+  *) pass "a new prose file outside nexus/ needs no row" ;;
 esac
 
 # A page that gives each of those a row is accepted for that tree.
@@ -336,16 +336,16 @@ FIXTURE_PAGE=$TMP_ROOT/fixture-page.md
 cat > "$FIXTURE_PAGE" <<'EOF'
 | Row | Parts | Claude Code | Pi | Codex CLI | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| `scripts` | [a](../bin/cortex-new.sh), [b](../bin/cortex-new-lib.sh), [c](../hooks/post-merge) | automated test | automated test | automated test | [t](../tests/new.test.sh) |
-| `rest` | [d](../quality/extra.md), [e](../integration-points/IP9), [f](../../.github/workflows/cortex-new.yml), [g](../../.agents/skills/newskill/SKILL.md) | static inspection | static inspection, absent | untested assumption, advisory | the code |
+| `scripts` | [a](../bin/nexus-new.sh), [b](../bin/nexus-new-lib.sh), [c](../hooks/post-merge) | automated test | automated test | automated test | [t](../tests/new.test.sh) |
+| `rest` | [d](../quality/extra.md), [e](../integration-points/IP9), [f](../../.github/workflows/nexus-new.yml), [g](../../.agents/skills/newskill/SKILL.md) | static inspection | static inspection, absent | untested assumption, advisory | the code |
 
 | Harness | Version | Date | Rows |
 | --- | --- | --- | --- |
 EOF
-mkdir -p "$NEW/cortex/tests"
-: > "$NEW/cortex/tests/new.test.sh"
+mkdir -p "$NEW/nexus/tests"
+: > "$NEW/nexus/tests/new.test.sh"
 expect_clean "a page that links every part of a tree is accepted for it" check_parts "$FIXTURE_PAGE" "$NEW" "$NEW_OUTSIDE"
-rejects "a tree with no part of Cortex is not taken for a complete page" "no part of Cortex was found" \
+rejects "a tree with no part of Nexus is not taken for a complete page" "no part of Nexus was found" \
   check_parts "$FIXTURE_PAGE" "$TMP_ROOT/nowhere" ''
 
 # --- labels: one of the five, and at most one of the three words ------------------

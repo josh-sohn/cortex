@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# cortex-private.sh - link and verify the private layer for one home, and apply the switches it gives that home.
+# nexus-private.sh - link and verify the private layer for one home, and apply the switches it gives that home.
 #
 # Owns: the home's pointer file, the private skill links in that home's
 # .agents/skills/, the matching lines in that repository store's local
 # exclude file, and the creation of the presence switches the private folder's
-# flags file gives the home. cortex/docs/private-layer.md owns the folder
+# flags file gives the home. nexus/docs/private-layer.md owns the folder
 # layout and the opt-in and opt-out procedure; this header owns the exact
 # mechanics and the format of skills.map and flags.
 #
 # Usage:
-#   cortex-private.sh link <home> [--private <dir>]
-#   cortex-private.sh verify <home>
-#   cortex-private.sh switches <home> [--apply]
-#   cortex-private.sh --help
+#   nexus-private.sh link <home> [--private <dir>]
+#   nexus-private.sh verify <home>
+#   nexus-private.sh switches <home> [--apply]
+#   nexus-private.sh --help
 #
-# The pointer is <home>/config/cortex-private, read through
-# cortex-private-lib.sh, which owns what it must hold and which folder it may
+# The pointer is <home>/config/nexus-private, read through
+# nexus-private-lib.sh, which owns what it must hold and which folder it may
 # name. A home without it has no private layer.
 #
 # The home id is `main`, or the id a second mate's home carries in its
-# .fm-secondmate-home marker; cortex-private-lib.sh owns that rule too.
+# .fm-secondmate-home marker; nexus-private-lib.sh owns that rule too.
 # skills.map in the private folder gives each home id its skills, and flags
 # gives each home id its switches, both one home per line:
 #
@@ -70,13 +70,13 @@
 #   switch is refused it creates none.
 #   It stops before creating anything when the home has no pointer, when the
 #   home is not the top level of a git working copy, or when its bin/ or
-#   cortex/bin/ differs from its commit, because the answers below are read
+#   nexus/bin/ differs from its commit, because the answers below are read
 #   from that code. A switch is refused when:
 #     - the home is a second mate's and its own bin/fm-config-inherit-lib.sh
 #       lists config/<name> among the settings the primary mirrors into it: a
 #       file made there is overwritten or removed, so it belongs in the primary;
 #     - the home's code does not treat config/<name> as a switch. It does when
-#       a tracked script under bin/ or cortex/bin/ tests that file for
+#       a tracked script under bin/ or nexus/bin/ tests that file for
 #       existence with -e or -f, as in [ -e "$CONFIG/<name>" ], directly or
 #       through a variable the same script gives that path, and no line that
 #       is not a comment uses the path in any other way than such a test, a
@@ -88,8 +88,8 @@
 #       (-s, -d, -r, -w, -x, and -L or -h without the negation) and any line
 #       that opens the path may ask for more than an empty regular file;
 #     - <home>/config/<name> exists and is not an empty regular file;
-#     - the home would hold both supervision-handoff-ack and cortex-error-pause
-#       while its cortex/bin/cortex-error-pause-lib.sh sets no
+#     - the home would hold both supervision-handoff-ack and nexus-error-pause
+#       while its nexus/bin/nexus-error-pause-lib.sh sets no
 #       FM_SUPERVISION_HANDOFF_RETRY_SECONDS: without that line the retry of
 #       the first undoes the growing pause of the second.
 #   A home that already holds both of those, made by hand, gets a warning line
@@ -99,17 +99,17 @@
 # configuration error.
 set -u
 
-PROG=cortex-private.sh
-POINTER_REL=config/cortex-private
+PROG=nexus-private.sh
+POINTER_REL=config/nexus-private
 NAME_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-if [ ! -f "$SCRIPT_DIR/cortex-private-lib.sh" ]; then
-  echo "$PROG: missing $SCRIPT_DIR/cortex-private-lib.sh, which reads the pointer and the home id" >&2
+if [ ! -f "$SCRIPT_DIR/nexus-private-lib.sh" ]; then
+  echo "$PROG: missing $SCRIPT_DIR/nexus-private-lib.sh, which reads the pointer and the home id" >&2
   exit 2
 fi
-# shellcheck source=cortex/bin/cortex-private-lib.sh
-. "$SCRIPT_DIR/cortex-private-lib.sh"
+# shellcheck source=nexus/bin/nexus-private-lib.sh
+. "$SCRIPT_DIR/nexus-private-lib.sh"
 
 usage() {
   sed -n '2,/^set -u$/{/^set -u$/d;s/^# \{0,1\}//;p;}' "${BASH_SOURCE[0]}"
@@ -136,8 +136,8 @@ physical_dir() {
 # home_id <home>: set HOME_ID through the library, or stop: a home whose id
 # cannot be trusted is given no skills and no pointer.
 home_id() {
-  cortex_private_home_id "$1" || die "$CORTEX_PRIVATE_LIB_REASON; refusing to guess this home's id"
-  HOME_ID=$CORTEX_PRIVATE_LIB_HOME_ID
+  nexus_private_home_id "$1" || die "$NEXUS_PRIVATE_LIB_REASON; refusing to guess this home's id"
+  HOME_ID=$NEXUS_PRIVATE_LIB_HOME_ID
 }
 
 # map_names <file> <home-id> <noun>: print the names the file gives the home,
@@ -282,11 +282,11 @@ cmd_link() {
   home_id "$home"
 
   # The folder the pointer records may be gone: link re-points from it.
-  cortex_private_read "$home/$POINTER_REL" || old_status=$?
+  nexus_private_read "$home/$POINTER_REL" || old_status=$?
   case "$old_status" in
-    0) old=$CORTEX_PRIVATE_LIB_PATH ;;
+    0) old=$NEXUS_PRIVATE_LIB_PATH ;;
     3) old= ;;
-    *) die "$CORTEX_PRIVATE_LIB_REASON; refusing to write the pointer" ;;
+    *) die "$NEXUS_PRIVATE_LIB_REASON; refusing to write the pointer" ;;
   esac
 
   if [ -n "$private_arg" ]; then
@@ -296,7 +296,7 @@ cmd_link() {
   else
     die "no private folder: pass --private <dir> (the home has no pointer yet)"
   fi
-  cortex_private_folder_check "$private" || die "$CORTEX_PRIVATE_LIB_REASON; refusing to write the pointer"
+  nexus_private_folder_check "$private" || die "$NEXUS_PRIVATE_LIB_REASON; refusing to write the pointer"
   [ -d "$private/skills" ] || die "$private has no skills/ directory"
   names=$(map_skills "$private" "$HOME_ID") || exit 2
 
@@ -374,7 +374,7 @@ EOF
   [ -n "$names" ] || echo "$PROG: the map gives home id $HOME_ID no skills"
   if [ "$old" != "$private" ]; then
     mkdir -p "$home/config" || die "cannot create $home/config"
-    t=$(mktemp "$home/config/.cortex-private.XXXXXX") || die "cannot write in $home/config"
+    t=$(mktemp "$home/config/.nexus-private.XXXXXX") || die "cannot write in $home/config"
     if ! { printf '%s\n' "$private" > "$t" && mv -f -- "$t" "$home/$POINTER_REL"; }; then
       rm -f -- "$t"
       die "cannot write $home/$POINTER_REL"
@@ -407,10 +407,10 @@ cmd_verify() {
   home_id "$home"
   echo "$PROG: home $home (id $HOME_ID)"
 
-  cortex_private_resolve "$home/$POINTER_REL" || status=$?
+  nexus_private_resolve "$home/$POINTER_REL" || status=$?
   case "$status" in
     0)
-      msg=$CORTEX_PRIVATE_LIB_PATH
+      msg=$NEXUS_PRIVATE_LIB_PATH
       if names=$(map_skills "$msg" "$HOME_ID" 2>&1); then
         private=$msg
         echo "$PROG: pointer: resolves to $private"
@@ -422,7 +422,7 @@ cmd_verify() {
       ;;
     3) echo "$PROG: pointer: absent; this home has no private layer" ;;
     *)
-      echo "$PROG: pointer: does not resolve: $CORTEX_PRIVATE_LIB_REASON"
+      echo "$PROG: pointer: does not resolve: $NEXUS_PRIVATE_LIB_REASON"
       PROBLEMS=1
       ;;
   esac
@@ -497,8 +497,8 @@ report_git() {
 # The two switches that work together only in code that carries the change
 # named in the header, the file that carries it and the text that shows it.
 PAIR_A=supervision-handoff-ack
-PAIR_B=cortex-error-pause
-PAIR_CHANGE_FILE=cortex/bin/cortex-error-pause-lib.sh
+PAIR_B=nexus-error-pause
+PAIR_CHANGE_FILE=nexus/bin/nexus-error-pause-lib.sh
 PAIR_CHANGE_RE='^[^#]*FM_SUPERVISION_HANDOFF_RETRY_SECONDS='
 
 # How a script names a file directly inside a config folder: an expansion,
@@ -577,7 +577,7 @@ switch_read() {
       return 1
     fi
   done <<EOF
-$(code_lines "$home" "$path$NAME_END_RE" bin cortex/bin)
+$(code_lines "$home" "$path$NAME_END_RE" bin nexus/bin)
 EOF
   if [ "$tested" = 0 ]; then
     SWITCH_REASON="this home's code does not test config/$name for existence, so a file there switches nothing"
@@ -627,14 +627,14 @@ cmd_switches() {
   home=$(resolve_home "$home_arg") || exit 2
   home_id "$home"
 
-  cortex_private_resolve "$home/$POINTER_REL" || status=$?
+  nexus_private_resolve "$home/$POINTER_REL" || status=$?
   case "$status" in
-    0) private=$CORTEX_PRIVATE_LIB_PATH ;;
+    0) private=$NEXUS_PRIVATE_LIB_PATH ;;
     3)
       echo "$PROG: refused: $home has no private layer ($POINTER_REL is absent); nothing was created"
       exit 1
       ;;
-    *) die "$CORTEX_PRIVATE_LIB_REASON; refusing to create anything" ;;
+    *) die "$NEXUS_PRIVATE_LIB_REASON; refusing to create anything" ;;
   esac
   names=$(map_names "$private/flags" "$HOME_ID" switch) || exit 2
 
@@ -643,8 +643,8 @@ cmd_switches() {
     echo "$PROG: refused: $home is not a git working copy with a commit, so what its code reads cannot be established; nothing was created"
     exit 1
   fi
-  if ! git -C "$home" diff --quiet HEAD -- bin cortex/bin 2> /dev/null; then
-    echo "$PROG: refused: $home has uncommitted changes under bin/ or cortex/bin/, so its code is not that of commit $commit; nothing was created"
+  if ! git -C "$home" diff --quiet HEAD -- bin nexus/bin 2> /dev/null; then
+    echo "$PROG: refused: $home has uncommitted changes under bin/ or nexus/bin/, so its code is not that of commit $commit; nothing was created"
     exit 1
   fi
   echo "$PROG: home $home (id $HOME_ID), code $commit"

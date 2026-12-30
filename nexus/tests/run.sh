@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# cortex/tests/run.sh - run every Cortex test, or a named subset, each one alone
+# nexus/tests/run.sh - run every Nexus test, or a named subset, each one alone
 # in a clean environment, and say which failed.
 #
-# Usage: bash cortex/tests/run.sh [--jobs <n>] [<test>...]
-#        bash cortex/tests/run.sh --list [<test>...]
-#        bash cortex/tests/run.sh -h | --help
+# Usage: bash nexus/tests/run.sh [--jobs <n>] [<test>...]
+#        bash nexus/tests/run.sh --list [<test>...]
+#        bash nexus/tests/run.sh -h | --help
 #
 #   <test>      a test to run, named by its topic (doctor), its file name
-#               (doctor.test.sh) or its path (cortex/tests/doctor.test.sh).
-#               Without one, every cortex/tests/*.test.sh runs.
+#               (doctor.test.sh) or its path (nexus/tests/doctor.test.sh).
+#               Without one, every nexus/tests/*.test.sh runs.
 #   --jobs <n>  run up to <n> test files at the same time (default 1). Results
 #               are reported in the same order and form either way.
 #   --list      print the path of each test file that would run, and run none.
 #
-# This file is the one owner of "run every Cortex test". It runs each test file
+# This file is the one owner of "run every Nexus test". It runs each test file
 # as its own process, with the bash that runs this script, from the repository
 # root, with stdin closed and a fresh empty TMPDIR. Before the start it removes
 # every variable that could point a test at a real home, terminal session or
-# git repository: the families FM_, CORTEX_, GIT_, HERDR_, TMUX, ZELLIJ, REX_,
+# git repository: the families FM_, NEXUS_, GIT_, HERDR_, TMUX, ZELLIJ, REX_,
 # TREEHOUSE_, TASKS_AXI_, TERM_PROGRAM, CMUX_, HC_, PASEO_ and TERN_. Only
-# CORTEX_TEST_ settings, which are meant for the tests, pass through. Run it
+# NEXUS_TEST_ settings, which are meant for the tests, pass through. Run it
 # with /bin/bash to run every test under the stock macOS bash 3.2.
 #
 # A test file passes when it exits 0, prints at least one "ok" case line and
@@ -35,15 +35,15 @@
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P) || exit 1
-SCRIPT=$ROOT/cortex/tests/run.sh
+SCRIPT=$ROOT/nexus/tests/run.sh
 
 usage() {
   sed -n '2,${/^#/!q;p;}' "$SCRIPT" | sed 's/^# \{0,1\}//'
 }
 
 die_usage() {  # <message>
-  printf 'cortex/tests/run.sh: %s\n' "$1" >&2
-  echo "usage: bash cortex/tests/run.sh [--jobs <n>] [--list] [<test>...] (see --help)" >&2
+  printf 'nexus/tests/run.sh: %s\n' "$1" >&2
+  echo "usage: bash nexus/tests/run.sh [--jobs <n>] [--list] [<test>...] (see --help)" >&2
   exit 2
 }
 
@@ -74,7 +74,7 @@ esac
 ALL=()
 while IFS= read -r file; do
   [ -f "$file" ] && ALL+=("$file")
-done < <(printf '%s\n' "$ROOT"/cortex/tests/*.test.sh | LC_ALL=C sort)
+done < <(printf '%s\n' "$ROOT"/nexus/tests/*.test.sh | LC_ALL=C sort)
 
 topic_of() {  # <path or name>: the topic, without folder or .test.sh
   local name=${1##*/}
@@ -91,7 +91,7 @@ else
     for file in ${ALL[@]+"${ALL[@]}"}; do
       [ "$(topic_of "$file")" = "$(topic_of "$name")" ] && found=1
     done
-    [ "$found" -eq 1 ] || die_usage "no test named '$name' in cortex/tests/ (--list shows them)"
+    [ "$found" -eq 1 ] || die_usage "no test named '$name' in nexus/tests/ (--list shows them)"
   done
   for file in ${ALL[@]+"${ALL[@]}"}; do
     for name in "${NAMES[@]}"; do
@@ -104,7 +104,7 @@ else
 fi
 COUNT=${#TESTS[@]}
 if [ "$COUNT" -eq 0 ]; then
-  echo "cortex/tests/run.sh: no cortex/tests/*.test.sh found" >&2
+  echo "nexus/tests/run.sh: no nexus/tests/*.test.sh found" >&2
   exit 1
 fi
 
@@ -115,7 +115,7 @@ if [ "$LIST" -eq 1 ]; then
   exit 0
 fi
 
-RUN=$(mktemp -d "${TMPDIR:-/tmp}/cortex-tests.XXXXXX") || exit 1
+RUN=$(mktemp -d "${TMPDIR:-/tmp}/nexus-tests.XXXXXX") || exit 1
 RUNNING=' '
 stop_running() {
   local pid
@@ -131,8 +131,8 @@ clean_environment() {
   local name
   for name in $(compgen -v); do
     case $name in
-      CORTEX_TEST_*) ;;
-      FM_* | CORTEX_* | GIT_* | HERDR_* | TMUX* | ZELLIJ* | REX_* | TREEHOUSE_* | TASKS_AXI_* | \
+      NEXUS_TEST_*) ;;
+      FM_* | NEXUS_* | GIT_* | HERDR_* | TMUX* | ZELLIJ* | REX_* | TREEHOUSE_* | TASKS_AXI_* | \
         TERM_PROGRAM* | CMUX_* | HC_* | PASEO_* | TERN_*)
         unset "$name" 2>/dev/null || true
         ;;

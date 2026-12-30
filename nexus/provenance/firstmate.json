@@ -4,8 +4,8 @@
     "repository": "github.com/kunchenguid/firstmate",
     "branch": "main"
   },
-  "cortex": {
-    "repository": "github.com/josh-sohn/cortex",
+  "nexus": {
+    "repository": "github.com/josh-sohn/nexus",
     "branch": "main"
   }
 }

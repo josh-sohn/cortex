@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression tests for integration point IP5: the hooks in
 # bin/fm-tool-update-check.sh and the repeat test they load from
-# cortex/bin/cortex-update-notice-lib.sh, which decides whether the tool update
+# nexus/bin/nexus-update-notice-lib.sh, which decides whether the tool update
 # notice is news.
 #
 # The case these exist for: one pending update was announced again and again,
@@ -13,21 +13,21 @@
 # new pending version is announced, the first announcement reads exactly as it
 # always did, a home with nothing pending stays silent, and a new probe failure
 # is still reported the way it was before. The fix is opt-in per home: without
-# the presence flag config/cortex-update-notice-dedupe, or without the Cortex
+# the presence flag config/nexus-update-notice-dedupe, or without the Nexus
 # file, the check must behave exactly as upstream's, which the last cases show.
 #
 # Offline throughout: every remote is a bare repository in a temporary folder,
 # every home is temporary, and the watched command name cannot exist on a host.
 #
-# Run from the repository root: bash cortex/tests/update-notice-repeat.test.sh
+# Run from the repository root: bash nexus/tests/update-notice-repeat.test.sh
 set -u
 
 # shellcheck source=tests/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../tests/lib.sh"
 
 CHECK="$ROOT/bin/fm-tool-update-check.sh"
-CORTEX_LIB="$ROOT/cortex/bin/cortex-update-notice-lib.sh"
-TMP_ROOT=$(fm_test_tmproot cortex-update-notice)
+NEXUS_LIB="$ROOT/nexus/bin/nexus-update-notice-lib.sh"
+TMP_ROOT=$(fm_test_tmproot nexus-update-notice)
 
 # Exported at the top level, as upstream's suite does, because the fixture
 # builders run inside command substitutions and make commits of their own.
@@ -38,9 +38,9 @@ fm_git_identity fmtest fmtest@example.invalid
 unset FM_STATE_OVERRIDE FM_CONFIG_OVERRIDE FM_ROOT_OVERRIDE \
   FM_TOOL_UPDATE_NOW FM_TOOL_UPDATE_BUDGET_SECS FM_TOOL_UPDATE_PROBE_SECS
 
-FLAG=cortex-update-notice-dedupe
-TOOL=cortex-notice-fixture
-ABSENT=cortex-absent-notice-fixture
+FLAG=nexus-update-notice-dedupe
+TOOL=nexus-notice-fixture
+ABSENT=nexus-absent-notice-fixture
 
 # make_home <name>: a temporary home that has opted in to the fix with the
 # presence flag. make_plain_home makes one that has not.
@@ -242,24 +242,24 @@ test_the_first_announcement_of_an_update_is_unchanged() {
   run_check "$home" "$PATH" "$out"
   assert_equals "tool updates: $BEHIND_2" "$(cat "$out")" "the first announcement changed"
 
-  # Upstream's record keeps its own three lines; Cortex's state sits beside it.
+  # Upstream's record keeps its own three lines; Nexus's state sits beside it.
   assert_equals 3 "$(wc -l < "$home/state/.tool-updates" | tr -d ' ')" "upstream's record format changed"
-  assert_grep "held=$BEHIND_2" "$home/state/.tool-updates-cortex" "the Cortex record does not hold the pending update"
+  assert_grep "held=$BEHIND_2" "$home/state/.tool-updates-nexus" "the Nexus record does not hold the pending update"
 
-  # A home that announced its update before Cortex was added has only
+  # A home that announced its update before Nexus was added has only
   # upstream's record, which still counts, so it is not told again.
-  rm -f "$home/state/.tool-updates-cortex"
+  rm -f "$home/state/.tool-updates-nexus"
   run_check "$home" "$PATH" "$out"
   [ ! -s "$out" ] || fail "an update already announced under upstream's record was announced again: $(cat "$out")"
 
-  # The Cortex record counts only beside the upstream record it was written
+  # The Nexus record counts only beside the upstream record it was written
   # with: after a disarm removed upstream's record, the update is news again.
   status=0
   FM_HOME="$home" "$CHECK" disarm >/dev/null 2>&1 || status=$?
   expect_code 0 "$status" "disarm exit"
-  assert_present "$home/state/.tool-updates-cortex" "the fixture lost the Cortex record, so this proves nothing"
+  assert_present "$home/state/.tool-updates-nexus" "the fixture lost the Nexus record, so this proves nothing"
   run_check "$home" "$PATH" "$out"
-  assert_equals "tool updates: $BEHIND_2" "$(cat "$out")" "a Cortex record left from before the disarm suppressed the report"
+  assert_equals "tool updates: $BEHIND_2" "$(cat "$out")" "a Nexus record left from before the disarm suppressed the report"
 
   # With a probe failure in the same sweep, the line is still the whole finding
   # set in sweep order, and the record still holds that set uncut.
@@ -290,8 +290,8 @@ test_a_home_with_nothing_pending_stays_silent() {
     [ ! -s "$out" ] || fail "a home with nothing pending spoke on sweep $sweep: $(cat "$out")"
   done
   assert_grep 'fm-tool-updates-v1' "$home/state/.tool-updates" "the quiet sweep left no record"
-  assert_present "$home/state/.tool-updates-cortex" "the quiet sweep left no Cortex record"
-  assert_no_grep 'held=' "$home/state/.tool-updates-cortex" "a quiet sweep recorded a held finding"
+  assert_present "$home/state/.tool-updates-nexus" "the quiet sweep left no Nexus record"
+  assert_no_grep 'held=' "$home/state/.tool-updates-nexus" "a quiet sweep recorded a held finding"
 
   # A home whose pending update was installed goes quiet and stays quiet.
   home=$(make_home installed)
@@ -305,8 +305,8 @@ test_a_home_with_nothing_pending_stays_silent() {
     run_check "$home" "$PATH" "$out"
     [ ! -s "$out" ] || fail "a home whose update was installed spoke on sweep $sweep: $(cat "$out")"
   done
-  assert_present "$home/state/.tool-updates-cortex" "the installed sweep left no Cortex record"
-  assert_no_grep 'held=' "$home/state/.tool-updates-cortex" "an installed update is still held"
+  assert_present "$home/state/.tool-updates-nexus" "the installed sweep left no Nexus record"
+  assert_no_grep 'held=' "$home/state/.tool-updates-nexus" "an installed update is still held"
   pass "a home with nothing pending stays silent"
 }
 
@@ -391,19 +391,19 @@ flap_as_upstream() {
   done
 }
 
-test_without_the_cortex_file_the_check_behaves_as_upstream() {
+test_without_the_nexus_file_the_check_behaves_as_upstream() {
   local copy entry check home work bare
-  # The same bin/ through links, with no cortex/ beside it, in a home that has
-  # the opt-in flag: the hooks find no Cortex file, so nothing of Cortex may show
+  # The same bin/ through links, with no nexus/ beside it, in a home that has
+  # the opt-in flag: the hooks find no Nexus file, so nothing of Nexus may show
   # in the behavior or the state.
-  [ -f "$CORTEX_LIB" ] || fail "the Cortex file is missing from this copy, so this case proves nothing"
+  [ -f "$NEXUS_LIB" ] || fail "the Nexus file is missing from this copy, so this case proves nothing"
   copy="$TMP_ROOT/upstream-copy"
   mkdir -p "$copy/bin"
   for entry in "$ROOT"/bin/*; do
     ln -s "$entry" "$copy/bin/"
   done
   check="$copy/bin/fm-tool-update-check.sh"
-  [ ! -e "$copy/cortex" ] || fail "the upstream copy carries a cortex folder"
+  [ ! -e "$copy/nexus" ] || fail "the upstream copy carries a nexus folder"
 
   home=$(make_home upstream-flap)
   assert_present "$home/config/$FLAG" "the home lacks the opt-in flag, so this case proves nothing"
@@ -411,25 +411,25 @@ test_without_the_cortex_file_the_check_behaves_as_upstream() {
   bare="$TMP_ROOT/upstream-flap-repo.git"
   write_config "$home" "{\"tools\":[$(git_tool firstmate "$work")]}"
   flap_as_upstream "$check" "$home" "$bare" up down down up down up
-  assert_equals 3 "$FLAP_ANNOUNCED" "without the Cortex file the flap was not announced the way upstream announces it"
-  assert_absent "$home/state/.tool-updates-cortex" "a Cortex record was written without the Cortex file"
+  assert_equals 3 "$FLAP_ANNOUNCED" "without the Nexus file the flap was not announced the way upstream announces it"
+  assert_absent "$home/state/.tool-updates-nexus" "a Nexus record was written without the Nexus file"
   assert_equals 3 "$(wc -l < "$home/state/.tool-updates" | tr -d ' ')" "upstream's record format changed"
-  pass "without the Cortex file the check behaves exactly as upstream"
+  pass "without the Nexus file the check behaves exactly as upstream"
 }
 
 test_without_the_flag_the_check_behaves_as_upstream() {
   local home work bare
-  # The Cortex file is present, the home never opted in.
-  [ -f "$CORTEX_LIB" ] || fail "the Cortex file is missing from this copy, so this case proves nothing"
+  # The Nexus file is present, the home never opted in.
+  [ -f "$NEXUS_LIB" ] || fail "the Nexus file is missing from this copy, so this case proves nothing"
   home=$(make_plain_home no-flag)
   work=$(git_fixture no-flag-repo)
   bare="$TMP_ROOT/no-flag-repo.git"
   write_config "$home" "{\"tools\":[$(git_tool firstmate "$work")]}"
   flap_as_upstream "$CHECK" "$home" "$bare" up down down up down up
   assert_equals 3 "$FLAP_ANNOUNCED" "without the flag the flap was not announced the way upstream announces it"
-  assert_absent "$home/state/.tool-updates-cortex" "a Cortex record was written in a home without the flag"
+  assert_absent "$home/state/.tool-updates-nexus" "a Nexus record was written in a home without the flag"
   assert_equals 3 "$(wc -l < "$home/state/.tool-updates" | tr -d ' ')" "upstream's record format changed"
-  pass "without the opt-in flag the check behaves exactly as upstream, the Cortex file present"
+  pass "without the opt-in flag the check behaves exactly as upstream, the Nexus file present"
 }
 
 test_the_flag_turns_the_fix_on_and_off() {
@@ -472,6 +472,6 @@ test_a_new_pending_version_is_still_announced
 test_the_first_announcement_of_an_update_is_unchanged
 test_a_home_with_nothing_pending_stays_silent
 test_a_new_probe_failure_is_still_reported_as_before
-test_without_the_cortex_file_the_check_behaves_as_upstream
+test_without_the_nexus_file_the_check_behaves_as_upstream
 test_without_the_flag_the_check_behaves_as_upstream
 test_the_flag_turns_the_fix_on_and_off

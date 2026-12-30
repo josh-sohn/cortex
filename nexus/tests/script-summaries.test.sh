@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# cortex/tests/script-summaries.test.sh - line 2 of every Cortex script is one complete summary sentence.
+# nexus/tests/script-summaries.test.sh - line 2 of every Nexus script is one complete summary sentence.
 #
-# Run from the repository root: bash cortex/tests/script-summaries.test.sh
-# Offline. The launcher's header, cortex/bin/cortex, owns the contract: line 2
-# of every file under cortex/bin/ and cortex/hooks/ is `# <file name> -
+# Run from the repository root: bash nexus/tests/script-summaries.test.sh
+# Offline. The launcher's header, nexus/bin/nexus, owns the contract: line 2
+# of every file under nexus/bin/ and nexus/hooks/ is `# <file name> -
 # <summary>`, the summary is one complete sentence ending with a full stop,
 # and line 3 is a bare `#` or ends the comment block. Every file present is
 # checked, so a script added later is held to the same line. The launcher's
@@ -14,7 +14,7 @@ set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 
-TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-summaries-test.XXXXXX")
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/nexus-summaries-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
@@ -55,7 +55,7 @@ summary_fault() {
 
 case_every_script_has_a_summary() {
   local dir file fault faults='' count=0
-  for dir in "$ROOT/cortex/bin" "$ROOT/cortex/hooks"; do
+  for dir in "$ROOT/nexus/bin" "$ROOT/nexus/hooks"; do
     for file in "$dir"/*; do
       [ -f "$file" ] || continue
       count=$((count + 1))
@@ -64,11 +64,11 @@ case_every_script_has_a_summary() {
     done
   done
   if [ "$count" -lt 2 ]; then
-    fail "every script under cortex/bin/ and cortex/hooks/ has its summary on line 2" "found only $count files"
+    fail "every script under nexus/bin/ and nexus/hooks/ has its summary on line 2" "found only $count files"
   elif [ -n "$faults" ]; then
-    fail "every script under cortex/bin/ and cortex/hooks/ has its summary on line 2" "${faults#; }"
+    fail "every script under nexus/bin/ and nexus/hooks/ has its summary on line 2" "${faults#; }"
   else
-    pass "every script under cortex/bin/ and cortex/hooks/ has its summary on line 2 ($count files)"
+    pass "every script under nexus/bin/ and nexus/hooks/ has its summary on line 2 ($count files)"
   fi
 }
 
@@ -76,13 +76,13 @@ case_help_prints_each_whole_summary() {
   local help script name summary missing=''
   # env reads a first word that holds `=` as an assignment, and the
   # repository's own path may hold one, so the shell is named before it.
-  help=$(env -u FM_HOME "$BASH" "$ROOT/cortex/bin/cortex" --help 2>&1)
-  for script in "$ROOT"/cortex/bin/cortex-*.sh; do
+  help=$(env -u FM_HOME "$BASH" "$ROOT/nexus/bin/nexus" --help 2>&1)
+  for script in "$ROOT"/nexus/bin/nexus-*.sh; do
     case "$script" in *-lib.sh) continue ;; esac
-    name=${script##*/cortex-}
+    name=${script##*/nexus-}
     name=${name%.sh}
     summary=$(sed -n '2p' "$script")
-    summary=${summary#"# cortex-$name.sh - "}
+    summary=${summary#"# nexus-$name.sh - "}
     summary=${summary%.}
     printf '%s\n' "$help" | grep -E "^ *$name +" | grep -q -F -e " $summary" ||
       missing="$missing $name"
@@ -97,7 +97,7 @@ case_help_prints_each_whole_summary() {
 # rejects <case> <expected fault> <line 2> [<line 3>]: a script with that line
 # 2 and line 3 is rejected for that fault.
 rejects() {
-  local name=$1 expected=$2 file=$TMP_ROOT/cortex-sample.sh fault
+  local name=$1 expected=$2 file=$TMP_ROOT/nexus-sample.sh fault
   printf '#!/usr/bin/env bash\n%s\n%s\nset -u\n' "$3" "${4-#}" > "$file"
   fault=$(summary_fault "$file")
   case "$fault" in
@@ -108,11 +108,11 @@ rejects() {
 }
 
 case_accepts_a_correct_summary() {
-  local file=$TMP_ROOT/cortex-sample.sh fault
-  printf '#!/usr/bin/env bash\n# cortex-sample.sh - check a sample, e.g. this one; it ends here.\n#\n# More text.\n' > "$file"
+  local file=$TMP_ROOT/nexus-sample.sh fault
+  printf '#!/usr/bin/env bash\n# nexus-sample.sh - check a sample, e.g. this one; it ends here.\n#\n# More text.\n' > "$file"
   fault=$(summary_fault "$file")
   if [ -z "$fault" ]; then pass "a correct summary is accepted"; else fail "a correct summary is accepted" "$fault"; fi
-  printf '#!/bin/sh\n# cortex-sample.sh - a one-line header.\nset -u\n' > "$file"
+  printf '#!/bin/sh\n# nexus-sample.sh - a one-line header.\nset -u\n' > "$file"
   fault=$(summary_fault "$file")
   if [ -z "$fault" ]; then pass "a summary that ends the comment block is accepted"; else fail "a summary that ends the comment block is accepted" "$fault"; fi
 }
@@ -121,16 +121,16 @@ case_every_script_has_a_summary
 case_help_prints_each_whole_summary
 case_accepts_a_correct_summary
 rejects "a summary wrapped onto line 3 is rejected" "the summary does not end with a full stop" \
-  '# cortex-sample.sh - the first half of a summary' '# and its second half.'
+  '# nexus-sample.sh - the first half of a summary' '# and its second half.'
 rejects "a paragraph that runs on from line 2 is rejected" "the summary continues on line 3" \
-  '# cortex-sample.sh - a summary that ends here.' '# A paragraph that runs on from it.'
+  '# nexus-sample.sh - a summary that ends here.' '# A paragraph that runs on from it.'
 rejects "a summary without a full stop is rejected" "the summary does not end with a full stop" \
-  '# cortex-sample.sh - the deterministic half of the Cortex quality layer:'
+  '# nexus-sample.sh - the deterministic half of the Nexus quality layer:'
 rejects "two sentences on line 2 are rejected" "the summary holds more than one sentence" \
-  '# cortex-sample.sh - one sentence. And another one.'
-rejects "a summary under another name is rejected" "line 2 does not start with '# cortex-sample.sh - '" \
-  '# cortex/bin/cortex-sample.sh - a summary under a path.'
-rejects "an empty summary is rejected" "line 2 holds no summary" '# cortex-sample.sh - '
+  '# nexus-sample.sh - one sentence. And another one.'
+rejects "a summary under another name is rejected" "line 2 does not start with '# nexus-sample.sh - '" \
+  '# nexus/bin/nexus-sample.sh - a summary under a path.'
+rejects "an empty summary is rejected" "line 2 holds no summary" '# nexus-sample.sh - '
 
 if [ "$FAILURES" -ne 0 ]; then
   printf '%s case(s) failed\n' "$FAILURES"

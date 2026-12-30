@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# quality-script.test.sh - behavior of cortex/bin/cortex-quality.sh through its
+# quality-script.test.sh - behavior of nexus/bin/nexus-quality.sh through its
 # command line: resolve, declared, floor --diff, render and check.
 #
-# Usage: bash cortex/tests/quality-script.test.sh
+# Usage: bash nexus/tests/quality-script.test.sh
 #
 # Offline and self-contained: every case builds its own settings, rules, level
 # texts and git repositories under one temporary folder, and no case reads a
 # real home, private layer or project. The script under test runs under the
-# same bash as this file, so `/bin/bash cortex/tests/quality-script.test.sh`
+# same bash as this file, so `/bin/bash nexus/tests/quality-script.test.sh`
 # exercises stock macOS Bash 3.2. Prints one line per case; exits non-zero
 # when any case fails.
 set -u
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-CQ=$ROOT/cortex/bin/cortex-quality.sh
-REAL_RULES=$ROOT/cortex/quality/rules.default
+CQ=$ROOT/nexus/bin/nexus-quality.sh
+REAL_RULES=$ROOT/nexus/quality/rules.default
 # A private folder inside a git working copy is refused, so the temporary
 # folder that holds the fake one must be outside every working copy.
 base=${TMPDIR:-/tmp}
 if [ "$(git -C "$base" rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   base=/tmp
 fi
-T=$(mktemp -d "$base/cortex-quality-test.XXXXXX") || exit 1
+T=$(mktemp -d "$base/nexus-quality-test.XXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
 
 FAILS=0
@@ -35,10 +35,10 @@ fail() {  # <case> [detail]
 }
 
 # Nothing from the caller's environment may point the script at real material.
-unset CORTEX_PRIVATE_DIR CORTEX_QUALITY_DIR FM_CONFIG_OVERRIDE
+unset NEXUS_PRIVATE_DIR NEXUS_QUALITY_DIR FM_CONFIG_OVERRIDE
 export FM_HOME=$T/home
 mkdir -p "$FM_HOME"
-export CORTEX_PRIVATE_POINTER=$T/no-pointer
+export NEXUS_PRIVATE_POINTER=$T/no-pointer
 
 export GIT_CONFIG_GLOBAL=$T/gitconfig GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid
@@ -132,7 +132,7 @@ mkdir -p "$QR"
 cp "$REAL_RULES" "$QR/rules.default"
 cp "$Q/low.md" "$Q/standard.md" "$Q/high.md" "$Q/benchmark.md" "$QR/"
 
-export CORTEX_QUALITY_DIR=$Q
+export NEXUS_QUALITY_DIR=$Q
 
 P=$T/private
 mkdir -p "$P"
@@ -163,7 +163,7 @@ else
 fi
 
 mkdir -p "$T/empty-private"
-OUT=$(CORTEX_PRIVATE_DIR=$T/empty-private "$BASH" "$CQ" resolve --project payments 2>&1)
+OUT=$(NEXUS_PRIVATE_DIR=$T/empty-private "$BASH" "$CQ" resolve --project payments 2>&1)
 if has_line "$OUT" "mode=off" && has_line "$OUT" "source=none (no quality.conf)"; then
   pass "resolve: a private layer without quality.conf means off"
 else
@@ -173,7 +173,7 @@ fi
 ok=1 detail=
 check_resolve() {  # <home-id> <project> <mode> <min> <source>
   local out
-  out=$(CORTEX_PRIVATE_DIR=$P "$BASH" "$CQ" resolve --home-id "$1" --project "$2" 2>&1)
+  out=$(NEXUS_PRIVATE_DIR=$P "$BASH" "$CQ" resolve --home-id "$1" --project "$2" 2>&1)
   if ! has_line "$out" "mode=$3" || ! has_line "$out" "min=$4" || ! has_line "$out" "source=$5"; then
     ok=0
     detail="$detail
@@ -195,7 +195,7 @@ fi
 
 mkdir -p "$T/no-default"
 printf 'project only auto\n' > "$T/no-default/quality.conf"
-OUT=$(CORTEX_PRIVATE_DIR=$T/no-default "$BASH" "$CQ" resolve --project other 2>&1)
+OUT=$(NEXUS_PRIVATE_DIR=$T/no-default "$BASH" "$CQ" resolve --project other 2>&1)
 if has_line "$OUT" "mode=off" && has_line "$OUT" "source=none (no matching line)"; then
   pass "resolve: no matching line and no default line means off"
 else
@@ -203,10 +203,10 @@ else
 fi
 
 printf '%s\n' "$P" > "$T/pointer"
-OUT=$(CORTEX_PRIVATE_POINTER=$T/pointer "$BASH" "$CQ" resolve --project payments 2>&1)
+OUT=$(NEXUS_PRIVATE_POINTER=$T/pointer "$BASH" "$CQ" resolve --project payments 2>&1)
 mkdir -p "$T/pointer-config"
-printf '%s\n' "$P" > "$T/pointer-config/cortex-private"
-OUT2=$(env -u CORTEX_PRIVATE_POINTER FM_CONFIG_OVERRIDE="$T/pointer-config" "$BASH" "$CQ" resolve --project payments 2>&1)
+printf '%s\n' "$P" > "$T/pointer-config/nexus-private"
+OUT2=$(env -u NEXUS_PRIVATE_POINTER FM_CONFIG_OVERRIDE="$T/pointer-config" "$BASH" "$CQ" resolve --project payments 2>&1)
 if has_line "$OUT" "mode=strict" && has_line "$OUT2" "mode=strict"; then
   pass "resolve: the pointer file names the private layer, at its override and its default path"
 else
@@ -215,7 +215,7 @@ $OUT2"
 fi
 
 # What a pointer must hold, and every unusable one, are tested once for all
-# of its readers in cortex/tests/private-pointer.test.sh.
+# of its readers in nexus/tests/private-pointer.test.sh.
 
 ok=1 detail=
 n=0
@@ -223,7 +223,7 @@ while IFS= read -r bad; do
   n=$((n + 1))
   mkdir -p "$T/bad-conf-$n"
   printf 'default auto\n%s\n' "$bad" > "$T/bad-conf-$n/quality.conf"
-  out=$(CORTEX_PRIVATE_DIR=$T/bad-conf-$n "$BASH" "$CQ" resolve --project unrelated 2>&1)
+  out=$(NEXUS_PRIVATE_DIR=$T/bad-conf-$n "$BASH" "$CQ" resolve --project unrelated 2>&1)
   rc=$?
   if [ "$rc" -ne 2 ] || ! printf '%s' "$out" | grep -q "quality.conf:2: "; then
     ok=0
@@ -369,7 +369,7 @@ commit_all "$T/docs-diff" base
 printf '# Title\n\nMore words.\n' > "$T/docs-diff/README.md"
 printf 'guide, revised\n' > "$T/docs-diff/docs/guide.md"
 commit_all "$T/docs-diff" docs
-OUT_DIFF=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/docs-diff" 2>&1)
+OUT_DIFF=$(NEXUS_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/docs-diff" 2>&1)
 if has_line "$OUT_DIFF" "level=low" && has_line "$OUT_DIFF" "low-files=2"; then
   pass "floor: a documentation-only diff is low"
 else
@@ -379,7 +379,7 @@ fi
 printf 'print(1)\n' > "$T/docs-diff/app.py"
 printf 'guide, revised again\n' > "$T/docs-diff/docs/guide.md"
 commit_all "$T/docs-diff" mixed
-OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/docs-diff" 2>&1)
+OUT=$(NEXUS_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/docs-diff" 2>&1)
 if has_line "$OUT" "level=standard" && has_line "$OUT" "low-files=1"; then
   pass "floor: a diff that also changes code is not low"
 else
@@ -424,7 +424,7 @@ expect_diff HEAD~4..HEAD~3 high "match=high path auth: src/auth/check.py"
 expect_diff HEAD~3..HEAD~2 high "match=high line ddl: src/app/cleanup.sql.txt: drop table sessions"
 expect_diff HEAD~2..HEAD~1 high "match=high line ddl: src/app/cleanup.sql.txt: drop table sessions"
 expect_diff HEAD~1..HEAD standard
-OUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~5..HEAD~4 --repo "$T/risky-diff" 2>&1)
+OUT=$(NEXUS_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~5..HEAD~4 --repo "$T/risky-diff" 2>&1)
 if [ "$ok" -eq 1 ] && has_line "$OUT" "level=high"; then
   pass "floor: a one-line change under a listed path or on a listed line is high; a 300-line ordinary change is not"
 else
@@ -443,7 +443,7 @@ while IFS='|' read -r path level; do
   commit_all "$repo" base
   printf 'b\n' > "$repo/$path"
   commit_all "$repo" change
-  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$repo" 2>&1)
+  out=$(NEXUS_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$repo" 2>&1)
   if ! has_line "$out" "level=$level"; then
     ok=0
     detail="$detail
@@ -478,7 +478,7 @@ for name in Dockerfile Containerfile Jenkinsfile Procfile; do
   commit_all "$repo" base
   printf 'b\n' > "$repo/$name"
   commit_all "$repo" change
-  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$repo" 2>&1)
+  out=$(NEXUS_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$repo" 2>&1)
   if ! has_line "$out" "level=high" || ! printf '%s\n' "$out" | grep -q "^match=high path [a-z-]*: $name\$"; then
     ok=0
     detail="$detail
@@ -507,7 +507,7 @@ while IFS='|' read -r path level matched; do
   commit_all "$repo" base
   printf 'Answer in two lines.\n' > "$repo/$path"
   commit_all "$repo" change
-  out=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$repo" 2>&1)
+  out=$(NEXUS_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$repo" 2>&1)
   rule_line="match=standard path agent-instructions: $path"
   if ! has_line "$out" "level=$level" \
       || { [ "$matched" = yes ] && ! has_line "$out" "$rule_line"; } \
@@ -546,8 +546,8 @@ fi
 # default rule can know it, and a private path rule names it.
 mkdir -p "$T/private-text-rules"
 printf 'high path product-text (^|/)playbooks/\n' > "$T/private-text-rules/quality-rules"
-OUT_WITH=$(CORTEX_QUALITY_DIR=$QR CORTEX_PRIVATE_DIR=$T/private-text-rules "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/agent-text-$n" 2>&1)
-OUT_WITHOUT=$(CORTEX_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/agent-text-$n" 2>&1)
+OUT_WITH=$(NEXUS_QUALITY_DIR=$QR NEXUS_PRIVATE_DIR=$T/private-text-rules "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/agent-text-$n" 2>&1)
+OUT_WITHOUT=$(NEXUS_QUALITY_DIR=$QR "$BASH" "$CQ" floor --diff HEAD~1..HEAD --repo "$T/agent-text-$n" 2>&1)
 if has_line "$OUT_WITHOUT" "level=low" && has_line "$OUT_WITH" "level=high" \
     && has_line "$OUT_WITH" "match=high path product-text: playbooks/renewal.md"; then
   pass "rules.default: a text folder with a project's own name is documentation until a private path rule names it"
@@ -590,7 +590,7 @@ while IFS= read -r bad; do
   mkdir -p "$T/bad-rules-$n"
   printf 'low path fine [.]txt$\n%s\n' "$bad" > "$T/bad-rules-$n/quality-rules"
   for reader in declared floor; do
-    out=$(read_rules "$reader" CORTEX_PRIVATE_DIR "$T/bad-rules-$n" 2>&1)
+    out=$(read_rules "$reader" NEXUS_PRIVATE_DIR "$T/bad-rules-$n" 2>&1)
     rc=$?
     if [ "$rc" -ne 2 ] || ! printf '%s' "$out" | grep -q "quality-rules:2: "; then
       ok=0
@@ -624,7 +624,7 @@ expect_word_refusal() {  # <reader> <variable naming the folder> <folder> <file:
   rc=$?
   err=$(cat "$T/word.err")
   if [ "$rc" -ne 2 ] || [ -n "$out" ] || [ "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" != 1 ] \
-      || [ "${err#"cortex-quality: $4 is a word rule, and word rules are no longer read"}" = "$err" ]; then
+      || [ "${err#"nexus-quality: $4 is a word rule, and word rules are no longer read"}" = "$err" ]; then
     ok=0
     detail="$detail
 $4 read by $1: rc=$rc $out $err"
@@ -635,8 +635,8 @@ printf '# private rules\nhigh path ledger (^|/)ledger/\n\nhigh word internal-led
 cp "$Q/low.md" "$Q/standard.md" "$Q/high.md" "$Q/benchmark.md" "$T/word-default/"
 printf 'high path auth (^|/)auth/\nbenchmark word speed faster|latency\n' > "$T/word-default/rules.default"
 for reader in declared floor; do
-  expect_word_refusal "$reader" CORTEX_PRIVATE_DIR "$T/word-private" "$T/word-private/quality-rules:4: 'high word internal-ledger'"
-  expect_word_refusal "$reader" CORTEX_QUALITY_DIR "$T/word-default" "$T/word-default/rules.default:2: 'benchmark word speed'"
+  expect_word_refusal "$reader" NEXUS_PRIVATE_DIR "$T/word-private" "$T/word-private/quality-rules:4: 'high word internal-ledger'"
+  expect_word_refusal "$reader" NEXUS_QUALITY_DIR "$T/word-default" "$T/word-default/rules.default:2: 'benchmark word speed'"
 done
 if [ "$ok" -eq 1 ]; then
   pass "rules: a word rule is refused in one line that names the file and the rule's line and says the form is no longer read"
@@ -660,7 +660,7 @@ fi
 ok=1 detail=
 expect_usage() {  # <args...>
   run "$@"
-  if [ "$RC" -ne 2 ] || [ -n "$OUT" ] || ! printf '%s\n' "$ERR" | grep -F -q -e 'usage: cortex-quality.sh resolve|declared|floor|render|check '; then
+  if [ "$RC" -ne 2 ] || [ -n "$OUT" ] || ! printf '%s\n' "$ERR" | grep -F -q -e 'usage: nexus-quality.sh resolve|declared|floor|render|check '; then
     ok=0
     detail="$detail
 $*: rc=$RC $OUT $ERR"
@@ -768,7 +768,7 @@ mkdir -p "$T/elsewhere/texts"
 # shellcheck disable=SC2016 # The backticks are Markdown in the level text.
 printf '# Quality: low\nRun `{QUALITY_SCRIPT} check` and read `{QUALITY}/high.md`.\n' > "$T/elsewhere/texts/low.md"
 printf '# Task\nWork.\n' > "$T/self.md"
-OUT=$(CORTEX_QUALITY_DIR=$T/elsewhere/texts "$BASH" "$CQ" render "$T/self.md" low 2>&1)
+OUT=$(NEXUS_QUALITY_DIR=$T/elsewhere/texts "$BASH" "$CQ" render "$T/self.md" low 2>&1)
 RC=$?
 EXPECTED="Run \`$CQ check\` and read \`$(cd "$T/elsewhere/texts" && pwd)/high.md\`."
 if [ "$RC" -eq 0 ] && [ "$(tail -n 1 "$T/self.md")" = "$EXPECTED" ] && [ -f "$CQ" ]; then
@@ -784,7 +784,7 @@ expect_render_error() {  # <label> <quality-dir> <level> [extra args...]
   shift 3
   printf '# Task\nWork.\n' > "$T/err.md"
   cp "$T/err.md" "$T/err.orig"
-  out=$(CORTEX_QUALITY_DIR=$qdir "$BASH" "$CQ" render "$T/err.md" "$lvl" "$@" 2>&1)
+  out=$(NEXUS_QUALITY_DIR=$qdir "$BASH" "$CQ" render "$T/err.md" "$lvl" "$@" 2>&1)
   rc=$?
   if [ "$rc" -ne 2 ] || ! cmp -s "$T/err.md" "$T/err.orig"; then
     ok=0
@@ -824,7 +824,7 @@ printf '# Task\nWork.\n' > "$T/braces-data.md"
 OUT_DATA=$("$BASH" "$CQ" render "$T/braces-data.md" high --task-data "$BR/data/task" --references "$BR/data/task/quality" 2>&1)
 RC_DATA=$?
 printf '# Task\nWork.\n' > "$T/braces-quality.md"
-OUT_QUALITY=$(CORTEX_QUALITY_DIR=$BR/quality "$BASH" "$CQ" render "$T/braces-quality.md" high --task-data "$T/data/braces" 2>&1)
+OUT_QUALITY=$(NEXUS_QUALITY_DIR=$BR/quality "$BASH" "$CQ" render "$T/braces-quality.md" high --task-data "$T/data/braces" 2>&1)
 RC_QUALITY=$?
 EXPECTED_DATA="# Task
 Work.
@@ -878,7 +878,7 @@ fi
 # script does not know is refused by name, in a level text and in a file it names.
 printf '# Task\nWork.\n' > "$T/braces-unknown.md"
 cp "$T/braces-unknown.md" "$T/braces-unknown.orig"
-OUT_UNKNOWN=$(CORTEX_QUALITY_DIR=$T/q-bad3 "$BASH" "$CQ" render "$T/braces-unknown.md" low --task-data "$BR/data/task" 2>&1)
+OUT_UNKNOWN=$(NEXUS_QUALITY_DIR=$T/q-bad3 "$BASH" "$CQ" render "$T/braces-unknown.md" low --task-data "$BR/data/task" 2>&1)
 RC_UNKNOWN=$?
 if [ "$RC_UNKNOWN" -eq 2 ] && cmp -s "$T/braces-unknown.md" "$T/braces-unknown.orig" \
     && printf '%s' "$OUT_UNKNOWN" | grep -q -F -e "level text '$(cd "$T/q-bad3" && pwd)/low.md' holds the unknown placeholder {ROOT}"; then
@@ -923,7 +923,7 @@ cp "$Q/low.md" "$Q/benchmark.md" "$T/q-ref-header/"
 } > "$T/q-ref-header/high.md"
 printf '# Task\nWork.\n' > "$T/refs-again.md"
 printf 'left by an earlier run\n' > "$REFS/high.md"
-OUT=$(CORTEX_QUALITY_DIR=$T/q-ref-header "$BASH" "$CQ" render "$T/refs-again.md" low --task-data "$T/data/refs" --references "$REFS" 2>&1)
+OUT=$(NEXUS_QUALITY_DIR=$T/q-ref-header "$BASH" "$CQ" render "$T/refs-again.md" low --task-data "$T/data/refs" --references "$REFS" 2>&1)
 RC=$?
 if [ "$RC" -eq 0 ] && [ "$(sed -n '1p' "$REFS/high.md")" = '<!-- Adapted from upstream/skills/example/SKILL.md' ] \
     && grep -q -F -x -e "- Write \`$T/data/refs/evidence.md\`." "$REFS/high.md" \
@@ -939,7 +939,7 @@ OUT_PRESENT=$OUT
 printf '# Task\nWork.\n' > "$T/refs-off.md"
 run render "$T/refs-off.md" off --references "$T/data/refs-off/quality"
 printf '# Task\nWork.\n' > "$T/refs-none.md"
-OUT_NONE=$(CORTEX_QUALITY_DIR=$T/elsewhere/texts "$BASH" "$CQ" render "$T/refs-none.md" low 2>&1)
+OUT_NONE=$(NEXUS_QUALITY_DIR=$T/elsewhere/texts "$BASH" "$CQ" render "$T/refs-none.md" low 2>&1)
 if has_line "$OUT_PRESENT" "render=present low" && [ ! -e "$T/data/refs-present" ] \
     && has_line "$OUT" "render=off" && [ ! -e "$T/data/refs-off" ] \
     && [ "$OUT_NONE" = "render=added low" ]; then
@@ -956,10 +956,10 @@ expect_references_error() {  # <label> <quality-dir> <references> [render args..
   shift 3
   printf '# Task\nWork.\n' > "$T/refs-err.md"
   cp "$T/refs-err.md" "$T/refs-err.orig"
-  out=$(CORTEX_QUALITY_DIR=$qdir "$BASH" "$CQ" render "$T/refs-err.md" low --references "$refs" "$@" 2>&1)
+  out=$(NEXUS_QUALITY_DIR=$qdir "$BASH" "$CQ" render "$T/refs-err.md" low --references "$refs" "$@" 2>&1)
   rc=$?
   if [ "$rc" -ne 2 ] || ! cmp -s "$T/refs-err.md" "$T/refs-err.orig" || [ -e "$T/data/refs-err" ] \
-      || ! printf '%s\n' "$out" | grep -q '^cortex-quality: '; then
+      || ! printf '%s\n' "$out" | grep -q '^nexus-quality: '; then
     ok=0
     detail="$detail
 $label: rc=$rc $out $(find "$T/data/refs-err" 2>/dev/null)"
@@ -1180,10 +1180,10 @@ given_task() {  # <name> <level> <quality-dir> - sets TD
   TD=$T/data/$1
   mkdir -p "$TD"
   printf '# Task\nWork.\n' > "$TD/brief.md"
-  CORTEX_QUALITY_DIR=$3 "$BASH" "$CQ" render "$TD/brief.md" "$2" --task-data "$TD" --references "$TD/quality" > "$TD/render.out" 2>&1
+  NEXUS_QUALITY_DIR=$3 "$BASH" "$CQ" render "$TD/brief.md" "$2" --task-data "$TD" --references "$TD/quality" > "$TD/render.out" 2>&1
 }
 check_given() {  # <quality-dir> <level> [evidence file] - sets OUT and RC
-  OUT=$(CORTEX_QUALITY_DIR=$1 "$BASH" "$CQ" check "${3:-$TD/evidence.md}" --level "$2" --base main --repo "$R" 2>&1)
+  OUT=$(NEXUS_QUALITY_DIR=$1 "$BASH" "$CQ" check "${3:-$TD/evidence.md}" --level "$2" --base main --repo "$R" 2>&1)
   RC=$?
 }
 
@@ -1438,7 +1438,7 @@ cp "$Q/rules.default" "$Q/low.md" "$Q/standard.md" "$Q/high.md" "$Q/benchmark.md
 ok=1 detail=
 render_with() {  # <level> <instruction file> - renders from $QH
   printf '# Task\nWork.\n' > "$2"
-  CORTEX_QUALITY_DIR=$QH "$BASH" "$CQ" render "$2" "$1" --task-data "$T/data/hdr" > /dev/null 2>&1
+  NEXUS_QUALITY_DIR=$QH "$BASH" "$CQ" render "$2" "$1" --task-data "$T/data/hdr" > /dev/null 2>&1
 }
 render_with high "$T/hdr-without.md"
 {
@@ -1462,7 +1462,7 @@ if ! cmp -s "$T/hdr-without.md" "$T/hdr-with.md" || ! cmp -s "$T/hdr-low-without
   detail="$(cat "$T/hdr-with.md")
 $(cat "$T/hdr-low-with.md")"
 fi
-OUT=$(CORTEX_QUALITY_DIR=$QH "$BASH" "$CQ" check "$T/task/no-evidence.md" --level high --base main --repo "$R" 2>&1)
+OUT=$(NEXUS_QUALITY_DIR=$QH "$BASH" "$CQ" check "$T/task/no-evidence.md" --level high --base main --repo "$R" 2>&1)
 OUT_PLACED=${OUT//"$T"/<tmp>}
 if [ "$ok" -eq 1 ] && has_line "$OUT" "item=blast-radius missing" && has_line "$OUT" "item=rollback missing" \
     && ! grep -q 'bogus' <<<"$OUT_PLACED"; then
@@ -1479,7 +1479,7 @@ mkdir -p "$T/quality-open"
 } > "$T/quality-open/low.md"
 printf '# Task\nWork.\n' > "$T/open.md"
 cp "$T/open.md" "$T/open.orig"
-run_open=$(CORTEX_QUALITY_DIR=$T/quality-open "$BASH" "$CQ" render "$T/open.md" low 2>&1)
+run_open=$(NEXUS_QUALITY_DIR=$T/quality-open "$BASH" "$CQ" render "$T/open.md" low 2>&1)
 rc_open=$?
 if [ "$rc_open" -eq 2 ] && cmp -s "$T/open.md" "$T/open.orig" \
     && printf '%s' "$run_open" | grep -q "opens a comment on line 1 that no line closes with '-->'"; then
@@ -1493,7 +1493,7 @@ fi
 STUBS=$T/stubs
 mkdir -p "$STUBS"
 : > "$T/stub.log"
-for name in claude codex opencode pi omp gemini cursor-agent cursor grok kimi agy muse rovo acli devin commandcode polytoken cortex kiro kiro-cli hermes abacusai no-mistakes gh gh-axi curl wget ssh nc python3 node; do
+for name in claude codex opencode pi omp gemini cursor-agent cursor grok kimi agy muse rovo acli devin commandcode polytoken cortex kiro kiro-cli hermes abacusai nexus no-mistakes gh gh-axi curl wget ssh nc python3 node; do
   printf '#!/bin/sh\necho %s >> "%s"\nexit 1\n' "$name" "$T/stub.log" > "$STUBS/$name"
   chmod +x "$STUBS/$name"
 done
@@ -1501,7 +1501,7 @@ printf '# Task\nRotate a password.\n' > "$T/no-start.md"
 write_evidence "$C3"
 (
   PATH=$STUBS:$PATH
-  export PATH CORTEX_PRIVATE_DIR=$P
+  export PATH NEXUS_PRIVATE_DIR=$P
   "$BASH" "$CQ" resolve --home-id main --project core
   "$BASH" "$CQ" declared "$T/no-start.md"
   "$BASH" "$CQ" floor --diff main..feature --repo "$R"
@@ -1519,7 +1519,7 @@ $(cat "$T/no-start.out")"
 fi
 
 run --help
-if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q '^Usage: cortex-quality.sh resolve'; then
+if [ "$RC" -eq 0 ] && printf '%s\n' "$OUT" | grep -q '^Usage: nexus-quality.sh resolve'; then
   pass "help: --help prints the usage"
 else
   fail "help: --help prints the usage" "$OUT$ERR"
@@ -1528,9 +1528,9 @@ fi
 # The provenance record maps pstack files to this script; its header, which
 # --help prints, names each of them with a full commit id, the copyright line
 # and the notice file, as the record's own texts do.
-record=$ROOT/cortex/provenance/pstack.json
+record=$ROOT/nexus/provenance/pstack.json
 detail=
-upstreams=$(jq -r '.files[] | select(.local | index("cortex/bin/cortex-quality.sh")) | .path' "$record")
+upstreams=$(jq -r '.files[] | select(.local | index("nexus/bin/nexus-quality.sh")) | .path' "$record")
 [ -n "$upstreams" ] || detail="the provenance record maps no pstack file to the script"
 for want in $upstreams "$(jq -r .license.copyright "$record")" "$(jq -r .license.notice "$record")"; do
   printf '%s\n' "$OUT" | grep -q -F -e "$want" || detail="$detail

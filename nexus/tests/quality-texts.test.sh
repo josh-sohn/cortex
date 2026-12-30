@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# cortex/tests/quality-texts.test.sh - checks of the five quality texts a worker reads.
+# nexus/tests/quality-texts.test.sh - checks of the five quality texts a worker reads.
 #
-# Usage: bash cortex/tests/quality-texts.test.sh
+# Usage: bash nexus/tests/quality-texts.test.sh
 #
-# Covers cortex/quality/low.md, standard.md and high.md, the level texts the
+# Covers nexus/quality/low.md, standard.md and high.md, the level texts the
 # quality script appends to worker instructions, and blast-radius.md and
 # benchmark.md, the reference files a worker reads by path:
 #   - each level text is one section the script can append: its own heading
@@ -21,7 +21,7 @@
 #   - every file the provenance record lists as adapted carries its header.
 # A leading HTML comment block, with the blank lines right after it, is not part
 # of a level text, so words are counted and phrases looked for after it;
-# cortex/docs/quality-script.md owns that rule and the level text contract.
+# nexus/docs/quality-script.md owns that rule and the level text contract.
 # Words are counted as `wc -w` counts them, which is the count of the appended
 # text when the two placeholder paths hold no blank.
 # Each check is then run on copies of the texts broken in one way, to show it
@@ -34,8 +34,8 @@
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-QUALITY=$ROOT/cortex/quality
-RECORD=$ROOT/cortex/provenance/pstack.json
+QUALITY=$ROOT/nexus/quality
+RECORD=$ROOT/nexus/provenance/pstack.json
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -210,7 +210,7 @@ EOF
 check_script() { # <quality-dir>
   local level bad=0
   for level in $LEVELS; do
-    ! level_text "$1/$level.md" | grep -q -F -e 'cortex-quality' ||
+    ! level_text "$1/$level.md" | grep -q -F -e 'nexus-quality' ||
       { printf '%s.md names the quality script by a path, not as {QUALITY_SCRIPT}\n' "$level"; bad=1; }
   done
   for level in $LEVELS; do
@@ -266,8 +266,8 @@ check_headers() { # <quality-dir>
   local notice copyright locals local_file upstream block bad=0
   notice=$(jq -r '.license.notice' "$RECORD") || return 1
   copyright=$(jq -r '.license.copyright' "$RECORD") || return 1
-  locals=$(jq -r '[.files[].local[] | select(startswith("cortex/quality/"))] | unique | .[]' "$RECORD") || return 1
-  [ -n "$locals" ] || { printf 'the provenance record lists no adapted file under cortex/quality/\n'; return 1; }
+  locals=$(jq -r '[.files[].local[] | select(startswith("nexus/quality/"))] | unique | .[]' "$RECORD") || return 1
+  [ -n "$locals" ] || { printf 'the provenance record lists no adapted file under nexus/quality/\n'; return 1; }
   [ -f "$ROOT/$notice" ] || { printf 'the notice file %s is missing\n' "$notice"; bad=1; }
   while IFS= read -r local_file; do
     [ -f "$1/${local_file##*/}" ] || { printf '%s is missing\n' "$local_file"; bad=1; continue; }
@@ -414,13 +414,13 @@ rejects check_files 'high.md names {QUALITY}/radius.md, which does not exist' "a
 rejects check_files 'low.md names {QUALITY}/../quality/high.md, which is not a file in the quality folder' \
   "a path that leaves the quality folder is rejected" sub low.md 's|{QUALITY}/high.md|{QUALITY}/../quality/high.md|'
 rejects check_script 'standard.md names the quality script by a path, not as {QUALITY_SCRIPT}' \
-  "a level text that names the script by a path is rejected" sub standard.md 's|{QUALITY_SCRIPT}|cortex/bin/cortex-quality.sh|'
+  "a level text that names the script by a path is rejected" sub standard.md 's|{QUALITY_SCRIPT}|nexus/bin/nexus-quality.sh|'
 rejects check_items 'low.md lacks the item "the diff floor"' "a low text without the reading of the real diff is rejected" \
   sub low.md 's/, or `{QUALITY_SCRIPT} floor --diff <base>...HEAD` prints `level=high` before you report finished work//'
 rejects check_items 'low.md lacks the item "the diff floor"' "a low text that does not say when to read the real diff is rejected" \
   sub low.md 's/ before you report finished work//'
 rejects check_script 'low.md names the quality script by a path, not as {QUALITY_SCRIPT}' \
-  "a low text that names the script by a path is rejected" sub low.md 's|{QUALITY_SCRIPT}|cortex/bin/cortex-quality.sh|'
+  "a low text that names the script by a path is rejected" sub low.md 's|{QUALITY_SCRIPT}|nexus/bin/nexus-quality.sh|'
 rejects check_script 'high.md does not name the quality script as {QUALITY_SCRIPT}' \
   "a high text that does not name the script is rejected" sub high.md 's|`{QUALITY_SCRIPT} check |`check |'
 rejects check_files 'low.md must name one file to read' "a second file to read in the low text is rejected" \
@@ -448,16 +448,16 @@ rejects check_raise 'does not send the worker to {QUALITY}/high.md' "a raise rul
   sub low.md "/$RAISE_MARK/"'s|follow `{QUALITY}/high.md`|raise the level|'
 rejects check_raise 'low.md: the raise rule does not start with the surfaces it is for' \
   "a raise rule that does not start with its surfaces is rejected" sub low.md "/$RAISE_MARK/s/^If the code touches/When the change reaches/"
-rejects check_headers 'cortex/quality/high.md has no leading comment header' "an adapted file without a header is rejected" \
+rejects check_headers 'nexus/quality/high.md has no leading comment header' "an adapted file without a header is rejected" \
   sub high.md '1d'
-rejects check_headers 'cortex/quality/standard.md: the header does not name skills/tdd/SKILL.md' \
+rejects check_headers 'nexus/quality/standard.md: the header does not name skills/tdd/SKILL.md' \
   "a header that omits an upstream file is rejected" sub standard.md '1s|skills/tdd/SKILL.md|the tdd skill|'
-rejects check_headers 'cortex/quality/benchmark.md: the header names no full commit id' \
+rejects check_headers 'nexus/quality/benchmark.md: the header names no full commit id' \
   "a header with an abbreviated commit is rejected" \
   sub benchmark.md '1s/aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb/aa9d1dfec8a1/'
-rejects check_headers 'cortex/quality/blast-radius.md: the header lacks the copyright line' \
+rejects check_headers 'nexus/quality/blast-radius.md: the header lacks the copyright line' \
   "a header without the copyright line is rejected" sub blast-radius.md '1s/Copyright (c) 2026 //'
-rejects check_headers 'cortex/quality/blast-radius.md: the header does not name the license notice' \
+rejects check_headers 'nexus/quality/blast-radius.md: the header does not name the license notice' \
   "a header without the license notice is rejected" sub blast-radius.md '1s/THIRD_PARTY_NOTICES.md/the notices/'
 
 [ "$failures" -eq 0 ]

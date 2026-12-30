@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regression tests for integration point IP6: the hook in
 # bin/fm-claude-stop-autoarm.sh and the pause it loads from
-# cortex/bin/cortex-error-pause-lib.sh.
+# nexus/bin/nexus-error-pause-lib.sh.
 #
 # The case these exist for: while the API kept failing, every error-ended
 # continuation was followed by another one at a fixed spacing, with no growth
@@ -13,11 +13,11 @@
 # what to look at first. A firing that ends a failed turn also hands what it starts a
 # longer hand-back retry interval, its pause plus upstream's cooldown, so that
 # upstream's hand-back owner does not ring inside the pause; the cases here pin
-# the value, and cortex/tests/error-pause-handback.test.sh runs it against
+# the value, and nexus/tests/error-pause-handback.test.sh runs it against
 # upstream's real host and owner. They also pin what must not change: an
 # ordinary Stop behaves as it always did, a paused continuation is still
 # delivered, and the hook is exactly upstream's in a home that did not opt in
-# with config/cortex-error-pause, whether or not the Cortex file is there.
+# with config/nexus-error-pause, whether or not the Nexus file is there.
 #
 # The seams are the hook's own, as tests/fm-claude-stop-autoarm.test.sh uses
 # them: the hook runs as a child of a fake harness (a bash symlink named
@@ -28,7 +28,7 @@
 # with a short cooldown so that a wrong pause fails within a minute instead of
 # holding the suite; elsewhere it is moved further back than any pause.
 #
-# Run from the repository root: bash cortex/tests/error-pause.test.sh
+# Run from the repository root: bash nexus/tests/error-pause.test.sh
 # shellcheck disable=SC2016 # single quotes are deliberate: $FM_HOME expands inside the fake harness child
 set -u
 
@@ -36,8 +36,8 @@ set -u
 . "$(dirname "${BASH_SOURCE[0]}")/../../tests/lib.sh"
 
 HOOK="$ROOT/bin/fm-claude-stop-autoarm.sh"
-CORTEX_LIB="$ROOT/cortex/bin/cortex-error-pause-lib.sh"
-TMP_ROOT=$(fm_test_tmproot cortex-error-pause)
+NEXUS_LIB="$ROOT/nexus/bin/nexus-error-pause-lib.sh"
+TMP_ROOT=$(fm_test_tmproot nexus-error-pause)
 
 # Exported at the top level, as upstream's suite does, because the fixture
 # builders run inside command substitutions and make commits of their own.
@@ -45,7 +45,7 @@ fm_git_identity fmtest fmtest@example.invalid
 
 # Nothing from the caller's environment may bend a run's timing; each case sets
 # what it needs.
-unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN CORTEX_ERROR_PAUSE_MAX FM_GUARD_GRACE \
+unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN NEXUS_ERROR_PAUSE_MAX FM_GUARD_GRACE \
   FM_CLAUDE_AUTOARM_ATTEMPTS FM_ARM_SUCCESSOR_CONFIRM_TIMEOUT FM_CLAUDE_TURNEND_BLOCK_BUDGET \
   FM_SUPERVISION_HANDOFF_RETRY_SECONDS
 
@@ -55,15 +55,15 @@ ln -s "$BASH_BIN" "$FAKEBIN/claude"
 FAKE_CLAUDE="$FAKEBIN/claude"
 export FAKE_CLAUDE
 
-# Further in the past than the longest pause the Cortex file can ever apply.
+# Further in the past than the longest pause the Nexus file can ever apply.
 LONG_AGO=100000
 
-STOP_PAYLOAD='{"session_id":"sess-cortex","hook_event_name":"Stop","stop_hook_active":false}'
+STOP_PAYLOAD='{"session_id":"sess-nexus","hook_event_name":"Stop","stop_hook_active":false}'
 # Upstream's own fixture shape for an ordinary Stop: no event name at all.
-BARE_STOP_PAYLOAD='{"session_id":"sess-cortex","stop_hook_active":false}'
+BARE_STOP_PAYLOAD='{"session_id":"sess-nexus","stop_hook_active":false}'
 
 failure_payload() {  # <error kind>
-  printf '{"session_id":"sess-cortex","hook_event_name":"StopFailure","error":"%s","transcript_path":"/tmp/sess.jsonl"}' "$1"
+  printf '{"session_id":"sess-nexus","hook_event_name":"StopFailure","error":"%s","transcript_path":"/tmp/sess.jsonl"}' "$1"
 }
 
 # The arm wrapper: an actionable close, held open while state/arm-hold exists.
@@ -137,11 +137,11 @@ host_retry() {  # <dir> <n>
 # make_home <name> <kind>: a primary home with one task in flight and the
 # supervision host opted out, holding a copy of the hook and of every library
 # it can source. The kinds:
-#   cortex      the Cortex file and the opt-in flag: the pause is on
-#   cortex-off  the Cortex file without the flag: a home that did not opt in
+#   nexus       the Nexus file and the opt-in flag: the pause is on
+#   nexus-off   the Nexus file without the flag: a home that did not opt in
 #   upstream    neither: a plain upstream home
-#   broken      the flag and a Cortex file that cannot be loaded
-#   broken-off  a Cortex file that cannot be loaded, without the flag
+#   broken      the flag and a Nexus file that cannot be loaded
+#   broken-off  a Nexus file that cannot be loaded, without the flag
 make_home() {
   local dir="$TMP_ROOT/$1" kind=$2
   mkdir -p "$dir/state" "$dir/config" "$dir/bin"
@@ -153,19 +153,19 @@ make_home() {
   cp "$HOOK" "$ROOT"/bin/fm-*-lib.sh "$ROOT/bin/fm-lock.sh" "$ROOT/bin/fm-afk-contract.sh" "$dir/bin/"
   chmod +x "$dir/bin/fm-claude-stop-autoarm.sh" "$dir/bin/fm-lock.sh" "$dir/bin/fm-afk-contract.sh"
   case "$kind" in
-    cortex|cortex-off)
-      mkdir -p "$dir/cortex/bin"
-      cp "$CORTEX_LIB" "$dir/cortex/bin/"
+    nexus|nexus-off)
+      mkdir -p "$dir/nexus/bin"
+      cp "$NEXUS_LIB" "$dir/nexus/bin/"
       ;;
     broken|broken-off)
-      mkdir -p "$dir/cortex/bin"
-      printf 'cortex_error_pause_turn_end() {\n  if then\n' > "$dir/cortex/bin/cortex-error-pause-lib.sh"
+      mkdir -p "$dir/nexus/bin"
+      printf 'nexus_error_pause_turn_end() {\n  if then\n' > "$dir/nexus/bin/nexus-error-pause-lib.sh"
       ;;
     upstream) : ;;
     *) echo "unknown home kind: $kind" >&2; return 2 ;;
   esac
   case "$kind" in
-    cortex|broken) : > "$dir/config/cortex-error-pause" ;;
+    nexus|broken) : > "$dir/config/nexus-error-pause" ;;
   esac
   write_arm_fixture "$dir"
   printf '%s\n' "$dir"
@@ -184,7 +184,7 @@ run_hook() {  # <dir> <payload>
 }
 
 record_of() {
-  printf '%s\n' "$1/state/.cortex-error-pause"
+  printf '%s\n' "$1/state/.nexus-error-pause"
 }
 
 record_field() {  # <dir> <field>
@@ -200,7 +200,7 @@ record_field() {  # <dir> <field>
 
 expect_record() {  # <dir> <count> <pause> <signin> <label>
   local dir=$1 label=$5 got
-  [ -f "$(record_of "$dir")" ] || fail "$label: no Cortex record was written"
+  [ -f "$(record_of "$dir")" ] || fail "$label: no Nexus record was written"
   got="count=$(record_field "$dir" count) pause=$(record_field "$dir" pause) signin=$(record_field "$dir" signin)"
   [ "$got" = "count=$2 pause=$3 signin=$4" ] \
     || fail "$label: expected count=$2 pause=$3 signin=$4, got $got"
@@ -250,26 +250,26 @@ LAST_OUT=
 
 test_pause_doubles_up_to_the_ceiling() {
   local got
-  got=$(bash -c '. "$1"; max=$(cortex_error_pause_max); for count in 0 1 2 3 4 5; do cortex_error_pause_seconds "$count" 300 "$max"; done' _ "$CORTEX_LIB" | tr '\n' ' ')
+  got=$(bash -c '. "$1"; max=$(nexus_error_pause_max); for count in 0 1 2 3 4 5; do nexus_error_pause_seconds "$count" 300 "$max"; done' _ "$NEXUS_LIB" | tr '\n' ' ')
   [ "$got" = "300 300 600 900 900 900 " ] \
     || fail "with the default ceiling the pause after 0 to 5 consecutive errors must be 300 300 600 900 900 900, got: $got"
 
-  got=$(bash -c '. "$1"; for count in 0 1 2 3 4 5 6 7; do cortex_error_pause_seconds "$count" 300 3600; done' _ "$CORTEX_LIB" | tr '\n' ' ')
+  got=$(bash -c '. "$1"; for count in 0 1 2 3 4 5 6 7; do nexus_error_pause_seconds "$count" 300 3600; done' _ "$NEXUS_LIB" | tr '\n' ' ')
   [ "$got" = "300 300 600 1200 2400 3600 3600 3600 " ] \
     || fail "with a ceiling of 3600 the pause after 0 to 7 consecutive errors must be 300 300 600 1200 2400 3600 3600 3600, got: $got"
 
-  got=$(bash -c '. "$1"; cortex_error_pause_seconds 9 300 100; cortex_error_pause_seconds 9 0 3600; cortex_error_pause_seconds 3 7 20' _ "$CORTEX_LIB" | tr '\n' ' ')
+  got=$(bash -c '. "$1"; nexus_error_pause_seconds 9 300 100; nexus_error_pause_seconds 9 0 3600; nexus_error_pause_seconds 3 7 20' _ "$NEXUS_LIB" | tr '\n' ' ')
   [ "$got" = "300 0 20 " ] \
     || fail "a ceiling below upstream's cooldown must keep the cooldown, a cooldown of 0 must stay 0, and a ceiling must cap an uneven doubling, got: $got"
 
   got=$(bash -c '
     . "$1"
-    unset CORTEX_ERROR_PAUSE_MAX; cortex_error_pause_max
-    CORTEX_ERROR_PAUSE_MAX=1800 cortex_error_pause_max
-    CORTEX_ERROR_PAUSE_MAX=01800 cortex_error_pause_max
-    CORTEX_ERROR_PAUSE_MAX=soon cortex_error_pause_max
-    CORTEX_ERROR_PAUSE_MAX=99999999999999999999 cortex_error_pause_max
-  ' _ "$CORTEX_LIB" | tr '\n' ' ')
+    unset NEXUS_ERROR_PAUSE_MAX; nexus_error_pause_max
+    NEXUS_ERROR_PAUSE_MAX=1800 nexus_error_pause_max
+    NEXUS_ERROR_PAUSE_MAX=01800 nexus_error_pause_max
+    NEXUS_ERROR_PAUSE_MAX=soon nexus_error_pause_max
+    NEXUS_ERROR_PAUSE_MAX=99999999999999999999 nexus_error_pause_max
+  ' _ "$NEXUS_LIB" | tr '\n' ' ')
   [ "$got" = "900 1800 1800 900 14400 " ] \
     || fail "the ceiling must default to 900, read decimal values, and stop at the hard limit, got: $got"
 
@@ -281,7 +281,7 @@ test_pause_doubles_up_to_the_ceiling() {
 # does not deliver its continuation, which would be a dropped notification.
 test_ceiling_stays_under_the_registered_hook_timeout() {
   local hard timeout
-  hard=$(CORTEX_ERROR_PAUSE_MAX=999999999 bash -c '. "$1"; cortex_error_pause_max' _ "$CORTEX_LIB")
+  hard=$(NEXUS_ERROR_PAUSE_MAX=999999999 bash -c '. "$1"; nexus_error_pause_max' _ "$NEXUS_LIB")
   timeout=$(jq -r '[.hooks.StopFailure[].hooks[] | select(.command | contains("fm-claude-stop-autoarm.sh")) | .timeout] | min' "$ROOT/.claude/settings.json")
   case "$hard" in ''|*[!0-9]*) fail "the hard limit of the ceiling is not a number: $hard" ;; esac
   case "$timeout" in ''|*[!0-9]*) fail "no StopFailure timeout is registered for the hook: $timeout" ;; esac
@@ -294,9 +294,9 @@ test_ceiling_stays_under_the_registered_hook_timeout() {
 
 test_consecutive_errors_are_spaced_further_apart() {
   local dir payload step count pause
-  dir=$(make_home grow cortex) || fail "could not build the fixture home"
+  dir=$(make_home grow nexus) || fail "could not build the fixture home"
   payload=$(failure_payload server_error)
-  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=5 CORTEX_ERROR_PAUSE_MAX=60
+  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=5 NEXUS_ERROR_PAUSE_MAX=60
 
   # The first error-ended turn follows an ordinary one: nothing to wait for.
   expect_delivered_at_once "$dir" "$payload" "first error"
@@ -313,7 +313,7 @@ test_consecutive_errors_are_spaced_further_apart() {
     expect_record "$dir" "$count" "$pause" none "consecutive error $count"
     step=$((step + 1))
   done
-  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN CORTEX_ERROR_PAUSE_MAX
+  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN NEXUS_ERROR_PAUSE_MAX
   [ "$(arm_runs "$dir")" -eq 7 ] || fail "every one of the 7 error-ended turns must have armed, saw $(arm_runs "$dir")"
 
   pass "error pause: consecutive error-ended continuations are spaced further apart, doubling up to the ceiling"
@@ -324,7 +324,7 @@ test_consecutive_errors_are_spaced_further_apart() {
 # continuation: 3 seconds after it, upstream would deliver at once.
 test_grown_pause_is_waited_then_delivered() {
   local dir payload out status t0 elapsed
-  dir=$(make_home grow-wait cortex) || fail "could not build the fixture home"
+  dir=$(make_home grow-wait nexus) || fail "could not build the fixture home"
   payload=$(failure_payload server_error)
   export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=3
 
@@ -351,7 +351,7 @@ test_grown_pause_is_waited_then_delivered() {
 
 test_one_ordinary_stop_resets_the_pause() {
   local dir payload out status t0 elapsed
-  dir=$(make_home reset cortex) || fail "could not build the fixture home"
+  dir=$(make_home reset nexus) || fail "could not build the fixture home"
   payload=$(failure_payload server_error)
 
   expect_delivered_at_once "$dir" "$payload" "first error"
@@ -395,7 +395,7 @@ test_one_ordinary_stop_resets_the_pause() {
 # exits 0, and has still cleared the count.
 test_a_stop_that_defers_to_a_parked_firing_still_resets() {
   local dir payload stop_rc parked_rc
-  dir=$(make_home reset-deferred cortex) || fail "could not build the fixture home"
+  dir=$(make_home reset-deferred nexus) || fail "could not build the fixture home"
   payload=$(failure_payload server_error)
 
   expect_delivered_at_once "$dir" "$payload" "first error"
@@ -413,10 +413,10 @@ test_a_stop_that_defers_to_a_parked_firing_still_resets() {
       sleep 0.05
       i=$((i + 1))
     done
-    cp "$FM_HOME/state/.cortex-error-pause" "$FM_HOME/state/record-while-parked" 2>/dev/null
+    cp "$FM_HOME/state/.nexus-error-pause" "$FM_HOME/state/record-while-parked" 2>/dev/null
     printf "%s\n" "$STOP_PAYLOAD" | "$FM_HOME/bin/fm-claude-stop-autoarm.sh" > "$FM_HOME/state/stop-out" 2>&1
     echo $? > "$FM_HOME/state/stop-rc"
-    [ ! -e "$FM_HOME/state/.cortex-error-pause" ] || : > "$FM_HOME/state/record-after-stop"
+    [ ! -e "$FM_HOME/state/.nexus-error-pause" ] || : > "$FM_HOME/state/record-after-stop"
     rm -f "$FM_HOME/state/arm-hold"
     wait "$parked"
     echo $? > "$FM_HOME/state/parked-rc"
@@ -439,7 +439,7 @@ test_a_stop_that_defers_to_a_parked_firing_still_resets() {
 # How many times the hook's output holds the one line for an error that needs
 # a person.
 person_lines() {  # <hook output>
-  printf '%s\n' "$1" | grep -c '^Cortex needs a person - ' || true
+  printf '%s\n' "$1" | grep -c '^Nexus needs a person - ' || true
 }
 
 # A sign-in failure is never given up on: supervision has to come back by
@@ -451,7 +451,7 @@ person_lines() {  # <hook output>
 # says what to look at first.
 test_signin_failure_is_retried_at_the_ceiling_and_says_so_once() {
   local dir payload out status step
-  dir=$(make_home signin cortex) || fail "could not build the fixture home"
+  dir=$(make_home signin nexus) || fail "could not build the fixture home"
   payload=$(failure_payload authentication_failed)
 
   # The first sign-in failure is retried like any other error, and says nothing.
@@ -504,16 +504,16 @@ test_signin_failure_is_retried_at_the_ceiling_and_says_so_once() {
 # last continuation, where the growing pause alone would have waited 2.
 test_signin_ceiling_is_waited_then_delivered() {
   local dir payload out status t0 elapsed
-  dir=$(make_home signin-wait cortex) || fail "could not build the fixture home"
+  dir=$(make_home signin-wait nexus) || fail "could not build the fixture home"
   payload=$(failure_payload authentication_failed)
-  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=2 CORTEX_ERROR_PAUSE_MAX=6
+  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=2 NEXUS_ERROR_PAUSE_MAX=6
 
   expect_delivered_at_once "$dir" "$payload" "first sign-in failure"
   t0=$(date +%s)
   age_marker "$dir" 2
   out=$(run_hook "$dir" "$payload"); status=$?
   elapsed=$(( $(date +%s) - t0 ))
-  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN CORTEX_ERROR_PAUSE_MAX
+  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN NEXUS_ERROR_PAUSE_MAX
   expect_record "$dir" 1 6 announced "second sign-in failure"
   [ "$elapsed" -ge 4 ] || fail "the second sign-in failure must wait out the ceiling, took ${elapsed}s"
   expect_code 2 "$status" "a sign-in retry that waited out the ceiling must still be delivered"
@@ -527,7 +527,7 @@ test_signin_ceiling_is_waited_then_delivered() {
 # pause; a sign-in failure after it is announced again.
 test_another_error_goes_back_to_the_growing_pause() {
   local dir payload
-  dir=$(make_home signin-other cortex) || fail "could not build the fixture home"
+  dir=$(make_home signin-other nexus) || fail "could not build the fixture home"
   payload=$(failure_payload authentication_failed)
 
   expect_delivered_at_once "$dir" "$payload" "first sign-in failure"
@@ -561,7 +561,7 @@ test_other_errors_that_need_a_person_are_retried_at_the_ceiling() {
       account_on_hold) hint="is on hold" ;;
       cloud_credential_error) hint="cloud provider's credentials did not load" ;;
     esac
-    dir=$(make_home "person-$kind" cortex) || fail "could not build the fixture home"
+    dir=$(make_home "person-$kind" nexus) || fail "could not build the fixture home"
     payload=$(failure_payload "$kind")
 
     expect_delivered_at_once "$dir" "$payload" "$kind: first failure"
@@ -589,7 +589,7 @@ test_other_errors_that_need_a_person_are_retried_at_the_ceiling() {
 # own line, once.
 test_another_error_that_needs_a_person_is_announced_by_its_own_line() {
   local dir
-  dir=$(make_home person-change cortex) || fail "could not build the fixture home"
+  dir=$(make_home person-change nexus) || fail "could not build the fixture home"
 
   expect_delivered_at_once "$dir" "$(failure_payload authentication_failed)" "first sign-in failure"
   age_marker "$dir" "$LONG_AGO"
@@ -620,9 +620,9 @@ test_another_error_that_needs_a_person_is_announced_by_its_own_line() {
 test_other_error_values_keep_the_growing_pause() {
   local kind dir payload
   for kind in billing_error rate_limit unknown a_value_nobody_documented none-given; do
-    dir=$(make_home "other-$kind" cortex) || fail "could not build the fixture home"
+    dir=$(make_home "other-$kind" nexus) || fail "could not build the fixture home"
     if [ "$kind" = none-given ]; then
-      payload='{"session_id":"sess-cortex","hook_event_name":"StopFailure"}'
+      payload='{"session_id":"sess-nexus","hook_event_name":"StopFailure"}'
     else
       payload=$(failure_payload "$kind")
     fi
@@ -647,7 +647,7 @@ test_other_error_values_keep_the_growing_pause() {
 # spaced exactly like an arm's close.
 test_the_supervision_host_path_is_paced_the_same() {
   local dir payload out status runs_before
-  dir=$(make_home host cortex) || fail "could not build the fixture home"
+  dir=$(make_home host nexus) || fail "could not build the fixture home"
   rm -f "$dir/config/supervision-host-off"
   write_host_fixture "$dir"
   payload=$(failure_payload server_error)
@@ -697,7 +697,7 @@ test_handback_retry_is_the_pause_plus_the_cooldown_and_is_never_lowered() {
   got=$(bash -c '
     . "$1"
     show() {  # <pause> <base>: the value a child process sees afterwards
-      cortex_error_pause_handoff_retry "$1" "$2"
+      nexus_error_pause_handoff_retry "$1" "$2"
       bash -c '"'"'printf "%s " "${FM_SUPERVISION_HANDOFF_RETRY_SECONDS-unset}"'"'"'
     }
     unset FM_SUPERVISION_HANDOFF_RETRY_SECONDS; show 300 300
@@ -712,7 +712,7 @@ test_handback_retry_is_the_pause_plus_the_cooldown_and_is_never_lowered() {
     FM_SUPERVISION_HANDOFF_RETRY_SECONDS=soon; show 300 300
     FM_SUPERVISION_HANDOFF_RETRY_SECONDS=0900; show 300 300
     FM_SUPERVISION_HANDOFF_RETRY_SECONDS=-5; show 300 300
-  ' _ "$CORTEX_LIB" 2>&1)
+  ' _ "$NEXUS_LIB" 2>&1)
   [ "$got" = "600 1200 16 600 1200 600 1500 99999999999999999999 600 600 600 600 " ] \
     || fail "the hand-back retry must be the pause plus the cooldown (600 1200 16), lengthen a shorter interval (600 1200), keep one at least as long (600 1500 99999999999999999999) and replace a value the owner would not accept (600 600 600 600), got: $got"
   pass "error pause: the hand-back retry is the pause plus upstream's cooldown, and a longer interval is kept"
@@ -723,7 +723,7 @@ test_handback_retry_is_the_pause_plus_the_cooldown_and_is_never_lowered() {
 # starts its host with whatever the session itself has, here nothing.
 test_a_failed_turn_starts_its_host_with_the_longer_handback_retry() {
   local dir payload step want run=0
-  dir=$(make_home retry cortex) || fail "could not build the fixture home"
+  dir=$(make_home retry nexus) || fail "could not build the fixture home"
   rm -f "$dir/config/supervision-host-off"
   write_recording_host_fixture "$dir"
   payload=$(failure_payload server_error)
@@ -766,7 +766,7 @@ test_a_failed_turn_starts_its_host_with_the_longer_handback_retry() {
 # that ends an answered turn.
 test_a_sessions_longer_handback_retry_is_kept() {
   local dir payload step want run=0
-  dir=$(make_home retry-kept cortex) || fail "could not build the fixture home"
+  dir=$(make_home retry-kept nexus) || fail "could not build the fixture home"
   rm -f "$dir/config/supervision-host-off"
   write_recording_host_fixture "$dir"
   payload=$(failure_payload server_error)
@@ -794,20 +794,20 @@ test_a_sessions_longer_handback_retry_is_kept() {
 
 # The same error-ended turns as upstream sees them: the pause stays fixed and a
 # sign-in failure is retried every time without a word. One second past the
-# fixed cooldown is always enough, however many errors came before. The Cortex
+# fixed cooldown is always enough, however many errors came before. The Nexus
 # record is looked for after every firing, so a home that wrongly ran the
-# Cortex file fails here at once instead of first sitting out a grown pause.
+# Nexus file fails here at once instead of first sitting out a grown pause.
 # Leaves every firing's output in SEQUENCE_OUT, for comparison between homes.
 run_upstream_error_sequence() {  # <dir> <label>
   local dir=$1 label=$2 payload step all=''
   payload=$(failure_payload authentication_failed)
   expect_delivered_at_once "$dir" "$payload" "$label: first error"
-  assert_absent "$(record_of "$dir")" "$label: no Cortex record may appear"
+  assert_absent "$(record_of "$dir")" "$label: no Nexus record may appear"
   all=$LAST_OUT
   for step in 2 3 4 5 6; do
     age_marker "$dir" 301
     expect_delivered_at_once "$dir" "$payload" "$label: error $step, 301 seconds after the last continuation"
-    assert_absent "$(record_of "$dir")" "$label: no Cortex record may appear"
+    assert_absent "$(record_of "$dir")" "$label: no Nexus record may appear"
     all="$all"$'\n'"$LAST_OUT"
   done
   [ "$(arm_runs "$dir")" -eq 6 ] || fail "$label: every one of the 6 error-ended turns must have armed, saw $(arm_runs "$dir")"
@@ -815,16 +815,16 @@ run_upstream_error_sequence() {  # <dir> <label>
 }
 SEQUENCE_OUT=
 
-# A home that did not opt in is upstream's, whatever is in cortex/bin: with no
-# Cortex file, with the Cortex file, and with a Cortex file that cannot even
+# A home that did not opt in is upstream's, whatever is in nexus/bin: with no
+# Nexus file, with the Nexus file, and with a Nexus file that cannot even
 # be loaded, the same six error-ended turns print exactly the same.
 test_without_the_flag_the_hook_is_upstream() {
   local kind dir upstream_out=''
   export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=300
-  for kind in upstream cortex-off broken-off; do
+  for kind in upstream nexus-off broken-off; do
     dir=$(make_home "unconfigured-$kind" "$kind") || fail "could not build the $kind fixture home"
     run_upstream_error_sequence "$dir" "$kind"
-    [ "$(person_lines "$SEQUENCE_OUT")" -eq 0 ] || fail "$kind: a home that did not opt in must not print the Cortex sign-in line"
+    [ "$(person_lines "$SEQUENCE_OUT")" -eq 0 ] || fail "$kind: a home that did not opt in must not print the Nexus sign-in line"
     if [ "$kind" = upstream ]; then
       upstream_out=$SEQUENCE_OUT
     else
@@ -833,7 +833,7 @@ test_without_the_flag_the_hook_is_upstream() {
     fi
   done
   unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN
-  pass "error pause: without the opt-in flag the hook is upstream's, with or without the Cortex file"
+  pass "error pause: without the opt-in flag the hook is upstream's, with or without the Nexus file"
 }
 
 # The environment one run of the host was started with, without the three
@@ -846,13 +846,13 @@ host_environment() {  # <dir> <n>
 
 # Without the flag nothing about the hand-back changes. The host is what
 # starts upstream's hand-back owner, and in a home that did not opt in it is
-# started with byte for byte the same environment whether there is no Cortex
-# file, the Cortex file, or one that cannot be loaded: after an answered turn
+# started with byte for byte the same environment whether there is no Nexus
+# file, the Nexus file, or one that cannot be loaded: after an answered turn
 # and after failed ones, with the session's retry interval unset and set.
 test_without_the_flag_the_host_is_started_as_upstream_starts_it() {
   local kind dir run runs=0 env_now upstream_env=''
   export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=300
-  for kind in upstream cortex-off broken-off; do
+  for kind in upstream nexus-off broken-off; do
     dir=$(make_home "host-unconfigured-$kind" "$kind") || fail "could not build the $kind fixture home"
     rm -f "$dir/config/supervision-host-off"
     write_recording_host_fixture "$dir"
@@ -865,7 +865,7 @@ test_without_the_flag_the_host_is_started_as_upstream_starts_it() {
     run_hook "$dir" "$(failure_payload server_error)" >/dev/null
     run_hook "$dir" "$STOP_PAYLOAD" >/dev/null
     unset FM_SUPERVISION_HANDOFF_RETRY_SECONDS
-    assert_absent "$(record_of "$dir")" "$kind: no Cortex record may appear"
+    assert_absent "$(record_of "$dir")" "$kind: no Nexus record may appear"
 
     runs=$(find "$dir/host-env" -type f | wc -l | tr -d ' ')
     [ "$runs" -eq 5 ] || fail "$kind: each of the 5 turn ends must have started the host once, saw $runs"
@@ -891,7 +891,7 @@ test_without_the_flag_the_host_is_started_as_upstream_starts_it() {
 # before the flag was last put in place is not counted.
 test_the_flag_turns_the_pause_off_and_on() {
   local dir payload record_before
-  dir=$(make_home toggle cortex) || fail "could not build the fixture home"
+  dir=$(make_home toggle nexus) || fail "could not build the fixture home"
   payload=$(failure_payload server_error)
   export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=300
 
@@ -902,20 +902,20 @@ test_the_flag_turns_the_pause_off_and_on() {
   expect_delivered_at_once "$dir" "$payload" "third error"
   expect_record "$dir" 2 600 none "third error"
 
-  # Off: the Cortex file is not run for the next error, which shows in its
+  # Off: the Nexus file is not run for the next error, which shows in its
   # record: every error-ended turn it handles rewrites that record, and this
   # one leaves it exactly as it was. The spacing of a home without the flag
   # is the subject of the case above.
-  rm -f "$dir/config/cortex-error-pause"
+  rm -f "$dir/config/nexus-error-pause"
   record_before=$(cat "$(record_of "$dir")")
   age_marker "$dir" "$LONG_AGO"
   expect_delivered_at_once "$dir" "$payload" "fourth error, with the flag deleted"
-  [ "$(cat "$(record_of "$dir")")" = "$record_before" ] || fail "with the flag deleted the Cortex record must be left alone"
+  [ "$(cat "$(record_of "$dir")")" = "$record_before" ] || fail "with the flag deleted the Nexus record must be left alone"
 
   # On again, some time later: the old record is older than the flag and is
   # not counted, so the first error starts from upstream's spacing.
   fm_touch_epoch $(( $(date +%s) - 600 )) "$(record_of "$dir")"
-  : > "$dir/config/cortex-error-pause"
+  : > "$dir/config/nexus-error-pause"
   age_marker "$dir" "$LONG_AGO"
   expect_delivered_at_once "$dir" "$payload" "first error after the flag is back"
   expect_record "$dir" 0 300 none "first error after the flag is back"
@@ -938,7 +938,7 @@ test_the_flag_turns_the_pause_off_and_on() {
 # StopFailure cooldown.
 test_an_ordinary_stop_is_unchanged() {
   local kind dir out status t0 elapsed files upstream_out='' upstream_files=''
-  for kind in upstream cortex-off cortex; do
+  for kind in upstream nexus-off nexus; do
     dir=$(make_home "stop-$kind" "$kind") || fail "could not build the $kind fixture home"
     out=$(run_hook "$dir" "$BARE_STOP_PAYLOAD"); status=$?
     expect_code 2 "$status" "$kind: an ordinary Stop with an actionable close must rewake"
@@ -950,7 +950,7 @@ test_an_ordinary_stop_is_unchanged() {
     elapsed=$(( $(date +%s) - t0 ))
     expect_code 2 "$status" "$kind: an ordinary Stop inside the cooldown must still rewake"
     [ "$elapsed" -lt 60 ] || fail "$kind: an ordinary Stop must never wait out the cooldown, took ${elapsed}s"
-    assert_absent "$(record_of "$dir")" "$kind: an ordinary Stop must leave no Cortex record"
+    assert_absent "$(record_of "$dir")" "$kind: an ordinary Stop must leave no Nexus record"
 
     files=$(cd "$dir/state" && find . -maxdepth 1 | LC_ALL=C sort)
     if [ "$kind" = upstream ]; then
@@ -966,9 +966,9 @@ test_an_ordinary_stop_is_unchanged() {
   pass "error pause: an ordinary Stop behaves exactly as upstream's, with the flag and without it"
 }
 
-# In a home that opted in, a Cortex file that cannot be loaded must never stop
+# In a home that opted in, a Nexus file that cannot be loaded must never stop
 # the hook: continuations are still delivered, at upstream's fixed spacing.
-test_a_cortex_file_that_cannot_load_never_stops_the_hook() {
+test_a_nexus_file_that_cannot_load_never_stops_the_hook() {
   local dir payload out status step
   dir=$(make_home broken broken) || fail "could not build the fixture home"
   payload=$(failure_payload server_error)
@@ -976,26 +976,26 @@ test_a_cortex_file_that_cannot_load_never_stops_the_hook() {
 
   for step in 1 2 3 4; do
     [ "$step" -eq 1 ] || age_marker "$dir" 301
-    expect_delivered_at_once "$dir" "$payload" "error $step with a Cortex file that cannot load"
+    expect_delivered_at_once "$dir" "$payload" "error $step with a Nexus file that cannot load"
   done
   unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN
   out=$(run_hook "$dir" "$BARE_STOP_PAYLOAD"); status=$?
-  expect_code 2 "$status" "an ordinary Stop must rewake although the Cortex file cannot load"
-  assert_absent "$(record_of "$dir")" "a Cortex file that cannot load must leave no record"
+  expect_code 2 "$status" "an ordinary Stop must rewake although the Nexus file cannot load"
+  assert_absent "$(record_of "$dir")" "a Nexus file that cannot load must leave no record"
 
-  pass "error pause: a Cortex file that cannot load leaves the hook delivering as upstream does"
+  pass "error pause: a Nexus file that cannot load leaves the hook delivering as upstream does"
 }
 
-test_the_cortex_file_documents_itself() {
+test_the_nexus_file_documents_itself() {
   local out status
-  out=$("$CORTEX_LIB" --help 2>&1); status=$?
+  out=$("$NEXUS_LIB" --help 2>&1); status=$?
   expect_code 0 "$status" "--help must succeed"
   assert_contains "$out" "Claude Code primary only" "--help must say which harness this covers"
-  assert_contains "$out" "config/cortex-error-pause" "--help must name the opt-in flag"
-  out=$("$CORTEX_LIB" 2>&1); status=$?
+  assert_contains "$out" "config/nexus-error-pause" "--help must name the opt-in flag"
+  out=$("$NEXUS_LIB" 2>&1); status=$?
   expect_code 2 "$status" "running the file must be refused"
   assert_contains "$out" "sourced by bin/fm-claude-stop-autoarm.sh" "the refusal must say how the file is used"
-  pass "error pause: the Cortex file prints its summary and refuses to be run"
+  pass "error pause: the Nexus file prints its summary and refuses to be run"
 }
 
 fm_test_run \
@@ -1019,5 +1019,5 @@ fm_test_run \
   test_without_the_flag_the_host_is_started_as_upstream_starts_it \
   test_the_flag_turns_the_pause_off_and_on \
   test_an_ordinary_stop_is_unchanged \
-  test_a_cortex_file_that_cannot_load_never_stops_the_hook \
-  test_the_cortex_file_documents_itself
+  test_a_nexus_file_that_cannot_load_never_stops_the_hook \
+  test_the_nexus_file_documents_itself

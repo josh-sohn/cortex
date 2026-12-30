@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# cortex/tests/doctor.test.sh - cortex doctor's checks, and where both update commands take a home.
+# nexus/tests/doctor.test.sh - nexus doctor's checks, and where both update commands take a home.
 #
-# Run from the repository root: bash cortex/tests/doctor.test.sh
+# Run from the repository root: bash nexus/tests/doctor.test.sh
 # Offline. Every case builds a disposable world in a temporary folder: a bare
-# repository standing in for the original, one standing in for Cortex (the
-# original plus Cortex-only commits, among them a provenance record naming the
-# two stand-ins), a primary checkout that has adopted Cortex the way the
-# cutover does or is a clone of the Cortex stand-in, and a separate home
+# repository standing in for the original, one standing in for Nexus (the
+# original plus Nexus-only commits, among them a provenance record naming the
+# two stand-ins), a primary checkout that has adopted Nexus the way the
+# cutover does or is a clone of the Nexus stand-in, and a separate home
 # folder with config/, data/ and state/.
 # The doctor runs through the launcher with FM_ROOT_OVERRIDE and FM_HOME
 # pointing at that world; the update cases run the real bin/fm-update.sh the
@@ -15,7 +15,7 @@
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-LAUNCHER=$ROOT/cortex/bin/cortex
+LAUNCHER=$ROOT/nexus/bin/nexus
 UPDATE=$ROOT/bin/fm-update.sh
 
 # Nothing from the shell that started the suite may point a case at a real
@@ -27,20 +27,20 @@ unset FM_HOME FM_ROOT FM_ROOT_OVERRIDE FM_STATE_OVERRIDE FM_DATA_OVERRIDE FM_CON
   TERM_PROGRAM TASKS_AXI_FILE TASKS_AXI_BACKEND TMUX TMUX_PANE
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 
-TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-doctor-test.XXXXXX")
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/nexus-doctor-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
 # A provenance record names each stand-in by an address that holds no blank,
 # whatever the path of this run's folder holds.
-# shellcheck source=cortex/tests/address-lib.sh
-. "$ROOT/cortex/tests/address-lib.sh"
+# shellcheck source=nexus/tests/address-lib.sh
+. "$ROOT/nexus/tests/address-lib.sh"
 test_address_root "$TMP_ROOT" || exit 1
 trap 'rm -rf "$TMP_ROOT" ${TEST_ADDRESS_LINK:+"$TEST_ADDRESS_LINK"}' EXIT
 
 # Fixture git sees no user or system configuration.
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=$TMP_ROOT/gitconfig
-git config --file "$GIT_CONFIG_GLOBAL" user.name cortex-test
-git config --file "$GIT_CONFIG_GLOBAL" user.email cortex-test@example.invalid
+git config --file "$GIT_CONFIG_GLOBAL" user.name nexus-test
+git config --file "$GIT_CONFIG_GLOBAL" user.email nexus-test@example.invalid
 git config --file "$GIT_CONFIG_GLOBAL" init.defaultBranch main
 git config --file "$GIT_CONFIG_GLOBAL" advice.detachedHead false
 
@@ -90,19 +90,19 @@ commit_all() {  # <repo> <message>
   git -C "$1" commit -qm "$2"
 }
 
-# Build a world that has adopted Cortex. Echoes its folder. Layout:
+# Build a world that has adopted Nexus. Echoes its folder. Layout:
 #   original.git  the original's stand-in
-#   cortex.git    the Cortex stand-in: original's main plus one Cortex commit
+#   nexus.git     the Nexus stand-in: original's main plus one Nexus commit
 #   useed, cseed  working clones used to advance each stand-in
-#   main          the primary checkout: origin = original.git, cortex = cortex.git
-#   home          FM_HOME, with config/self-update-source = "cortex main"
+#   main          the primary checkout: origin = original.git, nexus = nexus.git
+#   home          FM_HOME, with config/self-update-source = "nexus main"
 new_world() {  # <name>
   local w=$TMP_ROOT/$1 address=$TEST_ADDRESS_ROOT/$1
   mkdir -p "$w"
   git init -q --bare "$w/original.git"
   git -C "$w/original.git" symbolic-ref HEAD refs/heads/main
-  git init -q --bare "$w/cortex.git"
-  git -C "$w/cortex.git" symbolic-ref HEAD refs/heads/main
+  git init -q --bare "$w/nexus.git"
+  git -C "$w/nexus.git" symbolic-ref HEAD refs/heads/main
 
   git clone -q "$w/original.git" "$w/useed" 2>/dev/null
   printf 'upstream instructions\n' > "$w/useed/AGENTS.md"
@@ -113,44 +113,44 @@ new_world() {  # <name>
 
   git clone -q "$w/original.git" "$w/cseed" 2>/dev/null
   git -C "$w/cseed" remote set-url --push origin no-push
-  git -C "$w/cseed" remote add cortex "$w/cortex.git"
-  printf 'cortex integration marker\n' >> "$w/cseed/AGENTS.md"
-  mkdir -p "$w/cseed/cortex/provenance" "$w/cseed/cortex/integration-points"
-  cat > "$w/cseed/cortex/provenance/firstmate.json" <<EOF
+  git -C "$w/cseed" remote add nexus "$w/nexus.git"
+  printf 'nexus integration marker\n' >> "$w/cseed/AGENTS.md"
+  mkdir -p "$w/cseed/nexus/provenance" "$w/cseed/nexus/integration-points"
+  cat > "$w/cseed/nexus/provenance/firstmate.json" <<EOF
 {
   "schema": 1,
   "original": { "repository": "$address/original.git", "branch": "main" },
-  "cortex": { "repository": "$address/cortex.git", "branch": "main" }
+  "nexus": { "repository": "$address/nexus.git", "branch": "main" }
 }
 EOF
-  printf 'AGENTS.md\tcortex integration marker\ttest identity line\tcortex/tests/doctor.test.sh\n' \
-    > "$w/cseed/cortex/integration-points/IPT"
-  commit_all "$w/cseed" "cortex c1"
-  git -C "$w/cseed" push -q cortex main
+  printf 'AGENTS.md\tnexus integration marker\ttest identity line\tnexus/tests/doctor.test.sh\n' \
+    > "$w/cseed/nexus/integration-points/IPT"
+  commit_all "$w/cseed" "nexus c1"
+  git -C "$w/cseed" push -q nexus main
 
   git clone -q "$w/original.git" "$w/main" 2>/dev/null
-  git -C "$w/main" remote add cortex "$w/cortex.git"
-  git -C "$w/main" fetch -q cortex
-  git -C "$w/main" merge -q --ff-only cortex/main
-  git -C "$w/main" config branch.main.remote cortex
+  git -C "$w/main" remote add nexus "$w/nexus.git"
+  git -C "$w/main" fetch -q nexus
+  git -C "$w/main" merge -q --ff-only nexus/main
+  git -C "$w/main" config branch.main.remote nexus
   git -C "$w/main" config branch.main.merge refs/heads/main
   git -C "$w/main" config pull.ff only
 
   mkdir -p "$w/home/config" "$w/home/data" "$w/home/state"
-  printf 'cortex main\n' > "$w/home/config/self-update-source"
+  printf 'nexus main\n' > "$w/home/config/self-update-source"
   # A fresh watcher beacon keeps the updater's guard quiet.
   touch "$w/home/state/.last-watcher-beat"
   printf '%s\n' "$w"
 }
 
-# Build a world whose primary is a clone of the Cortex stand-in, as git clone
-# leaves it: origin is Cortex, there is no other remote, no setting beyond the
+# Build a world whose primary is a clone of the Nexus stand-in, as git clone
+# leaves it: origin is Nexus, there is no other remote, no setting beyond the
 # clone's own, and the home holds no config/self-update-source.
 new_cloned_world() {  # <name>
   local w
   w=$(new_world "$1")
   rm -rf "$w/main"
-  git clone -q "$w/cortex.git" "$w/main"
+  git clone -q "$w/nexus.git" "$w/main"
   rm "$w/home/config/self-update-source"
   printf '%s\n' "$w"
 }
@@ -158,7 +158,7 @@ new_cloned_world() {  # <name>
 # Advance a stand-in by one commit through its seed clone.
 advance() {  # <world> <useed|cseed> <message>
   local seed=$1/$2 remote=origin
-  [ "$2" = cseed ] && remote=cortex
+  [ "$2" = cseed ] && remote=nexus
   printf '%s\n' "$3" >> "$seed/bin/tool.sh"
   commit_all "$seed" "$3"
   git -C "$seed" push -q "$remote" main
@@ -172,8 +172,8 @@ register_local() {  # <world> <id> <home>
 OUT=
 RC=
 
-# What the doctor says, whole, of a home that does not update from Cortex.
-NOT_ADOPTED='not adopted: this home has no config/self-update-source and its repository has no remote named cortex, so its updates do not come from Cortex; cortex/docs/launcher.md describes what adoption adds'
+# What the doctor says, whole, of a home that does not update from Nexus.
+NOT_ADOPTED='not adopted: this home has no config/self-update-source and its repository has no remote named nexus, so its updates do not come from Nexus; nexus/docs/launcher.md describes what adoption adds'
 
 doctor() {  # <world>
   OUT=$(PATH="$FAKEBIN:$PATH" FM_ROOT_OVERRIDE="$1/main" FM_HOME="$1/home" "$LAUNCHER" doctor 2>&1)
@@ -203,12 +203,12 @@ test_adopted_world_passes_every_check() {
     >> "$w/home/data/secondmates.md"
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 0 ]
-  expect "provenance" has "$OUT" "pass provenance: original path:$w/original.git main, Cortex path:$w/cortex.git main"
-  expect "source" has "$OUT" "pass source: config/self-update-source follows cortex main"
-  expect "address" has "$OUT" "pass address: remote cortex is path:$w/cortex.git, as recorded"
-  expect "not-original" has "$OUT" "pass not-original: the update source, remote cortex"
-  expect "lineage" has "$OUT" "pass lineage: the primary is at refs/remotes/cortex/main"
-  expect "branch remote" has "$OUT" "pass git branch.main.remote: cortex"
+  expect "provenance" has "$OUT" "pass provenance: original path:$w/original.git main, Nexus path:$w/nexus.git main"
+  expect "source" has "$OUT" "pass source: config/self-update-source follows nexus main"
+  expect "address" has "$OUT" "pass address: remote nexus is path:$w/nexus.git, as recorded"
+  expect "not-original" has "$OUT" "pass not-original: the update source, remote nexus"
+  expect "lineage" has "$OUT" "pass lineage: the primary is at refs/remotes/nexus/main"
+  expect "branch remote" has "$OUT" "pass git branch.main.remote: nexus"
   expect "branch merge" has "$OUT" "pass git branch.main.merge: refs/heads/main"
   expect "pull.ff" has "$OUT" "pass git pull.ff: only"
   expect "local mate" has "$OUT" "pass secondmate sm1: at the primary's commit"
@@ -222,7 +222,7 @@ test_adopted_world_passes_every_check() {
 test_not_adopted_home_says_so_once() {
   local w
   w=$(new_world plain)
-  git -C "$w/main" remote remove cortex
+  git -C "$w/main" remote remove nexus
   rm "$w/home/config/self-update-source"
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 3 ]
@@ -231,12 +231,12 @@ test_not_adopted_home_says_so_once() {
   # The original's own code, which holds no provenance record to compare with.
   git -C "$w/main" reset -q --hard origin/main
   doctor "$w"
-  expect "without Cortex code: exit $RC" [ "$RC" -eq 3 ]
-  expect "without Cortex code: the same line" [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$NOT_ADOPTED" ]
-  finish "a clone of the original that has not adopted Cortex gets one plain line and exit 3, not a list of failures, whether or not it holds Cortex's code"
+  expect "without Nexus code: exit $RC" [ "$RC" -eq 3 ]
+  expect "without Nexus code: the same line" [ "$(printf '%s\n' "$OUT" | sed 1d)" = "$NOT_ADOPTED" ]
+  finish "a clone of the original that has not adopted Nexus gets one plain line and exit 3, not a list of failures, whether or not it holds Nexus's code"
 }
 
-# --- a home cloned from the Cortex repository --------------------------------
+# --- a home cloned from the Nexus repository --------------------------------
 
 test_cloned_home_passes_every_check() {
   local w
@@ -245,10 +245,10 @@ test_cloned_home_passes_every_check() {
   register_local "$w" sm1 "$w/sm1"
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 0 ]
-  expect "provenance" has "$OUT" "pass provenance: original path:$w/original.git main, Cortex path:$w/cortex.git main"
-  expect "source" has "$OUT" "pass source: config/self-update-source is absent, so the updater follows origin main, and origin is Cortex"
-  expect "address" has "$OUT" "pass address: remote origin is path:$w/cortex.git, as recorded"
-  expect "not-original" has "$OUT" "pass not-original: the update source, remote origin, is path:$w/cortex.git, not the original"
+  expect "provenance" has "$OUT" "pass provenance: original path:$w/original.git main, Nexus path:$w/nexus.git main"
+  expect "source" has "$OUT" "pass source: config/self-update-source is absent, so the updater follows origin main, and origin is Nexus"
+  expect "address" has "$OUT" "pass address: remote origin is path:$w/nexus.git, as recorded"
+  expect "not-original" has "$OUT" "pass not-original: the update source, remote origin, is path:$w/nexus.git, not the original"
   expect "lineage" has "$OUT" "pass lineage: the primary is at refs/remotes/origin/main"
   expect "branch remote" has "$OUT" "pass git branch.main.remote: origin"
   expect "branch merge" has "$OUT" "pass git branch.main.merge: refs/heads/main"
@@ -266,7 +266,7 @@ test_cloned_home_passes_every_check() {
   git -C "$w/main" remote add upstream "$w/original.git"
   doctor "$w"
   expect "with the original as a second remote: exit $RC" [ "$RC" -eq 0 ]
-  finish "a home cloned from the Cortex repository passes every doctor check on its remote origin, and the one setting only the cutover makes is skipped by name until it is set"
+  finish "a home cloned from the Nexus repository passes every doctor check on its remote origin, and the one setting only the cutover makes is skipped by name until it is set"
 }
 
 test_cloned_home_checks_fail() {
@@ -288,20 +288,20 @@ test_cloned_home_checks_fail() {
   git -C "$w/main" remote set-head origin dev
   doctor "$w"
   expect "other default branch: exit $RC" [ "$RC" -eq 1 ]
-  expect "other default branch: named" has "$OUT" "follows origin dev, but Cortex's recorded branch is main"
+  expect "other default branch: named" has "$OUT" "follows origin dev, but Nexus's recorded branch is main"
 
   w=$(new_cloned_world cloned-record)
-  printf '{"schema": 1, ' > "$w/main/cortex/provenance/firstmate.json"
+  printf '{"schema": 1, ' > "$w/main/nexus/provenance/firstmate.json"
   doctor "$w"
   expect "unreadable record: exit $RC" [ "$RC" -eq 1 ]
-  expect "unreadable record: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json"
+  expect "unreadable record: provenance fails" has "$OUT" "fail provenance: nexus/provenance/firstmate.json"
   expect "unreadable record: the source is not compared" line_has "$OUT" "fail source: " "not compared"
   expect "unreadable record: nor the address" line_has "$OUT" "fail address: remote origin is " "not compared"
   expect "unreadable record: not called unadopted" lacks "$OUT" "not adopted"
-  finish "in a home cloned from the Cortex repository a wrong git setting, another default branch and an unreadable provenance record each fail"
+  finish "in a home cloned from the Nexus repository a wrong git setting, another default branch and an unreadable provenance record each fail"
 }
 
-test_origin_that_is_not_cortex_is_not_a_clone_of_it() {
+test_origin_that_is_not_nexus_is_not_a_clone_of_it() {
   local w
   w=$(new_cloned_world cloned-elsewhere)
   git init -q --bare "$w/elsewhere.git"
@@ -309,27 +309,27 @@ test_origin_that_is_not_cortex_is_not_a_clone_of_it() {
   doctor "$w"
   expect "another repository: exit $RC" [ "$RC" -eq 3 ]
   expect "another repository: not adopted" has "$OUT" "$NOT_ADOPTED"
-  git -C "$w/main" remote set-url origin "$w/cortex.git"
-  git -C "$w/main" config "url.$w/original.git.insteadOf" "$w/cortex.git"
+  git -C "$w/main" remote set-url origin "$w/nexus.git"
+  git -C "$w/main" config "url.$w/original.git.insteadOf" "$w/nexus.git"
   doctor "$w"
   expect "insteadOf rewrite to the original: exit $RC" [ "$RC" -eq 3 ]
   expect "insteadOf rewrite to the original: not adopted" has "$OUT" "$NOT_ADOPTED"
-  finish "a clone whose origin is another repository, or is rewritten to the original, is not taken for a clone of Cortex"
+  finish "a clone whose origin is another repository, or is rewritten to the original, is not taken for a clone of Nexus"
 }
 
 test_cloned_home_lineage() {
   local w before
   w=$(new_cloned_world cloned-lineage)
-  advance "$w" cseed "cortex c2"
+  advance "$w" cseed "nexus c2"
   git -C "$w/main" fetch -q origin
   doctor "$w"
   expect "ahead: exit $RC" [ "$RC" -eq 0 ]
   expect "ahead: names the distance" has "$OUT" \
     "pass lineage: refs/remotes/origin/main is 1 commit ahead of the primary, so the next update fast-forwards it"
   update "$w"
-  # The original has not moved since Cortex forked, so its head is an
+  # The original has not moved since Nexus forked, so its head is an
   # ancestor of the primary.
-  git -C "$w/useed" push -q -f "$w/cortex.git" main:main
+  git -C "$w/useed" push -q -f "$w/nexus.git" main:main
   before=$(head_of "$w/main")
   update "$w"
   expect "overwritten: updater reports diverged" line_has "$OUT" diverged origin/main
@@ -337,8 +337,8 @@ test_cloned_home_lineage() {
   doctor "$w"
   expect "overwritten: exit $RC" [ "$RC" -eq 1 ]
   expect "overwritten: names the branch going backwards" has "$OUT" \
-    "fail lineage: the primary is 2 commits ahead of refs/remotes/origin/main: the Cortex branch went backwards"
-  finish "in a home cloned from the Cortex repository lineage is read on origin: it passes when the fetched branch is ahead and fails when the branch was overwritten"
+    "fail lineage: the primary is 2 commits ahead of refs/remotes/origin/main: the Nexus branch went backwards"
+  finish "in a home cloned from the Nexus repository lineage is read on origin: it passes when the fetched branch is ahead and fails when the branch was overwritten"
 }
 
 test_source_check_fails() {
@@ -349,7 +349,7 @@ test_source_check_fails() {
   expect "absent: exit $RC" [ "$RC" -eq 1 ]
   expect "absent: source fails" has "$OUT" "fail source: config/self-update-source is absent"
   expect "absent: origin is the original" has "$OUT" "fail not-original: the update source, remote origin, is the original"
-  for content in 'origin main' 'cortex dev' $'cortex main\ncortex main' 'cortex' 'cortex -x'; do
+  for content in 'origin main' 'nexus dev' $'nexus main\nnexus main' 'nexus' 'nexus -x'; do
     label=${content//$'\n'/\\n}
     printf '%s\n' "$content" > "$w/home/config/self-update-source"
     doctor "$w"
@@ -359,9 +359,9 @@ test_source_check_fails() {
   printf 'origin main\n' > "$w/home/config/self-update-source"
   doctor "$w"
   expect "origin named: not-original fails too" has "$OUT" "fail not-original: the update source, remote origin, is the original"
-  printf 'cortex dev\n' > "$w/home/config/self-update-source"
+  printf 'nexus dev\n' > "$w/home/config/self-update-source"
   doctor "$w"
-  expect "other branch: named in the failure" has "$OUT" "follows cortex dev, but Cortex's recorded branch is main"
+  expect "other branch: named in the failure" has "$OUT" "follows nexus dev, but Nexus's recorded branch is main"
   finish "the source check fails for an absent, other-remote, other-branch or malformed config/self-update-source"
 }
 
@@ -369,33 +369,33 @@ test_address_check_fails() {
   local w
   w=$(new_world address)
   git init -q --bare "$w/elsewhere.git"
-  git -C "$w/main" remote set-url cortex "$w/elsewhere.git"
+  git -C "$w/main" remote set-url nexus "$w/elsewhere.git"
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 1 ]
-  expect "address fails" has "$OUT" "fail address: remote cortex is path:$w/elsewhere.git, but the provenance record names path:$w/cortex.git"
+  expect "address fails" has "$OUT" "fail address: remote nexus is path:$w/elsewhere.git, but the provenance record names path:$w/nexus.git"
   expect "not the original still passes" has "$OUT" "pass not-original"
-  finish "the address check fails when the cortex remote is not the recorded Cortex repository"
+  finish "the address check fails when the nexus remote is not the recorded Nexus repository"
 }
 
 test_not_original_check_fails() {
   local w
   w=$(new_world original)
-  git -C "$w/main" remote set-url cortex "$w/original.git"
+  git -C "$w/main" remote set-url nexus "$w/original.git"
   doctor "$w"
-  expect "plain address: not-original fails" has "$OUT" "fail not-original: the update source, remote cortex, is the original path:$w/original.git"
+  expect "plain address: not-original fails" has "$OUT" "fail not-original: the update source, remote nexus, is the original path:$w/original.git"
   expect "plain address: address fails" has "$OUT" "fail address"
   expect "plain address: exit $RC" [ "$RC" -eq 1 ]
 
   w=$(new_world insteadof)
-  git -C "$w/main" config "url.$w/original.git.insteadOf" "$w/cortex.git"
+  git -C "$w/main" config "url.$w/original.git.insteadOf" "$w/nexus.git"
   doctor "$w"
-  expect "insteadOf rewrite: not-original fails" has "$OUT" "fail not-original: the update source, remote cortex, is the original"
+  expect "insteadOf rewrite: not-original fails" has "$OUT" "fail not-original: the update source, remote nexus, is the original"
 
   w=$(new_world mirror)
   git clone -q "$w/original.git" "$w/mirror" 2>/dev/null
-  git -C "$w/main" remote set-url cortex "$w/mirror"
+  git -C "$w/main" remote set-url nexus "$w/mirror"
   doctor "$w"
-  expect "local copy of the original: not-original fails" has "$OUT" "fail not-original: the update source, remote cortex, is the original"
+  expect "local copy of the original: not-original fails" has "$OUT" "fail not-original: the update source, remote nexus, is the original"
   finish "not-original fails for the original's address, for a url.insteadOf rewrite to it, and for a local copy of it"
 }
 
@@ -407,7 +407,7 @@ test_git_settings_fail() {
   git -C "$w/main" config pull.ff false
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 1 ]
-  expect "branch remote" has "$OUT" "fail git branch.main.remote: is 'unset', expected 'cortex'"
+  expect "branch remote" has "$OUT" "fail git branch.main.remote: is 'unset', expected 'nexus'"
   expect "branch merge" has "$OUT" "fail git branch.main.merge: is 'refs/heads/other', expected 'refs/heads/main'"
   expect "pull.ff" has "$OUT" "fail git pull.ff: is 'false', expected 'only'"
   finish "each of the three local git settings fails on its own line when it is missing or wrong"
@@ -431,10 +431,10 @@ test_secondmate_check_fails() {
 test_integration_check_fails() {
   local w
   w=$(new_world points)
-  printf 'AGENTS.md\tmarker that is not there\tpurpose\ttest\n' > "$w/main/cortex/integration-points/IPX"
-  printf 'bin/missing.sh\tmarker\tpurpose\ttest\n' > "$w/main/cortex/integration-points/IPY"
-  printf 'AGENTS.md cortex integration marker without a tab\n' > "$w/main/cortex/integration-points/IPZ"
-  printf '../outside\tmarker\tpurpose\ttest\n' > "$w/main/cortex/integration-points/IPW"
+  printf 'AGENTS.md\tmarker that is not there\tpurpose\ttest\n' > "$w/main/nexus/integration-points/IPX"
+  printf 'bin/missing.sh\tmarker\tpurpose\ttest\n' > "$w/main/nexus/integration-points/IPY"
+  printf 'AGENTS.md nexus integration marker without a tab\n' > "$w/main/nexus/integration-points/IPZ"
+  printf '../outside\tmarker\tpurpose\ttest\n' > "$w/main/nexus/integration-points/IPW"
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 1 ]
   expect "recorded point still passes" has "$OUT" "pass integration IPT"
@@ -444,7 +444,7 @@ test_integration_check_fails() {
   expect "path outside" has "$OUT" "fail integration IPW: upstream file '../outside' must be a path inside the repository"
 
   w=$(new_world nopoints)
-  rm -r "$w/main/cortex/integration-points"
+  rm -r "$w/main/nexus/integration-points"
   doctor "$w"
   expect "none recorded: exit $RC" [ "$RC" -eq 0 ]
   expect "none recorded: says so" has "$OUT" "pass integration: no integration points recorded"
@@ -454,75 +454,75 @@ test_integration_check_fails() {
 test_provenance_check_fails() {
   local w
   w=$(new_world provenance)
-  rm "$w/main/cortex/provenance/firstmate.json"
+  rm "$w/main/nexus/provenance/firstmate.json"
   doctor "$w"
   expect "missing: exit $RC" [ "$RC" -eq 1 ]
-  expect "missing: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json"
-  expect "missing: address not compared" has "$OUT" "fail address: remote cortex is path:$w/cortex.git; not compared"
+  expect "missing: provenance fails" has "$OUT" "fail provenance: nexus/provenance/firstmate.json"
+  expect "missing: address not compared" has "$OUT" "fail address: remote nexus is path:$w/nexus.git; not compared"
   expect "missing: lineage not compared" has "$OUT" "fail lineage: not compared"
-  printf '{"original": {"repository": "github.com/example/upstream"}}\n' > "$w/main/cortex/provenance/firstmate.json"
+  printf '{"original": {"repository": "github.com/example/upstream"}}\n' > "$w/main/nexus/provenance/firstmate.json"
   doctor "$w"
-  expect "incomplete: provenance fails" has "$OUT" "fail provenance: cortex/provenance/firstmate.json"
+  expect "incomplete: provenance fails" has "$OUT" "fail provenance: nexus/provenance/firstmate.json"
   finish "a missing or incomplete provenance record fails, and the checks that need it say they were not compared"
 }
 
 test_lineage_fetched_ahead_passes() {
   local w
   w=$(new_world ahead)
-  advance "$w" cseed "cortex c2"
-  git -C "$w/main" fetch -q cortex
+  advance "$w" cseed "nexus c2"
+  git -C "$w/main" fetch -q nexus
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 0 ]
   expect "passes, naming the distance" has "$OUT" \
-    "pass lineage: refs/remotes/cortex/main is 1 commit ahead of the primary, so the next update fast-forwards it"
-  finish "lineage passes when the fetched Cortex branch is ahead of the primary on the same line"
+    "pass lineage: refs/remotes/nexus/main is 1 commit ahead of the primary, so the next update fast-forwards it"
+  finish "lineage passes when the fetched Nexus branch is ahead of the primary on the same line"
 }
 
-# The cutover rehearsal's finding: Cortex's branch force-overwritten with the
+# The cutover rehearsal's finding: Nexus's branch force-overwritten with the
 # original's head. The updater refuses to move the home; the doctor must fail.
 test_lineage_branch_went_backwards_fails() {
   local w before
   w=$(new_world backwards)
   doctor "$w"
   expect "before the overwrite: exit $RC" [ "$RC" -eq 0 ]
-  # The original has not moved since Cortex forked, so its head is an
+  # The original has not moved since Nexus forked, so its head is an
   # ancestor of the primary.
-  git -C "$w/useed" push -q -f "$w/cortex.git" main:main
+  git -C "$w/useed" push -q -f "$w/nexus.git" main:main
   before=$(head_of "$w/main")
   update "$w"
-  expect "updater reports diverged" line_has "$OUT" diverged refs/remotes/cortex/main
+  expect "updater reports diverged" line_has "$OUT" diverged refs/remotes/nexus/main
   expect "updater did not move the primary" [ "$(head_of "$w/main")" = "$before" ]
   doctor "$w"
   expect "after the overwrite: exit $RC" [ "$RC" -eq 1 ]
   expect "names the branch going backwards" has "$OUT" \
-    "fail lineage: the primary is 1 commit ahead of refs/remotes/cortex/main: the Cortex branch went backwards"
-  finish "lineage fails when the fetched Cortex branch went backwards behind the primary"
+    "fail lineage: the primary is 1 commit ahead of refs/remotes/nexus/main: the Nexus branch went backwards"
+  finish "lineage fails when the fetched Nexus branch went backwards behind the primary"
 }
 
 test_lineage_replaced_history_fails() {
   local w
   w=$(new_world replaced)
   advance "$w" useed "upstream c2"
-  git -C "$w/useed" push -q -f "$w/cortex.git" main:main
+  git -C "$w/useed" push -q -f "$w/nexus.git" main:main
   update "$w"
-  expect "updater reports diverged" line_has "$OUT" diverged refs/remotes/cortex/main
+  expect "updater reports diverged" line_has "$OUT" diverged refs/remotes/nexus/main
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 1 ]
   expect "names the unrelated history" has "$OUT" \
-    "and refs/remotes/cortex/main ($(head_of "$w/main" refs/remotes/cortex/main | cut -c1-12)) share no line of history"
+    "and refs/remotes/nexus/main ($(head_of "$w/main" refs/remotes/nexus/main | cut -c1-12)) share no line of history"
   expect "no backwards message" lacks "$OUT" "went backwards"
-  finish "lineage fails, with its own message, when the fetched Cortex branch shares no line of history with the primary"
+  finish "lineage fails, with its own message, when the fetched Nexus branch shares no line of history with the primary"
 }
 
 test_lineage_never_fetched_is_unknown() {
   local w
   w=$(new_world unfetched)
-  git -C "$w/main" update-ref -d refs/remotes/cortex/main
+  git -C "$w/main" update-ref -d refs/remotes/nexus/main
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 0 ]
-  expect "reads as unknown" has "$OUT" "skip lineage: unknown: refs/remotes/cortex/main has never been fetched"
+  expect "reads as unknown" has "$OUT" "skip lineage: unknown: refs/remotes/nexus/main has never been fetched"
   expect "counted as skipped" has "$OUT" "summary: 9 passed, 0 failed, 1 skipped"
-  finish "lineage reads as unknown, not as a failure, when the Cortex branch has never been fetched"
+  finish "lineage reads as unknown, not as a failure, when the Nexus branch has never been fetched"
 }
 
 test_doctor_changes_nothing() {
@@ -550,61 +550,61 @@ test_doctor_usage() {
   out=$("$LAUNCHER" doctor --help 2>&1)
   rc=$?
   expect "help: exit $rc" [ "$rc" -eq 0 ]
-  expect "help: usage line" has "$out" "Usage: cortex-doctor.sh [--help]"
+  expect "help: usage line" has "$out" "Usage: nexus-doctor.sh [--help]"
   out=$("$LAUNCHER" doctor extra 2>&1)
   rc=$?
   expect "extra argument: exit $rc" [ "$rc" -eq 2 ]
-  finish "cortex doctor --help prints its header and an unknown argument exits 2"
+  finish "nexus doctor --help prints its header and an unknown argument exits 2"
 }
 
-# updatecortex is the doctor followed by the
+# updatenexus is the doctor followed by the
 # updatefirstmate procedure, whose mechanical step is bin/fm-update.sh.
-test_both_update_commands_end_at_cortex() {
+test_both_update_commands_end_at_nexus() {
   local w original_new
   w=$(new_world routes)
-  advance "$w" cseed "cortex c2"
+  advance "$w" cseed "nexus c2"
   advance "$w" useed "upstream c2"
   original_new=$(head_of "$w/original.git" main)
 
   doctor "$w"
-  expect "updatecortex: doctor passes first (exit $RC)" [ "$RC" -eq 0 ]
+  expect "updatenexus: doctor passes first (exit $RC)" [ "$RC" -eq 0 ]
   update "$w"
-  expect "updatecortex: updater exit $RC" [ "$RC" -eq 0 ]
-  expect "updatecortex: reads the source" line_has "$OUT" config/self-update-source "cortex main"
-  expect "updatecortex: at the Cortex stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/cortex.git" main)" ]
+  expect "updatenexus: updater exit $RC" [ "$RC" -eq 0 ]
+  expect "updatenexus: reads the source" line_has "$OUT" config/self-update-source "nexus main"
+  expect "updatenexus: at the Nexus stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/nexus.git" main)" ]
   # Fetch the original's new commit so the ancestry question has an answer.
   git -C "$w/main" fetch -q origin
-  expect "updatecortex: the original's new commit did not come in" \
+  expect "updatenexus: the original's new commit did not come in" \
     exits 1 git -C "$w/main" merge-base --is-ancestor "$original_new" HEAD
 
-  advance "$w" cseed "cortex c3"
+  advance "$w" cseed "nexus c3"
   update "$w"
   expect "updatefirstmate: updater exit $RC" [ "$RC" -eq 0 ]
-  expect "updatefirstmate: reads the source" line_has "$OUT" config/self-update-source "cortex main"
-  expect "updatefirstmate: at the Cortex stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/cortex.git" main)" ]
-  finish "updatecortex and updatefirstmate both take the primary to the Cortex stand-in, not the original"
+  expect "updatefirstmate: reads the source" line_has "$OUT" config/self-update-source "nexus main"
+  expect "updatefirstmate: at the Nexus stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/nexus.git" main)" ]
+  finish "updatenexus and updatefirstmate both take the primary to the Nexus stand-in, not the original"
 }
 
 test_both_update_commands_follow_origin_in_a_cloned_home() {
   local w
   w=$(new_cloned_world cloned-routes)
-  advance "$w" cseed "cortex c2"
+  advance "$w" cseed "nexus c2"
   advance "$w" useed "upstream c2"
   doctor "$w"
-  expect "updatecortex: doctor passes first (exit $RC)" [ "$RC" -eq 0 ]
+  expect "updatenexus: doctor passes first (exit $RC)" [ "$RC" -eq 0 ]
   update "$w"
-  expect "updatecortex: updater exit $RC" [ "$RC" -eq 0 ]
-  expect "updatecortex: no settings file is read" lacks "$OUT" "config/self-update-source"
-  expect "updatecortex: at the Cortex stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/cortex.git" main)" ]
-  expect "updatecortex: the original's new commit was not fetched" \
+  expect "updatenexus: updater exit $RC" [ "$RC" -eq 0 ]
+  expect "updatenexus: no settings file is read" lacks "$OUT" "config/self-update-source"
+  expect "updatenexus: at the Nexus stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/nexus.git" main)" ]
+  expect "updatenexus: the original's new commit was not fetched" \
     exits 128 git -C "$w/main" cat-file -e "$(head_of "$w/original.git" main)^{commit}"
-  advance "$w" cseed "cortex c3"
+  advance "$w" cseed "nexus c3"
   update "$w"
   expect "updatefirstmate: updater exit $RC" [ "$RC" -eq 0 ]
-  expect "updatefirstmate: at the Cortex stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/cortex.git" main)" ]
+  expect "updatefirstmate: at the Nexus stand-in" [ "$(head_of "$w/main")" = "$(head_of "$w/nexus.git" main)" ]
   doctor "$w"
   expect "the doctor passes afterwards (exit $RC)" [ "$RC" -eq 0 ]
-  finish "in a home cloned from the Cortex repository both update commands follow origin to the Cortex stand-in"
+  finish "in a home cloned from the Nexus repository both update commands follow origin to the Nexus stand-in"
 }
 
 test_settings_file_removed_reports_diverged() {
@@ -622,14 +622,14 @@ test_settings_file_removed_reports_diverged() {
   doctor "$w"
   expect "doctor then fails (exit $RC)" [ "$RC" -eq 1 ]
   expect "doctor names the original as the source" has "$OUT" "fail not-original: the update source, remote origin, is the original"
-  finish "with the settings file removed, a home holding a Cortex-only commit is reported diverged and left where it is"
+  finish "with the settings file removed, a home holding a Nexus-only commit is reported diverged and left where it is"
 }
 
 test_adopted_world_passes_every_check
 test_not_adopted_home_says_so_once
 test_cloned_home_passes_every_check
 test_cloned_home_checks_fail
-test_origin_that_is_not_cortex_is_not_a_clone_of_it
+test_origin_that_is_not_nexus_is_not_a_clone_of_it
 test_cloned_home_lineage
 test_source_check_fails
 test_address_check_fails
@@ -644,7 +644,7 @@ test_lineage_replaced_history_fails
 test_lineage_never_fetched_is_unknown
 test_doctor_changes_nothing
 test_doctor_usage
-test_both_update_commands_end_at_cortex
+test_both_update_commands_end_at_nexus
 test_both_update_commands_follow_origin_in_a_cloned_home
 test_settings_file_removed_reports_diverged
 

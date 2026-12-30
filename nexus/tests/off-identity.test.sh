@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# cortex/tests/off-identity.test.sh - with no private layer, the instructions
-# Cortex generates for a worker are byte-identical to the original's, for every
+# nexus/tests/off-identity.test.sh - with no private layer, the instructions
+# Nexus generates for a worker are byte-identical to the original's, for every
 # kind of worker and every delivery mode.
 #
-# Run from the repository root: bash cortex/tests/off-identity.test.sh
+# Run from the repository root: bash nexus/tests/off-identity.test.sh
 # Offline. Prints one line per case and exits non-zero when any case fails.
 #
 # Both sides are generated here, so the test stays true when a sync moves the
 # original commit. One side is the tracked files of this working tree, the
-# other the tree of the original commit (cortex/tests/parity-lib.sh finds it
+# other the tree of the original commit (nexus/tests/parity-lib.sh finds it
 # from history alone). Each side is unpacked in turn at the same path, and the
 # same disposable world is rebuilt for it at the same paths, so the files are
 # compared byte for byte with nothing replaced.
@@ -16,7 +16,7 @@
 # For each kind and mode, the side's own bin/fm-brief.sh writes the brief, the
 # two task placeholders are filled with fixed text, and the side's own
 # bin/fm-spawn.sh renders the launch file, the one every worker starts from,
-# including any Cortex hook on that path. The brief is compared before and
+# including any Nexus hook on that path. The brief is compared before and
 # after the launch, the launch file, the second-mate charter and the ship
 # instructions bin/fm-promote.sh writes for a promoted scout. Kinds and modes:
 # scout, and ship as no-mistakes, direct-PR and local-only, each with the
@@ -28,17 +28,17 @@
 # could reach a terminal session, worktree pool, validation daemon, forge or
 # model is a stub that records its call and exits 1, so bin/fm-spawn.sh stops at
 # the stub terminal after it has rendered the launch file. The homes are new
-# and have no config/cortex-private, so no private layer exists. A home that
+# and have no config/nexus-private, so no private layer exists. A home that
 # launches names the worker runtime in config/crew-harness, the same on both
 # sides: without it the launch script takes the runtime this test itself runs
 # under, and under none it renders no launch file.
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-# shellcheck source=cortex/tests/parity-lib.sh
-. "$ROOT/cortex/tests/parity-lib.sh"
+# shellcheck source=nexus/tests/parity-lib.sh
+. "$ROOT/nexus/tests/parity-lib.sh"
 
-TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cortex-off-identity-test.XXXXXX")
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/nexus-off-identity-test.XXXXXX")
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
 trap 'rm -rf "$TMP_ROOT"' EXIT
 
@@ -54,7 +54,7 @@ BRANCH=release
 MODES='no-mistakes direct-PR local-only'
 STUBS='tmux herdr herdr-core treehouse zellij cmux orca rex paseo tern hc t3code no-mistakes
   claude codex opencode pi pi-signed grok kimi cursor-agent omp agy muse gemini rovo acli devin
-  commandcode polytoken cortex kiro kiro-cli hermes abacusai gh gh-axi glab tea git-review ssh curl'
+  commandcode polytoken cortex kiro kiro-cli hermes abacusai nexus gh gh-axi glab tea git-review ssh curl'
 
 FAILURES=0
 ok() { printf 'ok - %s\n' "$1"; }
@@ -233,26 +233,26 @@ fi
 BASE=$PARITY_BASE
 ok "the original commit is found from history alone: ${BASE:0:12}"
 
-mkdir -p "$TMP_ROOT/cortex-code" "$TMP_ROOT/original-code"
+mkdir -p "$TMP_ROOT/nexus-code" "$TMP_ROOT/original-code"
 (
   cd "$ROOT" || exit 1
   git ls-files -z | while IFS= read -r -d '' path; do
     if [ -e "$path" ] || [ -L "$path" ]; then printf '%s\0' "$path"; fi
   done | tar -cf - --null -T -
-) | tar -xf - -C "$TMP_ROOT/cortex-code"
+) | tar -xf - -C "$TMP_ROOT/nexus-code"
 git -C "$ROOT" archive --format=tar "$BASE" | tar -xf - -C "$TMP_ROOT/original-code"
-if [ -d "$TMP_ROOT/cortex-code/cortex" ] && [ -x "$TMP_ROOT/cortex-code/bin/fm-spawn.sh" ] &&
-  [ ! -e "$TMP_ROOT/original-code/cortex" ] && [ -x "$TMP_ROOT/original-code/bin/fm-spawn.sh" ]; then
-  ok "one side is this working tree, with cortex/; the other the original's tree, without it"
+if [ -d "$TMP_ROOT/nexus-code/nexus" ] && [ -x "$TMP_ROOT/nexus-code/bin/fm-spawn.sh" ] &&
+  [ ! -e "$TMP_ROOT/original-code/nexus" ] && [ -x "$TMP_ROOT/original-code/bin/fm-spawn.sh" ]; then
+  ok "one side is this working tree, with nexus/; the other the original's tree, without it"
 else
-  not_ok "one side is this working tree, with cortex/; the other the original's tree, without it" \
+  not_ok "one side is this working tree, with nexus/; the other the original's tree, without it" \
     "the unpacked trees are not the two sides"
   exit 1
 fi
 
 # --- generate both sides at the same paths ------------------------------------------
 
-for side in original cortex; do
+for side in original nexus; do
   mv "$TMP_ROOT/$side-code" "$CODE"
   generate "$side"
   mv "$CODE" "$TMP_ROOT/$side-code"
@@ -262,7 +262,7 @@ missing=
 total=0
 while read -r variant artifacts; do
   for artifact in $artifacts; do
-    for side in original cortex; do
+    for side in original nexus; do
       total=$((total + 1))
       file=$OUT/$side/$variant.$artifact.md
       if [ ! -s "$file" ]; then
@@ -279,11 +279,11 @@ if [ -z "$missing" ]; then
   ok "every instruction file was generated on both sides ($total files)"
 else
   not_ok "every instruction file was generated on both sides" \
-    "missing or empty:$missing; $(cat "$OUT/original.notes" "$OUT/cortex.notes" | tr '\n' ' ')"
+    "missing or empty:$missing; $(cat "$OUT/original.notes" "$OUT/nexus.notes" | tr '\n' ' ')"
 fi
 
-calls=$(cat "$OUT/original.stub-calls" "$OUT/cortex.stub-calls" | grep -v '^tmux ' | cut -d' ' -f1 | sort -u | tr '\n' ' ')
-records=$(cat "$OUT/original.notes" "$OUT/cortex.notes" | grep -c 'recorded a task')
+calls=$(cat "$OUT/original.stub-calls" "$OUT/nexus.stub-calls" | grep -v '^tmux ' | cut -d' ' -f1 | sort -u | tr '\n' ' ')
+records=$(cat "$OUT/original.notes" "$OUT/nexus.notes" | grep -c 'recorded a task')
 if [ -z "$calls" ] && [ "$records" -eq 0 ]; then
   ok "nothing beyond the stub terminal was asked for, and no task was recorded"
 else
@@ -296,12 +296,12 @@ fi
 while read -r variant artifacts; do
   differs=
   for artifact in $artifacts; do
-    original=$OUT/original/$variant.$artifact.md cortex=$OUT/cortex/$variant.$artifact.md
-    if [ ! -f "$original" ] || [ ! -f "$cortex" ]; then
+    original=$OUT/original/$variant.$artifact.md nexus=$OUT/nexus/$variant.$artifact.md
+    if [ ! -f "$original" ] || [ ! -f "$nexus" ]; then
       differs="$differs $artifact(missing)"
-    elif ! cmp -s "$original" "$cortex"; then
+    elif ! cmp -s "$original" "$nexus"; then
       differs="$differs $artifact"
-      diff -u "$original" "$cortex" | sed -n '3,22s/^/# /p' >"$TMP_ROOT/diff.$variant"
+      diff -u "$original" "$nexus" | sed -n '3,22s/^/# /p' >"$TMP_ROOT/diff.$variant"
     fi
   done
   label=$(printf '%s' "$artifacts" | sed 's/ /, /g')

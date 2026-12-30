@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# cortex/tests/private-pointer.test.sh - every reader of config/cortex-private gives the same answer for the same pointer.
+# nexus/tests/private-pointer.test.sh - every reader of config/nexus-private gives the same answer for the same pointer.
 #
-# Run from the repository root: bash cortex/tests/private-pointer.test.sh
-# Offline. cortex/bin/cortex-private-lib.sh owns what a pointer must hold and
+# Run from the repository root: bash nexus/tests/private-pointer.test.sh
+# Offline. nexus/bin/nexus-private-lib.sh owns what a pointer must hold and
 # which folder it may name. The three scripts that read it are run here
 # through their command lines against one fake home per case, which is a git
 # working copy with the pointer in its ignored config/ folder:
-#   cortex-private.sh verify <home>
-#   cortex-publish-check.sh -C <home> HEAD
-#   cortex-quality.sh resolve, with FM_HOME set to the home
+#   nexus-private.sh verify <home>
+#   nexus-publish-check.sh -C <home> HEAD
+#   nexus-quality.sh resolve, with FM_HOME set to the home
 # For an absent pointer each reports no private layer; for a usable one each
 # finds the private folder; for each unusable one each refuses with the same
 # reason. A pointer is unusable when it is empty, holds two lines, holds a
 # relative path, names a folder that does not exist or a file, names a folder
 # inside a git working copy, or is a symbolic link. A folder that is the top
-# of its own working copy is usable. `cortex-private.sh link` refuses to write
+# of its own working copy is usable. `nexus-private.sh link` refuses to write
 # a pointer to a folder inside a working copy. The library also owns the one
 # rule for a home's id, which its function is asked for directly: main without
 # a marker, the marker's id, and no id for a marker that cannot be trusted.
@@ -25,17 +25,17 @@
 set -u
 
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
-PRIV=$ROOT/cortex/bin/cortex-private.sh
-CHECK=$ROOT/cortex/bin/cortex-publish-check.sh
-QUALITY=$ROOT/cortex/bin/cortex-quality.sh
-LIB=$ROOT/cortex/bin/cortex-private-lib.sh
+PRIV=$ROOT/nexus/bin/nexus-private.sh
+CHECK=$ROOT/nexus/bin/nexus-publish-check.sh
+QUALITY=$ROOT/nexus/bin/nexus-quality.sh
+LIB=$ROOT/nexus/bin/nexus-private-lib.sh
 
 # Nothing inherited may point a case at a real home, private layer or hooks.
-unset FM_HOME FM_ROOT FM_TASK_ID FM_TASK_INBOX FM_CONFIG_OVERRIDE CORTEX_PRIVATE_DIR \
-  CORTEX_PRIVATE_POINTER CORTEX_QUALITY_DIR GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+unset FM_HOME FM_ROOT FM_TASK_ID FM_TASK_INBOX FM_CONFIG_OVERRIDE NEXUS_PRIVATE_DIR \
+  NEXUS_PRIVATE_POINTER NEXUS_QUALITY_DIR GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
 for v in $(compgen -v GIT_CONFIG_); do unset "$v"; done
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-export GIT_AUTHOR_NAME='Cortex Tests' GIT_AUTHOR_EMAIL=tests@example.invalid
+export GIT_AUTHOR_NAME='Nexus Tests' GIT_AUTHOR_EMAIL=tests@example.invalid
 export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
 
 # Every private folder here must be outside any working copy, the temporary
@@ -44,7 +44,7 @@ base=${TMPDIR:-/tmp}
 if [ "$(git -C "$base" rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   base=/tmp
 fi
-T=$(mktemp -d "$base/cortex-pointer-test.XXXXXX") || exit 1
+T=$(mktemp -d "$base/nexus-pointer-test.XXXXXX") || exit 1
 T=$(CDPATH='' cd -P -- "$T" && pwd -P) || exit 1
 trap 'rm -rf "$T"' EXIT
 
@@ -124,14 +124,14 @@ expect_usable() {
 case_usable() {
   local home own
   home=$(make_home usable)
-  printf '%s\n' "$PRIVATE" > "$home/config/cortex-private"
+  printf '%s\n' "$PRIVATE" > "$home/config/nexus-private"
   expect_usable "a pointer to a private folder is read by every reader" "$home" "$PRIVATE"
-  printf '%s\n\n\n' "$PRIVATE" > "$home/config/cortex-private"
+  printf '%s\n\n\n' "$PRIVATE" > "$home/config/nexus-private"
   expect_usable "blank lines after the path are allowed" "$home" "$PRIVATE"
   own=$T/own-history
   make_private "$own"
   git init -q -b main "$own"
-  printf '%s\n' "$own" > "$home/config/cortex-private"
+  printf '%s\n' "$own" > "$home/config/nexus-private"
   expect_usable "a private folder that keeps its own history is usable" "$home" "$own"
 }
 
@@ -152,7 +152,7 @@ expect_refused() {
 case_unusable() {
   local home pointer inside
   home=$(make_home unusable)
-  pointer=$home/config/cortex-private
+  pointer=$home/config/nexus-private
 
   : > "$pointer"
   expect_refused "an empty pointer is refused by every reader" "$home" \
@@ -194,11 +194,11 @@ case_link_refuses_a_folder_inside_a_working_copy() {
   rc=$?
   expect "exit $rc" [ "$rc" -eq 2 ]
   expect "gives the reason" has "$out" "$home/private-inside is inside the git repository $home"
-  expect "no pointer written" [ ! -e "$home/config/cortex-private" ]
+  expect "no pointer written" [ ! -e "$home/config/nexus-private" ]
   out=$("$PRIV" link "$home" --private "$PRIVATE" 2>&1)
   rc=$?
   expect "a folder outside: exit $rc" [ "$rc" -eq 0 ]
-  expect "a folder outside: pointer written" [ "$(cat "$home/config/cortex-private" 2>/dev/null)" = "$PRIVATE" ]
+  expect "a folder outside: pointer written" [ "$(cat "$home/config/nexus-private" 2>/dev/null)" = "$PRIVATE" ]
   finish "link refuses to point a home at a folder inside a working copy"
 }
 
@@ -208,8 +208,8 @@ home_id_of() {
   # shellcheck disable=SC2016 # The program text is for the inner shell.
   "$BASH" -euc '. "$1"
     status=0
-    cortex_private_home_id "$2" || status=$?
-    printf "%s|%s|%s\n" "$status" "$CORTEX_PRIVATE_LIB_HOME_ID" "$CORTEX_PRIVATE_LIB_REASON"' _ "$LIB" "$1" 2>&1
+    nexus_private_home_id "$2" || status=$?
+    printf "%s|%s|%s\n" "$status" "$NEXUS_PRIVATE_LIB_HOME_ID" "$NEXUS_PRIVATE_LIB_REASON"' _ "$LIB" "$1" 2>&1
 }
 
 case_home_id() {
@@ -249,14 +249,14 @@ case_home_id() {
 
 case_the_library_refuses_to_run() {
   local out rc
-  out=$("$ROOT/cortex/bin/cortex-private-lib.sh" 2>&1)
+  out=$("$ROOT/nexus/bin/nexus-private-lib.sh" 2>&1)
   rc=$?
   expect "run: exit $rc" [ "$rc" -eq 2 ]
-  expect "run: says it is sourced" has "$out" "sourced by the Cortex scripts"
-  out=$("$ROOT/cortex/bin/cortex-private-lib.sh" --help 2>&1)
+  expect "run: says it is sourced" has "$out" "sourced by the Nexus scripts"
+  out=$("$ROOT/nexus/bin/nexus-private-lib.sh" --help 2>&1)
   rc=$?
   expect "--help: exit $rc" [ "$rc" -eq 0 ]
-  expect "--help: names the pointer" has "$out" "config/cortex-private"
+  expect "--help: names the pointer" has "$out" "config/nexus-private"
   finish "the library prints its summary and refuses to be run"
 }
 

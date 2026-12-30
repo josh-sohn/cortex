@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cortex/tests/private-layer.test.sh - cortex/bin/cortex-private.sh link and verify.
+# nexus/tests/private-layer.test.sh - nexus/bin/nexus-private.sh link and verify.
 #
 # Covers: a fake private skill linked into a temporary home is found at the
 # expected path, both in a home that is a linked copy (git worktree) of a
@@ -12,13 +12,13 @@
 # and a symlinked marker are handled.
 #
 # Every home, repository and private folder is a fake under a temporary root.
-# Run from the repository root: bash cortex/tests/private-layer.test.sh
+# Run from the repository root: bash nexus/tests/private-layer.test.sh
 # Every case runs through run_case by name, which shellcheck cannot follow.
 # shellcheck disable=SC2329
 set -u
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
-PRIV="$ROOT/cortex/bin/cortex-private.sh"
+PRIV="$ROOT/nexus/bin/nexus-private.sh"
 
 # No inherited home, task or git configuration may reach a fixture: an
 # inherited core.hooksPath would run another task's hooks in fixture
@@ -27,14 +27,14 @@ unset FM_HOME FM_ROOT FM_TASK_ID FM_TASK_INBOX
 for v in $(compgen -v GIT_CONFIG_); do unset "$v"; done
 # shellcheck source=tests/git-config-helpers.sh
 . "$ROOT/tests/git-config-helpers.sh"
-export GIT_AUTHOR_NAME='Cortex Tests' GIT_AUTHOR_EMAIL=tests@example.invalid
+export GIT_AUTHOR_NAME='Nexus Tests' GIT_AUTHOR_EMAIL=tests@example.invalid
 export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
 
 base=${TMPDIR:-/tmp}
 if [ "$(git -C "$base" rev-parse --is-inside-work-tree 2>/dev/null)" = true ]; then
   base=/tmp
 fi
-T=$(mktemp -d "$base/cortex-private-test.XXXXXX") || exit 1
+T=$(mktemp -d "$base/nexus-private-test.XXXXXX") || exit 1
 T=$(cd "$T" && pwd -P) || exit 1
 trap 'rm -rf "$T"' EXIT
 
@@ -123,7 +123,7 @@ linked_copy_home_finds_skill() {
   [ "$(cat mate1/.agents/skills/alpha/SKILL.md)" = 'fake alpha skill' ] || fail "alpha not found at the expected path"
   [ "$(cat mate1/.agents/skills/beta/SKILL.md)" = 'fake beta skill' ] || fail "beta not found at the expected path"
   [ "$(readlink mate1/.agents/skills/beta)" = "$P/skills/beta" ] || fail "beta link value"
-  [ "$(cat mate1/config/cortex-private)" = "$P" ] || fail "pointer content"
+  [ "$(cat mate1/config/nexus-private)" = "$P" ] || fail "pointer content"
   [ -z "$(git_sees mate1)" ] || fail "git sees: $(git_sees mate1)"
   grep -qx '/.agents/skills/beta' "$(git -C main rev-parse --path-format=absolute --git-common-dir)/info/exclude" ||
     fail "the exclude line is not in the shared repository store"
@@ -200,7 +200,7 @@ link_repoints_its_links_after_a_move() {
   M=$(cd moved && pwd -P)
   [ "$(readlink mate1/.agents/skills/alpha)" = "$M/skills/alpha" ] || fail "alpha not re-pointed"
   [ "$(cat mate1/.agents/skills/beta/SKILL.md)" = 'fake beta skill' ] || fail "beta not found after the move"
-  [ "$(cat mate1/config/cortex-private)" = "$M" ] || fail "pointer not updated"
+  [ "$(cat mate1/config/nexus-private)" = "$M" ] || fail "pointer not updated"
   grep -q 'relinked alpha' out || fail "relink not reported: $(cat out)"
 }
 
@@ -212,7 +212,7 @@ verify_reports_linked() {
   grep -q 'skill alpha: linked' out || fail "alpha line: $(cat out)"
   grep -q 'skill beta: linked' out || fail "beta line: $(cat out)"
   grep -q 'git: .agents/skills/beta hidden' out || fail "git line: $(cat out)"
-  grep -qx 'cortex-private.sh: ok' out || fail "summary: $(cat out)"
+  grep -qx 'nexus-private.sh: ok' out || fail "summary: $(cat out)"
 }
 
 verify_reports_missing() {
@@ -245,7 +245,7 @@ verify_reports_stale() {
 verify_reports_conflict() {
   make_fleet
   mkdir -p mate2/.agents/skills/beta mate2/config
-  printf '%s\n' "$P" > mate2/config/cortex-private
+  printf '%s\n' "$P" > mate2/config/nexus-private
   "$PRIV" verify mate2 > out
   rc=$?
   [ "$rc" = 1 ] || fail "exit $rc, want 1"
@@ -279,7 +279,7 @@ verify_reports_an_unresolved_pointer() {
   "$PRIV" verify mate1 > out
   rc=$?
   [ "$rc" = 1 ] || fail "exit $rc, want 1"
-  # The reason after the colon is cortex-private-lib.sh's; it names the folder.
+  # The reason after the colon is nexus-private-lib.sh's; it names the folder.
   grep -q "pointer: does not resolve: .*$P" out || fail "pointer line: $(cat out)"
   grep -q 'skill alpha: stale' out || fail "dangling links not reported: $(cat out)"
 }
@@ -303,7 +303,7 @@ home_without_pointer() {
   rc=$?
   [ "$rc" = 2 ] || fail "link without a folder: exit $rc, want 2"
   grep -q 'pass --private' err || fail "no hint: $(cat err)"
-  [ ! -e mate2/config/cortex-private ] || fail "a pointer was written"
+  [ ! -e mate2/config/nexus-private ] || fail "a pointer was written"
 }
 
 home_outside_git() {
