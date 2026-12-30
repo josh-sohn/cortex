@@ -208,6 +208,7 @@ The doctor reads local state only and fetches nothing, so it sees a change on th
 
 Revert the change on the Nexus repository's `main`, through the same delivery path as any other change.
 Then run step 10 and step 9 in the home.
+Before reverting the change that names the homes' herdr workspaces, [give them their old labels back](second-mates.md#the-names-herdr-shows).
 The revert is one more commit, so it reaches every home the way any update does.
 
 ## Leave Nexus
@@ -216,6 +217,7 @@ This is a procedure by hand, run only on the owner's word.
 It is written for an adopted home and does not apply to [a clone of Nexus](activation.md#a-machine-or-folder-with-no-firstmate-to-convert).
 It takes every home back to the original commit Nexus was built on and restores the settings noted in step 5.
 Run it when no second mate is in the middle of work, and restart the second mates afterwards.
+On herdr, first [give the homes' workspaces their old labels back](second-mates.md#the-names-herdr-shows): the original's code finds no other.
 
 Find the commit to return to.
 The second command prints it.

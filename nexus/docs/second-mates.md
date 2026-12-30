@@ -2,7 +2,7 @@
 
 **Not yet run on any real installation.**
 Every command block on this page has only been run by the rehearsal, [`nexus/tests/cutover-rehearsal.test.sh`](../tests/cutover-rehearsal.test.sh), against disposable homes in a temporary folder: one second-mate home that is a linked copy of the primary's repository, one that is a separate clone, and one in a worker pool slot.
-The rehearsal has no live session, so everything this page says about a running second mate is read from Firstmate's updater and not from a run.
+The rehearsal has no live session, so what this page says about a running second mate is read from Firstmate's updater and not from a run, except under [the names herdr shows](#the-names-herdr-shows), which says what was run.
 
 A second mate keeps its name, its home, its charter and its work when the installation moves to Nexus.
 This page says what moves its home, what has to be done in each home, what never changes, how to check a home, and what to do with one that is behind, has diverged, is in the middle of a task or lives on another machine.
@@ -61,6 +61,58 @@ Across the activation steps only the files those steps name differ, and with eac
 What it cannot show is the size and content of a real home, or a live session.
 
 Every name a second mate depends on also keeps its form; [compatibility](compatibility.md) lists them.
+What herdr shows for its workspace is the one that changes, and only as the next section says.
+
+## The names herdr shows
+
+On herdr each home's sessions stand in a workspace of their own, and Nexus gives it its own name:
+
+| Home | Label in herdr | Upstream's label |
+| --- | --- | --- |
+| The primary | `nexus` | `firstmate` |
+| A second mate | `archon-<id>` | `2ndmate-<id>` |
+
+A workspace made for a home that runs this code gets the Nexus label.
+One that exists keeps the label it has until the command below renames it: no update, launch or session start does.
+Launches and recovery find a workspace under either name, so a home never gets a second one because the name differs; cleanup goes by each task's own record and never by the home's label.
+
+The changeover of a running installation has two parts, in this order:
+
+1. Update every home, as above, and read the doctor's `secondmate` lines: each home must be on the primary's commit.
+2. Rename the workspaces, one home at a time, with `ONE_HOME` set to the home's folder: the primary's and each second mate's.
+   Any order is safe, and so is stopping half way.
+
+Look first; this changes nothing and prints the workspace it would rename:
+
+<!-- rehearsed: labels-look -->
+```sh
+nexus/bin/nexus herdr-labels "$ONE_HOME"
+```
+
+Then rename it:
+
+<!-- rehearsed: labels-rename -->
+```sh
+nexus/bin/nexus herdr-labels "$ONE_HOME" --apply
+```
+
+It prints `renamed workspace <id>` with both names, after reading the new one back, and a `way back:` line with the command that undoes it.
+Run again, it says there is nothing to rename.
+It acts in the herdr session a launch from the same shell would use, and refuses a home whose code, or whose primary's code, does not know the names; its [header](../bin/nexus-herdr-labels.sh) lists every refusal.
+
+No session needs a restart: the label is read only when something is launched, recovered or listed, by a script that starts at that moment.
+The workspace, its tabs and its panes keep their ids, which is what every task's record holds.
+A task's own workspace keeps its label and its place under the home.
+
+- Give the workspaces their old labels back before a home goes back to code without these names, with each `way back:` command: that code finds upstream's label alone.
+- When it finds no workspace for a home that is running, that one carries another label; `herdr workspace rename <id> <label>` gives it the home's.
+- Name no other workspace `nexus` or `archon-<id>`, nor `firstmate` or `2ndmate-<id>`.
+  herdr labels a workspace opened without a name after its folder, so one opened in a folder called `nexus` counts too.
+  With two candidates the command refuses, and so does a launch that has only the label to go by; both name the two.
+- Upstream's messages go on saying `firstmate` and `2ndmate-<id>`, whatever herdr shows.
+
+The rehearsal runs the two blocks against a stand-in for herdr (simulated test).
+The whole changeover was also run with real launches on herdr 0.9.5, in an isolated session with disposable homes: a second mate renamed before the primary and one after it, a launch in every state between, a restart of herdr, and the cleanup of tasks started under the old names (live test, 2026-12-30).
 
 ## Check each home
 
@@ -163,5 +215,5 @@ Then give it its lines in the private folder's files and do steps 4 and 6 of act
 Never run a second home that has no parent against a project the main home also holds, unless every command of that home runs with `TREEHOUSE_ROOT` set to a pool folder of its own, as Firstmate's lab script `bin/fm-live-lab.sh` does.
 Such a home is a root home, as the main home is, and a root home keeps the worker pool's default folder, where a project's pool is named from the repository's name and its origin address alone: two clones of one origin share one pool.
 Each root home takes the lock that guards the pool's slots in its own `state/` folder, so the two homes do not wait for each other.
-A root home's terminal workspace is labelled `firstmate`, and its tmux session is named `firstmate` unless Firstmate itself runs inside tmux, so the two homes' workers stand under one name as well.
-This is read from Firstmate's code, `bin/fm-wake-lib.sh` and the two files under `bin/backends/`, and not from a run.
+Every root home's herdr workspace has [one label](#the-names-herdr-shows), and its tmux session is named `firstmate` unless Firstmate itself runs inside tmux, so the two homes' workers stand under one name as well.
+This is read from the code, `bin/fm-wake-lib.sh` and the two files under `bin/backends/`, and not from a run.
