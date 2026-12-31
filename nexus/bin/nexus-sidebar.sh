@@ -9,7 +9,7 @@
 #   sync      reads the homes' records and herdr once, keeps the window of the
 #             Nexus and the order of the workspaces, and reports to herdr only
 #             what changed. Without config/nexus-sidebar in the home it does
-#             nothing and calls nothing
+#             nothing and calls nothing.
 #             Where tasks open in tabs, config/herdr-presentation-spaces off,
 #             it keeps the window of the probes as well
 #   clear     closes those windows and takes everything sync reported away
