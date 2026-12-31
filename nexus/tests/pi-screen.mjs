@@ -81,11 +81,11 @@ await check("it is a complete no-op without the word, in a worker's session, in 
 
 await check("a chat starts with the Nexus, who is on duty and how much needs the owner, and keeps that text", async () => {
   const { see, change } = await session({ cards: CARDS });
-  const words = ["N E X U S", "En taro Adun, Hierarch.", "2 archons and 4 probes on duty", "2 things need you"];
+  const words = ["N E X U S", "En taro Adun, Hierarch.", "2 archons and 4 probes on duty", "2 tasks need your attention"];
   for (const word of words) assert.ok(see().includes(word), word);
   assert.match(see(), /▀▄▄▄▄▄▀▄▄▄▄▄▀/);
   await change("", "The Khala is at peace");
-  assert.ok(see().includes("2 things need you"));
+  assert.ok(see().includes("2 tasks need your attention"));
 });
 
 await check("the status line has the model by its name, the effort, the Observatory with its keys and the energy to where Pi compacts", async () => {
@@ -153,14 +153,14 @@ await check("a run has one working word and its sign from its start until Pi set
 
 await check("a card that opens is said once at the right of the orb, for some seconds, and is new until the next run", async () => {
   const { see, change, emit } = await session({ cards: "drive\tDrive sync tonight\n" });
-  assert.ok(!see().includes("needs you  ") && !see().includes("new "));
+  assert.ok(!see().includes("needs your attention  ") && !see().includes("new "));
   const rows = see().split("\n").length;
-  await change(CARDS, "needs you 2");
-  assert.match(see(), /⢀⣴⠞⠛⠛⠳⣦⡀ +needs you {2}3 PRs to review\n/);
+  await change(CARDS, "2 tasks need your attention");
+  assert.match(see(), /⢀⣴⠞⠛⠛⠳⣦⡀ +needs your attention {2}3 PRs to review\n/);
   assert.match(see(), /⢿⡀⠁⣈⣡⠟⢀⡿ {3}new 3 PRs to review · Drive sync tonight\n/);
   assert.equal(see().split("\n").length, rows);
   pass(8_000);
-  assert.ok(!see().includes("needs you  "));
+  assert.ok(!see().includes("needs your attention  "));
   await emit("agent_start");
   assert.ok(!see().includes("new 3 PRs"));
 });
@@ -168,19 +168,19 @@ await check("a card that opens is said once at the right of the orb, for some se
 await check("an alert waits while something is typed, goes while typing begins, and is not said of a card that closed", async () => {
   const { see, change, input } = await session();
   input.text = "half a sentence";
-  await change("drive\tDrive sync tonight\n", "needs you 1");
+  await change("drive\tDrive sync tonight\n", "1 task needs your attention");
   pass(30_000);
-  assert.ok(!see().includes("needs you  "));
+  assert.ok(!see().includes("needs your attention  "));
   input.text = "";
   pass(3_000);
-  await until("the alert is said", () => see().includes("needs you  Drive sync tonight"));
+  await until("the alert is said", () => see().includes("needs your attention  Drive sync tonight"));
   input.text = "h";
-  assert.ok(!see().includes("needs you  "));
-  await change(CARDS, "needs you 2");
-  await change("drive\tDrive sync tonight\n", "needs you 1");
+  assert.ok(!see().includes("needs your attention  "));
+  await change(CARDS, "2 tasks need your attention");
+  await change("drive\tDrive sync tonight\n", "1 task needs your attention");
   input.text = "";
   pass(9_000);
-  assert.ok(!see().includes("needs you  "));
+  assert.ok(!see().includes("needs your attention  "));
 });
 
 await check("cards that cannot be read are not said to be none, and nothing is read again while nothing changes", async () => {
@@ -205,7 +205,7 @@ await check("a session that ended reads and draws nothing more, and the next one
   assert.deepEqual([drawn.draws, ran().length], [draws, count]);
   input.text = "";
   await emit("session_start", { reason: "new" });
-  await until("the cards are read", () => see().includes("needs you 2"));
+  await until("the cards are read", () => see().includes("2 tasks need your attention"));
 });
 
 await check("what other extensions say in Pi's own footer keeps a row below the status line", async () => {
@@ -216,7 +216,7 @@ await check("what other extensions say in Pi's own footer keeps a row below the 
 
 await check("no row is wider than the window by Pi's own measure, whatever its width, a tab in a title included", async () => {
   const { window, change, emit } = await session({ ...HERDR, cards: "x\t日本語の項目をここに書いてみるとどうなるか\n" });
-  await change("x\t日本語の項目をここに書いてみるとどうなるか\ntab\tone\ttwo\tthree\tfour\tand some more words\n", "needs you 2");
+  await change("x\t日本語の項目をここに書いてみるとどうなるか\ntab\tone\ttwo\tthree\tfour\tand some more words\n", "2 tasks need your attention");
   await emit("agent_start");
   for (let width = 24; width <= 180; width += 1) {
     for (const row of window(width)) assert.ok(visibleWidth(row) <= width, `${width}: ${JSON.stringify(row)}`);
@@ -247,7 +247,7 @@ async function windowOf(name, isOn) {
   const { cards = "", opens, isFresh = false, width = 120, appearance, draft = "", usage = { tokens: 40_000, contextWindow: 272_000 } } = SCENES[name];
   const files = { ...HERDR, cards, "state/nexus-limits.json": LIMITS, ...(isOn ? {} : { "config/nexus-theme": "" }) };
   const pi = await session(files, { appearance, session: { usage: isFresh ? { ...usage, tokens: null } : usage, chat: isFresh ? [] : CHAT } });
-  if (opens !== undefined && isOn) await pi.change(opens, "needs you 3");
+  if (opens !== undefined && isOn) await pi.change(opens, "3 tasks need your attention");
   if (name.startsWith("working")) await pi.emit("agent_start");
   pi.input.text = draft;
   const rows = pi.window(width);

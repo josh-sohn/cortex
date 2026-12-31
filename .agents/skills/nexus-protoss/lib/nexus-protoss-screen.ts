@@ -152,22 +152,21 @@ function boardRuns(keys: string): Run[] {
   ];
 }
 
-/** How many cards are open and the title of one, or that there is none. */
-function waitingRuns({ count, title, isNew }: Waiting, hasTitle: boolean): Run[] {
+/** How many cards are open, as `head` says it, and the title of one, or that there is none. */
+function waitingRuns({ count, title, isNew }: Waiting, head: readonly Run[], hasTitle: boolean): Run[] {
   if (count === 0) return hasTitle ? NOTHING : [];
-  const head = needsHead(count);
-  if (!hasTitle || title === undefined) return head;
+  if (!hasTitle || title === undefined) return [...head];
   return [...head, { text: "  ", paint: "plain" }, ...(isNew ? NEW_MARK : []), { text: title, paint: "plain" }];
 }
 
-function statusWith(parts: ReadonlySet<Part>, status: Status, now: number): Run[] {
+function statusWith(parts: ReadonlySet<Part>, status: Status, head: readonly Run[], now: number): Run[] {
   const { model, energy, limits: { weekly, fiveHour }, board, waiting } = status;
   const runs: Run[] = [{ text: "◈ NEXUS", paint: "gold" }];
   if (model !== undefined) runs.push({ text: `  ${model}`, paint: "plain" });
   if (status.effort !== undefined && parts.has("effort")) runs.push({ text: ` ${status.effort}`, paint: "plain", isDim: true });
   if (board !== undefined && parts.has("board")) runs.push(GAP, ...boardRuns(board));
   if (waiting !== undefined && parts.has("count")) {
-    const said = waitingRuns(waiting, parts.has("title"));
+    const said = waitingRuns(waiting, head, parts.has("title"));
     if (said.length > 0) runs.push(GAP, ...said);
   }
   if (energy !== undefined && parts.has("energy")) {
@@ -195,16 +194,18 @@ function statusWith(parts: ReadonlySet<Part>, status: Status, now: number): Run[
 /** The status line's one row, with as many of its parts as fit. */
 export function statusRuns(status: Status, columns: number, now: number): Run[] {
   const { waiting } = status;
+  const heads = needsHeads(waiting?.count ?? 0);
   const order = waiting?.isNew ? PARTS_WHILE_NEW : PARTS;
   for (let gone = 0; gone < order.length; gone += 1) {
     const parts = new Set(order.slice(gone));
     const title = parts.has("title") ? waiting?.title : undefined;
-    const withTitle = (words: string) => statusWith(parts, waiting && title !== undefined ? { ...status, waiting: { ...waiting, title: words } } : status, now);
+    const withTitle = (words: string, head: readonly Run[]) =>
+      statusWith(parts, waiting && title !== undefined ? { ...status, waiting: { ...waiting, title: words } } : status, head, now);
     // A title takes the columns the other parts leave.
-    const room = columns - runsWidth(withTitle(""));
-    if (room >= Math.min(widthOf(title ?? ""), LEAST_TITLE)) return withTitle(fitted(title ?? "", room));
+    const room = columns - runsWidth(withTitle("", heads.short));
+    if (room >= Math.min(widthOf(title ?? ""), LEAST_TITLE)) return headed(heads, columns, (head) => withTitle(fitted(title ?? "", room), head));
   }
-  const least = statusWith(new Set(), status, now);
+  const least = statusWith(new Set(), status, heads.short, now);
   if (status.running === undefined || runsWidth(least) <= columns) return least;
   // The sign is never what goes.
   return signRuns(status.running);
@@ -262,8 +263,27 @@ function fitted(text: string, columns: number): string {
 export const AT_PEACE = "The Khala is at peace";
 const NOTHING: Run[] = [{ text: AT_PEACE, paint: "blue" }];
 
-function needsHead(count: number): Run[] {
-  return [{ text: `needs you ${count}`, paint: "red", isBold: true }];
+const tasksText = (count: number): string => (count === 1 ? "1 task" : `${count} tasks`);
+
+/** The sentence that says how many cards are open. */
+function needsText(count: number): string {
+  return `${tasksText(count)} ${count === 1 ? "needs" : "need"} your attention`;
+}
+
+/** What stands before the titles of cards: all of it, and the few words for a row without room for that. */
+type Heads = { whole: readonly Run[]; short: readonly Run[] };
+
+function headsOf(whole: string, count: number): Heads {
+  const inRed = (text: string): Run[] => [{ text, paint: "red", isBold: true }];
+  return { whole: inRed(whole), short: inRed(tasksText(count)) };
+}
+
+const needsHeads = (count: number): Heads => headsOf(needsText(count), count);
+
+/** A row under its whole head where that fits, or else under the short one, for which the rest of the row was fitted. */
+function headed({ whole, short }: Heads, columns: number, rowWith: (head: readonly Run[]) => Run[]): Run[] {
+  const row = rowWith(whole);
+  return runsWidth(row) <= columns ? row : rowWith(short);
 }
 
 /** Stands before the title of a card that just opened. */
@@ -279,7 +299,7 @@ const BETWEEN = " · ";
  */
 export function needsLines(cards: readonly Card[], newIds: ReadonlySet<string>, columns: number, rows: number): Run[][] {
   if (cards.length === 0) return [NOTHING];
-  const head = [needsHead(cards.length)];
+  const head = [headed(needsHeads(cards.length), columns, (runs) => [...runs])];
   const pieces = cards.map(({ id, title }): Run[] => {
     const mark: Run[] = newIds.has(id) ? NEW_MARK : [];
     const room = columns - runsWidth(mark);
@@ -300,11 +320,11 @@ export function needsLines(cards: readonly Card[], newIds: ReadonlySet<string>, 
 
 /** The one line that says which cards just opened. */
 export function alertRuns(cards: readonly Card[], columns: number): Run[] {
-  const head: Run = { text: "needs you", paint: "red", isBold: true };
+  const heads = headsOf("needs your attention", cards.length);
   const more = cards.length > 1 ? `${BETWEEN}+${cards.length - 1} more` : "";
   const title = cards[0]?.title ?? "";
-  const room = columns - widthOf(`${head.text}  ${more}`);
-  return [head, { text: `  ${fitted(title, room)}${more}`, paint: "plain" }];
+  const room = columns - runsWidth(heads.short) - widthOf(`  ${more}`);
+  return headed(heads, columns, (head) => [...head, { text: `  ${fitted(title, room)}${more}`, paint: "plain" }]);
 }
 
 /** "6 archons, 4 probes and 1 observer on duty", without those that nobody is. */
@@ -326,7 +346,7 @@ export function startLines(counts: Counts, cards: number): Run[][] {
     [{ text: "En taro Adun, Hierarch.", paint: "plain" }],
   ];
   if (duty !== "") lines.push([{ text: duty, paint: "blue" }]);
-  if (cards > 0) lines.push([{ text: cards === 1 ? "1 thing needs you" : `${cards} things need you`, paint: "red" }]);
+  if (cards > 0) lines.push([{ text: needsText(cards), paint: "red" }]);
   return lines;
 }
 
@@ -337,16 +357,17 @@ const SHORTEST_ITEM = 8;
 export function needsRow(cards: readonly Card[], columns: number): Run[] {
   if (cards.length === 0) return NOTHING;
   const items = cards.map((card) => card.title);
-  const head = needsHead(items.length);
-  const room = columns - runsWidth(head) - widthOf(GAP.text);
+  const heads = needsHeads(items.length);
+  const room = columns - runsWidth(heads.short) - widthOf(GAP.text);
+  const rowOf = (words: string) => headed(heads, columns, (head) => [...head, GAP, { text: words, paint: "plain" }]);
   const more = (shown: number) => (shown < items.length ? ` · +${items.length - shown} more` : "");
   for (let shown = items.length; shown > 0; shown -= 1) {
     const words = `${items.slice(0, shown).join(" · ")}${more(shown)}`;
-    if (widthOf(words) <= room) return [...head, GAP, { text: words, paint: "plain" }];
+    if (widthOf(words) <= room) return rowOf(words);
   }
   const roomForFirst = room - widthOf(more(1));
-  if (roomForFirst < SHORTEST_ITEM) return head;
-  return [...head, GAP, { text: `${cutTo(items[0] ?? "", roomForFirst)}${more(1)}`, paint: "plain" }];
+  if (roomForFirst < SHORTEST_ITEM) return headed(heads, columns, (head) => [...head]);
+  return rowOf(`${cutTo(items[0] ?? "", roomForFirst)}${more(1)}`);
 }
 
 const WORKING_WORDS = [
