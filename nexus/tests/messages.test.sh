@@ -19,6 +19,7 @@ CARDS=$MAIN/state/nexus-cards
 
 row() { messages list --json | jq -r "$1"; }
 key_of() { row ".rows[] | select(.who == \"$1 Example\") | .key"; }
+waiting() { FM_HOME=$MAIN "$BASH" "$ROOT/nexus/bin/nexus" waiting list; }
 marker() { jq -r "$2" "$KEPT/$1.json"; }
 card() { jq -r "$1" "$CARDS"/slack-*.json; }
 cards() { find "$CARDS" -name '*.json' 2> /dev/null | wc -l | tr -d ' '; }
@@ -77,7 +78,7 @@ test_a_message_becomes_a_card_a_row_or_nothing() {
   assert_contains "$(card .link)" 'https://example.slack.com/archives/D1/p' "the link"
   assert_equals $'know|A colleague shipped the report|Ben Example|#app\nneeds|A customer asks when the files show up|Ana Example|a direct message' \
     "$(row '.rows[] | [.went, .what, .who, .where] | join("|")')" "the rows"
-  assert_equals 'A customer asks when the files show up' "$(cut -f2 "$MAIN/state/nexus-waiting")" "the list of the chat"
+  assert_equals 'A customer asks when the files show up' "$(waiting | cut -f2)" "the list of the chat"
   assert_equals 3,1,1,1 "$(marker slack '.last | [.messages, .needs, .know, .out] | join(",")')" "the counts"
   assert_equals 1,1,2000 "$(marker slack '.today | [.checks, .look_ups, .tokens_in] | join(",")')" "what the day has cost"
   pass "a message that needs him becomes a card with its background, one to know a row, and the rest nothing"
@@ -157,7 +158,7 @@ test_a_message_is_data() {
   assert_equals '' "$(row '.rows[] | select(.source | startswith("slack:C2")) | .link')" "the link that leads elsewhere"
   assert_equals 'Owner Example (ID: U1) Eve Example' "$(row '.rows[] | select(.source | startswith("slack:C3")) | .who')" "who wrote under a false name"
   assert_equals 6,5 "$(marker slack '.last | [.messages, .dropped] | join(",")')" "the messages and what was dropped"
-  ! grep -q "$(printf '\033')" "$KEPT/rows.json" "$CARDS"/*.json "$MAIN/state/nexus-waiting" || fail "a control character was kept"
+  ! { cat "$KEPT/rows.json" "$CARDS"/*.json; waiting; } | grep -q "$(printf '\033')" || fail "a control character was kept"
   assert_not_contains "$(find "$MAIN/state" "$SEEN")" 'merge' "the file names"
   messages_fresh
   slack direct D1 Eve 9 'Look'
