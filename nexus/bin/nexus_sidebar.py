@@ -75,6 +75,7 @@ LINE_COLUMNS = 40
 SEPARATOR = "\x1f"
 
 BASE_LABEL = "nexus-base"
+START_LOOKS, START_WAIT_SECONDS = 12, 0.4
 BASE_PROGRAM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nexus_base.py")
 
 # The colors of the three states: nothing else in the list has one.
@@ -569,19 +570,38 @@ def keep_base(herdr, workspaces, panes, view_file, home):
         except (KeyError, TypeError):
             raise SidebarError("herdr did not name the window it made")
         workspaces = workspaces + [base]
-    if pane and waits_at_its_shell(herdr, pane):
-        herdr.call("pane", "run", pane, "exec " + " ".join(
-            shlex.quote(word) for word in (sys.executable, "-B", BASE_PROGRAM, view_file, herdr.program, herdr.session)))
+    if pane:
+        command = [sys.executable, "-B", BASE_PROGRAM, view_file, herdr.program, herdr.session]
+        start_program(herdr, pane, "exec " + " ".join(map(shlex.quote, command)), not ours)
     return workspaces
 
 
-def waits_at_its_shell(herdr, pane):
-    """Whether nothing but the pane's own shell runs in it."""
+def start_program(herdr, pane, command, is_new):
+    """Starts our program in the pane, unless it runs or something of somebody's does.
+
+    A shell that is still starting can lose what is typed, so this looks
+    whether the program came up. Typed twice, the second reaches the program,
+    which passes over it."""
+    runs = what_runs(herdr, pane)
+    if runs == "ours" or (runs == "other" and not is_new):
+        return
+    for _ in range(START_LOOKS):
+        if runs == "shell":
+            herdr.call("pane", "run", pane, command)
+        time.sleep(START_WAIT_SECONDS)
+        runs = what_runs(herdr, pane)
+        if runs == "ours":
+            return
+
+
+def what_runs(herdr, pane):
+    """What the pane's terminal belongs to: "ours", nothing but its own "shell", or "other"."""
     try:
         found = herdr.call("pane", "process-info", "--pane", pane)["result"]["process_info"]
         in_front = found["foreground_processes"]
-        return (len(in_front) == 1 and in_front[0]["pid"] == found["shell_pid"]
-                and not any(os.path.basename(word) == os.path.basename(BASE_PROGRAM) for word in in_front[0]["argv"]))
+        if any(os.path.basename(word) == os.path.basename(BASE_PROGRAM) for process in in_front for word in process["argv"]):
+            return "ours"
+        return "shell" if [process["pid"] for process in in_front] == [found["shell_pid"]] else "other"
     except (KeyError, TypeError):
         raise SidebarError("herdr's word on what runs in pane %s does not have the expected form" % pane)
 

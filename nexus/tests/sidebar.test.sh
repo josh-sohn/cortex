@@ -85,7 +85,9 @@ elif words[:2] == ["workspace", "close"]:
     model.pop("runs", None)
     save()
 elif words[:2] == ["pane", "run"]:
-    model["runs"] = words[3]
+    # A shell that has just started can lose what is typed.
+    if model.pop("deaf", 0) == 0:
+        model["runs"] = words[3]
     save()
 elif words[:2] == ["pane", "process-info"]:
     argv = shlex.split(model.get("runs", "exec -sh"))
@@ -446,7 +448,9 @@ test_the_window_is_kept() {
   assert_contains "$(jq -r .runs "$WORLD/model.json")" nexus_base.py "what runs in the window after a restart"
   # Somebody closes it.
   model 'del(.runs, .workspaces[0]) | .panes |= map(select(.workspace_id != "base"))'
+  model '.deaf = 1'
   sync_well "after it was closed"
+  assert_contains "$(jq -r .runs "$WORLD/model.json")" nexus_base.py "what runs in the window when its shell lost the command once"
   assert_equals "nexus-base|nexus|my notes" "$(labels)" "the workspaces after the window was closed"
   # Something of somebody's runs in it.
   model '.runs = "vi notes"'
