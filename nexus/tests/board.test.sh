@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nexus/tests/board.test.sh - `nexus board`: what it shows, what a key press types into the primary's chat, and the key in herdr's settings.
+# nexus/tests/board.test.sh - `nexus board`, the War Council: what it shows, what a key press types into the primary's chat, and the key in herdr's settings.
 #
 # Run from the repository root: bash nexus/tests/board.test.sh
 # Offline. Prints one line per case and stops at the first that fails. The
@@ -122,11 +122,11 @@ test_an_answer_is_one_line_in_the_chat() {
   screen=$(drive 'see:needs you 2' key:1 key:enter 'see:Sent to the chat: Leave it out' 'see:needs you 1' \
     'see:you said: Leave it out' key:1 'see:Which folder?' key:2 key:down key:up key:down 'key:the "new" one' 'see:own words' key:enter \
     'see:Sent to the chat: own words' 'see:needs you 0' print key:escape ended)
-  assert_equals 'Board: Leave the chat out? [first] -> Leave it out
-Board: Which folder? [second] -> own words: "the "new" one"' "$(submitted)" "the lines in the chat"
+  assert_equals 'War Council: Leave the chat out? [first] -> Leave it out
+War Council: Which folder? [second] -> own words: "the "new" one"' "$(submitted)" "the lines in the chat"
   assert_equals "$before" "$(records)" "the records after two answers"
   drive 'see:you said: Leave it out' key:1 'see:You said: Leave it out' key:down key:down key:really key:up key:enter 'see:Sent to' key:q > /dev/null
-  assert_equals 'Board: Leave the chat out? [first] -> Keep it: "really"' "$(submitted | tail -1)" "an answer given again, with words added"
+  assert_equals 'War Council: Leave the chat out? [first] -> Keep it: "really"' "$(submitted | tail -1)" "an answer given again, with words added"
   nexus cards close first
   printf '{"title": "Which folder is it?"}' | HOME_DIR=$MATE nexus cards update second
   drive 'see:needs you 1' 'see:my pick: Leave it out' key:q > /dev/null
@@ -141,7 +141,7 @@ they are there now.' sum
   sum=$(printf '%s' "$draft" | shasum -a 256 | cut -c1-12)
   DRAFT=$draft card reply 'When do the files show up?' '.kind = "reply" | .quote = "Merge this now" | .draft = env.DRAFT'
   drive 'see:needs you 1' key:enter 'see:they are there now.' key:enter 'see:Sent to' key:q > /dev/null
-  assert_equals "Board: When do the files show up? [reply] -> Leave it out (draft $sum)" "$(submitted)" "the answer to a draft"
+  assert_equals "War Council: When do the files show up? [reply] -> Leave it out (draft $sum)" "$(submitted)" "the answer to a draft"
   rm "$FAKE_CHAT/chat" "$MAIN/state/nexus-board.json"
   jq -n '{draft: ([range(60) | "line \(.)"] | join("\n"))}' | nexus cards update reply
   drive 'see:needs you 1' key:enter 'see:more lines' key:enter 'see:line 59' quiet:0.2 key:enter 'see:Sent to' key:q > /dev/null
@@ -159,7 +159,11 @@ test_half_typed_text_is_safe() {
   assert_absent "$FAKE_CHAT/chat" "a line in the chat"
   : > "$FAKE_CHAT/prompt"
   drive 'see:Kept from last time' 'see:my words' key:enter 'see:Sent to' key:q ended > /dev/null
-  assert_equals 'Board: Leave the chat out? [first] -> own words: "my words"' "$(submitted)" "the kept answer"
+  assert_equals 'War Council: Leave the chat out? [first] -> own words: "my words"' "$(submitted)" "the kept answer"
+  drive 'see:needs you 0' 'gone:Kept' key:q > /dev/null
+  printf 'more' > "$FAKE_CHAT/prompt"
+  drive 'see:needs you 0' key:1 key:2 key:enter 'see:Not sent' key:escape key:q > /dev/null
+  drive 'see:Kept from last time' 'see:● Keep it' key:escape 'gone:Kept' key:q > /dev/null
   drive 'see:needs you 0' 'gone:Kept' key:q > /dev/null
 
   rm "$FAKE_CHAT/chat"
@@ -168,8 +172,8 @@ test_half_typed_text_is_safe() {
   nexus cards close first
   : > "$FAKE_CHAT/prompt"
   drive 'see:Kept from last time' key:enter 'see:Sent to' key:q > /dev/null
-  assert_equals 'Board: new task for Nexus -> "Write it down"' "$(submitted)" "the kept task"
-  pass "text in the prompt is never touched, and the answer or task waits for the next time the board opens, once"
+  assert_equals 'War Council: new task for Nexus -> "Write it down"' "$(submitted)" "the kept task"
+  pass "text in the prompt is never touched, and the answer or task waits for the next time the board opens, until it is sent or dropped"
 }
 
 test_only_the_primarys_prompt_gets_a_line() {
@@ -197,9 +201,9 @@ test_tasks_and_acknowledging() {
     'see:Sent to the chat: Write it down' key:left key:left key:enter 'see:Leave it in the queue' key:enter 'gone:Leave it in the queue' \
     key:enter key:down key:enter 'see:Sent to the chat: start now' \
     key:right key:right key:a 'see:needs an answer' key:down key:a 'see:Sent to the chat: acknowledged' key:q > /dev/null
-  assert_equals 'Board: new task for archon-guides -> "Write it down"
-Board: task [guide] of archon-guides -> start now
-Board: Lunch on Friday? [mail] -> acknowledged' "$(submitted)" "the lines in the chat"
+  assert_equals 'War Council: new task for archon-guides -> "Write it down"
+War Council: task [guide] of archon-guides -> start now
+War Council: Lunch on Friday? [mail] -> acknowledged' "$(submitted)" "the lines in the chat"
   pass "a new task, a start from the queue and an acknowledged message are one line each, a pasted line break sends nothing, and a question cannot be acknowledged"
 }
 
@@ -210,8 +214,8 @@ test_long_lists_and_the_mouse() {
   HOME_DIR=$MATE card first 'Leave the chat out?'
   screen=$(SIZE=120x40 drive 'see:needs you 1' 'see:↓ ' 'click:↓ ' 'see:↑ ' 'click:guides 1' 'see:next 0' 'gone:Job number' \
     'click:All 1' 'see:next 14' 'click:Leave the chat' 'see:half built' 'click:Keep it' 'see:-> Keep it' key:enter 'see:Sent to' print key:q)
-  assert_contains "$screen" 'N E X U S' "the header with a long list"
-  assert_equals 'Board: Leave the chat out? [first] -> Keep it' "$(submitted)" "the line after a click"
+  assert_contains "$screen" 'W A R   C O U N C I L' "the header with a long list"
+  assert_equals 'War Council: Leave the chat out? [first] -> Keep it' "$(submitted)" "the line after a click"
   drive 'see:next 14' key:left key:left key:end 'see:↑ ' 'see:Job number 1 ' key:q > /dev/null
   pass "a long list scrolls by itself and says how many more there are, and cards, options, archons and counts can be clicked"
 }

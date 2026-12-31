@@ -203,9 +203,9 @@ nexus/bin/nexus sidebar clear
   After a restart of herdr that lasts until the primary is started again.
 - The rows and Firstmate's own [project groups](../../docs/herdr-backend.md#project-groups) are two uses of one place: choose one.
 
-## The board
+## The War Council
 
-With `config/nexus-board` in the primary's home, the prefix and then `a` open a board over the chat, and escape gives the chat back as it was:
+With `config/nexus-board` in the primary's home, the prefix and then `a` open the War Council, a board over the chat, and escape gives the chat back as it was:
 
 | Column | Holds |
 | --- | --- |
@@ -221,12 +221,12 @@ With `config/nexus-board` in the primary's home, the prefix and then `a` open a 
   Any other card needs an answer.
 - A column longer than the window scrolls with the chosen card and says how many more there are.
 
-The board only talks to the primary.
-An answer, a new task or a "start now" is one line typed into the primary's chat, starting with `Board:`, and the primary acts on it as on anything its owner writes; [the header of the board](../bin/nexus_board.py) lists the forms.
+The War Council only talks to the primary.
+An answer, a new task or a "start now" is one line typed into the primary's chat, starting with `War Council:`, and the primary acts on it as on anything its owner writes; [its header](../bin/nexus_board.py) lists the forms.
 The card stays, marked with the answer, until the primary closes it.
 
 - A line goes only into the pane in which the holder of the home's session lock runs, and only into an empty prompt.
-  While the prompt holds unsent text, the board says so and keeps the answer; it is there again the next time the board opens.
+  While the prompt holds unsent text, the War Council says so and keeps the answer; it is there again at the next opening, until it is sent or dropped with escape.
 - An answer to a card with a drafted text names that exact text by the start of its SHA-256, so a draft that changed afterwards can be told apart.
 - It reads the records again every ten seconds while it is open, and nothing of it runs while it is closed.
 - In a window lower than 40 rows the pictures of the header make room for the cards, and a narrow one shows fewer columns at a time.
@@ -252,7 +252,7 @@ herdr server reload-config
 rm -f state/nexus-board.json
 ```
 
-herdr writes the word `popup` in the frame and leaves the sidebar beside the board; it has no setting for either.
+herdr writes the word `popup` in the frame and leaves the sidebar beside the War Council; it has no setting for either.
 
 ## Check each home
 

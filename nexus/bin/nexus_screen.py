@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# nexus_screen.py - the terminal under the Nexus board: a screen of colored cells, the keys and clicks it is sent, and the small fixed pictures.
+# nexus_screen.py - the terminal under the War Council: a screen of colored cells, the keys and clicks it is sent, and the small fixed pictures.
 #
 # Imported by nexus/bin/nexus_board.py, which says what is on the screen. The
 # Nexus itself is drawn by nexus_base.py; the pictures here are fixed arrays.

@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-# nexus_board.py - the Nexus board: the four columns over every home, an opened card with its background, and the one line an answer sends.
+# nexus_board.py - the War Council: the four columns over every home, an opened card with its background, and the one line an answer sends.
 #
 # Run by nexus/bin/nexus-board.sh, whose header says how it is opened, switched
 # and set up. What is in a column is nexus_columns.py's to say and what a card
 # holds nexus_cards.py's; this file reads both at each refresh and changes
 # neither. nexus_screen.py owns the terminal.
 #
-# What the board can do is type one line into the primary's own chat, on a key
+# What it can do is type one line into the primary's own chat, on a key
 # press in its window, through nexus-board-lib.sh:
-#   Board: <title> [<key>] -> <option>                      an answer to a card
-#   Board: <title> [<key>] -> <option>: "<own words>"       with words added
-#   Board: <title> [<key>] -> own words: "<own words>"      with no option
-#   Board: <title> [<key>] -> acknowledged                  a card from a message
-#   Board: task [<task>] of <home> -> start now             a task in the queue
-#   Board: new task for <home> -> "<own words>"
+#   War Council: <title> [<key>] -> <option>                      an answer to a card
+#   War Council: <title> [<key>] -> <option>: "<own words>"       with words added
+#   War Council: <title> [<key>] -> own words: "<own words>"      with no option
+#   War Council: <title> [<key>] -> acknowledged                  a card from a message
+#   War Council: task [<task>] of <home> -> start now             a task in the queue
+#   War Council: new task for <home> -> "<own words>"
 # An answer to a card with a draft ends in ` (draft <12 characters>)`, the start
 # of the SHA-256 of the exact draft that was shown. Nothing a message says is
 # ever part of a line; a card or task is named by its key.
 #
 # The one file it writes is state/nexus-board.json in the primary's home:
 #   kept  an answer or a new task that could not be typed because the prompt
-#         held text, for the next time the board opens
+#         held text, for the next time it opens
 #   sent  by home and key of each open card, what was answered and which text of
 #         the card that was, so it is not asked twice. A card that closes or
 #         changes takes its line with it
@@ -65,8 +65,8 @@ NARROWEST_COLUMN = 26
 WIDEST_DIALOG = 94
 LABEL_COLUMNS = 16
 
-SETTINGS = Block("board", "the board's key")
-KEY_TAKEN = re.compile(r"""^[^#\n]*["']prefix\+a["']""", re.MULTILINE)
+SETTINGS = Block("board", "the War Council's key")
+KEY_TAKEN = re.compile(r"^[^#\n]*[\"\x27]prefix\+a[\"\x27]", re.MULTILINE)
 PULL = re.compile(r"https?://[^/]+/[^/]+/([^/]+)/(?:pull|-/merge_requests)/([0-9]+)")
 
 BOARD_KEYS = [("← → ↑ ↓", "move"), ("enter", "open"), ("n", "new task"), ("a", "acknowledge"), ("tab", "one archon"),
@@ -78,7 +78,7 @@ ALL_KEYS = [
     ("a", "acknowledge a card that came from a message, so it leaves the list"),
     ("tab", "all archons, or one after the other"), ("p", "show or hide the parked tasks"),
     ("page up, page down", "read on in a long card"), ("mouse", "click a card, an option or an archon; the wheel moves in a column"),
-    ("esc or q", "close the card, and then the board")]
+    ("esc or q", "close the card, and then the War Council")]
 # What each word of nexus_board_deliver means to the owner. The answer is kept for the first three.
 NOT_SENT = {
     "typing": "Not sent: your chat holds text you have not sent. Send or clear it there. Your answer is kept, so just press enter here again.",
@@ -167,14 +167,14 @@ def merge_card(entry):
 
 
 class Dialog:
-    """What is open over the board: its background, its options and the line for own words."""
+    """What is open over the columns: its background, its options and the line for own words."""
 
     def __init__(self, head, color, right="", title="", rows=(), options=(), prompt="", owner=None):
         self.head, self.color, self.right, self.title, self.rows = head, color, right, title, rows
         self.options, self.prompt, self.owner = options, prompt, owner
         self.chosen = next((number for number, option in enumerate(options) if option.get("pick")), 0)
         self.words, self.cursor = "", 0
-        self.note, self.scroll, self.is_read = "", 0, True
+        self.note, self.scroll, self.is_read, self.is_kept = "", 0, True, False
 
     @property
     def is_typing(self):
@@ -183,6 +183,10 @@ class Dialog:
     @property
     def option(self):
         return self.options[self.chosen] if self.chosen < len(self.options) else None
+
+    def choose(self, value):
+        """Takes the option of that value, or the line for own words when there is none."""
+        self.chosen = next((number for number, option in enumerate(self.options) if option["value"] == value), len(self.options))
 
     def move(self, step):
         self.chosen = max(0, min(len(self.options) - (0 if self.prompt else 1), self.chosen + step))
@@ -237,7 +241,7 @@ class Board:
             self.open_kept()
 
     def fail(self, words):
-        self.said = f"The records could not be read: {words}. The board shows the last it knows."
+        self.said = f"The records could not be read: {words}. This is the last that is known."
 
     def arrange(self):
         reading, sent = self.reading, self.memory.sent
@@ -335,29 +339,35 @@ class Board:
 
     def close_dialog(self):
         dialog, self.dialog = self.dialog, None
-        if dialog.owner == "new" and dialog.words:
+        if dialog.is_kept:
+            self.memory.keep(None)
+        elif dialog.owner == "new" and dialog.words:
             self.typed["new"] = dialog.chosen, dialog.words
         elif isinstance(dialog.owner, Card) and dialog.words:
             self.typed[dialog.owner.id] = dialog.chosen, dialog.words
 
     def open_kept(self):
         """Opens what could not be sent the last time, as it was."""
-        kept = self.memory.take_kept()
+        kept = self.memory.kept
         if not kept:
             return
         if kept["of"] == "new":
-            self.typed["new"] = kept["chosen"], kept["words"]
             self.open_new_task()
         else:
             card = next((card for card in self.cards[NEEDS_COLUMN] if "/".join(card.id) == kept["of"]
                          and print_of(card.entry) == kept["print"]), None)
             if not card:
+                self.memory.keep(None)
                 self.said = "The card you answered last time has closed or changed, so that answer was not sent."
                 return
             self.column, self.chosen[NEEDS_COLUMN] = NEEDS_COLUMN, card.id
-            self.typed[card.id] = kept["chosen"], kept["words"]
             self.open(card)
-        self.dialog.note = "Kept from last time, not sent yet. Enter sends it."
+        dialog = self.dialog
+        dialog.words, dialog.cursor, dialog.is_kept = kept["words"], len(kept["words"]), True
+        dialog.choose(kept["choice"])
+        if dialog.owner == "new" and not dialog.option:
+            dialog.chosen = 0
+        dialog.note = "Kept from last time, not sent yet. Enter sends it, escape drops it."
 
     # Sending.
 
@@ -365,10 +375,10 @@ class Board:
         """The line an enter would send, and in short what it says; or None while there is nothing to send."""
         dialog, words = self.dialog, " ".join(self.dialog.words.split())
         if dialog.owner == "new":
-            return (f'Board: new task for {dialog.options[dialog.chosen]["label"]} -> "{words}"', words) if words else None
+            return (f'War Council: new task for {dialog.options[dialog.chosen]["label"]} -> "{words}"', words) if words else None
         card, option = dialog.owner, dialog.option
         if card.column == 0:
-            of = f"Board: task [{card.entry['task']}] of {self.display(card.home)}"
+            of = f"War Council: task [{card.entry['task']}] of {self.display(card.home)}"
             return (f"{of} -> start now", "start now") if option["value"] == "start" else None
         if card.column != NEEDS_COLUMN or not (option or words):
             return None
@@ -376,7 +386,7 @@ class Board:
         said += f': "{words}"' if words else ""
         draft = card.entry["draft"]
         mark = f" (draft {hashlib.sha256(draft.encode()).hexdigest()[:12]})" if draft else ""
-        return f"Board: {card.title} [{card.entry['key']}] -> {said}{mark}", said
+        return f"War Council: {card.title} [{card.entry['key']}] -> {said}{mark}", said
 
     def send(self):
         """What enter does in an opened card."""
@@ -408,7 +418,7 @@ class Board:
             return
         if not self.dialog:
             self.open(card)
-        self.start(f"Board: {card.title} [{card.entry['key']}] -> acknowledged", "acknowledged")
+        self.start(f"War Council: {card.title} [{card.entry['key']}] -> acknowledged", "acknowledged")
 
     def start(self, line, said):
         self.sending = line, said
@@ -421,17 +431,21 @@ class Board:
         dialog = self.dialog
         if result == "sent":
             self.dialog = None
+            if dialog.is_kept:
+                self.memory.keep(None)
             self.said = f"Sent to the chat: {said}"
             if isinstance(dialog.owner, Card) and dialog.owner.column == NEEDS_COLUMN:
                 self.memory.remember_sent("/".join(dialog.owner.id), print_of(dialog.owner.entry), said)
                 self.arrange()
             return
         dialog.note = NOT_SENT[result]
-        if result in ("typing", "asking", "gone"):
+        dialog.is_kept = False
+        if result in ("typing", "asking", "gone") and said != "acknowledged":
+            kept = {"choice": dialog.option["value"] if dialog.option else "", "words": dialog.words}
             if dialog.owner == "new":
-                self.memory.keep("new", "", dialog)
-            elif dialog.owner.column == NEEDS_COLUMN and said != "acknowledged":
-                self.memory.keep("/".join(dialog.owner.id), print_of(dialog.owner.entry), dialog)
+                self.memory.keep({"of": "new", **kept})
+            elif dialog.owner.column == NEEDS_COLUMN:
+                self.memory.keep({"of": "/".join(dialog.owner.id), "print": print_of(dialog.owner.entry), **kept})
 
     # Keys and clicks.
 
@@ -569,7 +583,7 @@ class Board:
             nexus_base.draw_nexus(canvas, 7, 8 * size, size)
             screen.points(2, top, canvas.points)
         x, y = (20, top + 2) if rows else (2, 0)
-        screen.text(x, y, "N E X U S", GOLD, bold=True)
+        screen.text(x, y, "W A R   C O U N C I L", GOLD, bold=True)
         if self.reading:
             kinds = [entry["kind"] for entry in self.reading["working"]]
             probes = len(kinds) - kinds.count("scout")
@@ -884,15 +898,10 @@ class Memory:
         self.sent[key] = {"print": print_, "answer": columns.cut(answer, 60)}
         self.write()
 
-    def keep(self, of, print_, dialog):
-        self.kept = {"of": of, "print": print_, "chosen": dialog.chosen, "words": dialog.words}
+    def keep(self, kept):
+        """Keeps this answer or task instead of the one before; None keeps nothing."""
+        self.kept = kept
         self.write()
-
-    def take_kept(self):
-        kept, self.kept = self.kept, None
-        if kept:
-            self.write()
-        return kept
 
 
 class Work:
@@ -908,7 +917,7 @@ class Work:
         def act():
             try:
                 self.results.put((kind, action()))
-            except Exception as error:  # Whatever went wrong is shown; the board stays open.
+            except Exception as error:  # Whatever went wrong is shown; the window stays open.
                 self.results.put((kind + " failed", f"{type(error).__name__} {error}".strip()))
             self.wake()
         self.pool.submit(act)
@@ -974,7 +983,7 @@ def show(home, session):
 def key_block(home):
     command = shlex.join(["env", f"FM_HOME={home}", os.path.join(columns.BIN, "nexus-board.sh")])
     return ["[[keys.command]]", 'key = "prefix+a"', 'type = "popup"', f"command = {json.dumps(command, ensure_ascii=False)}",
-            'description = "the Nexus board"', 'width = "100%"', 'height = "100%"']
+            'description = "the War Council"', 'width = "100%"', 'height = "100%"']
 
 
 def main(arguments):

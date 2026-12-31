@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# nexus-board-lib.sh - types one line of the Nexus board into the primary's own chat, and nowhere else.
+# nexus-board-lib.sh - types one line of the War Council into the primary's own chat, and nowhere else.
 #
 # Sourced by nexus/bin/nexus_board.py's call, and by nothing else: only a key
-# press in the board's window makes such a line, so there is no command for it.
+# press in its window makes such a line, so there is no command for it.
 #
 #   nexus_board_deliver <home> <session> <line>
 #       submits the line to the pane of that herdr session in which the holder

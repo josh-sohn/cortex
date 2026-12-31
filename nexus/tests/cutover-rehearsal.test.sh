@@ -1123,7 +1123,7 @@ test_the_board_is_switched_on_and_off() {
   expect "herdr's settings are as they were" cmp -s "$settings.before" "$settings"
   expect "herdr read its settings each time and was asked nothing else" \
     [ "$(cat "$stand_in/calls")" = "$(printf 'server reload-config\nserver reload-config')" ]
-  finish "the page's two blocks switch the board on and off again, and herdr's settings are as they were"
+  finish "the page's two blocks switch the War Council on and off again, and herdr's settings are as they were"
 }
 
 # --- maintenance and an upstream update, in a development copy ----------------
