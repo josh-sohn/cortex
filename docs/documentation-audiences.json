@@ -133,6 +133,7 @@
     {"path": "nexus/docs/compatibility.md", "audience": "operator-current", "integrationPoint": "nexus:IP7"},
     {"path": "nexus/docs/configuration.md", "audience": "operator-current", "integrationPoint": "nexus:IP7"},
     {"path": "nexus/docs/cutover.md", "audience": "operator-current", "integrationPoint": "nexus:IP7"},
+    {"path": "nexus/docs/daily-updates.md", "audience": "operator-current", "integrationPoint": "nexus:IP7"},
     {"path": "nexus/docs/error-pause.md", "audience": "operator-current", "integrationPoint": "nexus:IP7"},
     {"path": "nexus/docs/fleet.md", "audience": "operator-current", "integrationPoint": "nexus:IP7"},
     {"path": "nexus/docs/harnesses.md", "audience": "maintainer-verification", "integrationPoint": "nexus:IP7"},

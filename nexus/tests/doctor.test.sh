@@ -215,8 +215,9 @@ test_adopted_world_passes_every_check() {
   expect "remote mate skipped" has "$OUT" "skip secondmate far: remote home on build-box"
   expect "integration point" has "$OUT" "pass integration IPT: AGENTS.md carries its marker"
   expect "no failure" lacks "$OUT" "fail "
-  expect "summary" has "$OUT" "summary: 10 passed, 0 failed, 1 skipped"
-  finish "an adopted home passes every doctor check, skipping only a remote second-mate home"
+  expect "no list of watched tools" has "$OUT" "skip tools: there is no config/watched-tools.json"
+  expect "summary" has "$OUT" "summary: 10 passed, 0 failed, 2 skipped"
+  finish "an adopted home passes every doctor check, skipping only a remote second-mate home and the list of watched tools it does not have"
 }
 
 test_not_adopted_home_says_so_once() {
@@ -256,12 +257,12 @@ test_cloned_home_passes_every_check() {
   expect "local mate" has "$OUT" "pass secondmate sm1: at the primary's commit"
   expect "integration point" has "$OUT" "pass integration IPT: AGENTS.md carries its marker"
   expect "no failure" lacks "$OUT" "fail "
-  expect "summary" has "$OUT" "summary: 9 passed, 0 failed, 1 skipped"
+  expect "summary" has "$OUT" "summary: 9 passed, 0 failed, 2 skipped"
 
   git -C "$w/main" config pull.ff only
   doctor "$w"
   expect "pull.ff set: passes" has "$OUT" "pass git pull.ff: only"
-  expect "pull.ff set: summary" has "$OUT" "summary: 10 passed, 0 failed, 0 skipped"
+  expect "pull.ff set: summary" has "$OUT" "summary: 10 passed, 0 failed, 1 skipped"
   # A remote for the original beside origin is not what the updater follows.
   git -C "$w/main" remote add upstream "$w/original.git"
   doctor "$w"
@@ -451,6 +452,27 @@ test_integration_check_fails() {
   finish "an integration point whose marker or file is gone, or whose line is malformed, fails; none recorded passes"
 }
 
+test_watched_tools_without_a_source_are_named() {
+  local w list
+  w=$(new_world tools)
+  list=$w/home/config/watched-tools.json
+  cp "$ROOT/nexus/docs/watched-tools.example.json" "$list"
+  doctor "$w"
+  expect "the example: exit $RC" [ "$RC" -eq 0 ]
+  expect "the example passes" has "$OUT" "pass tools: every tool in config/watched-tools.json names where its newest version is published"
+  jq 'del(.tools[] | select(.name == "herdr") | .published) | del(.tools[] | select(.name == "claude") | .version_url)
+    | del(.tools[] | select(.name == "no-mistakes") | .announce_pattern, .announce_args)' "$list" > "$list.new"
+  mv "$list.new" "$list"
+  doctor "$w"
+  expect "each one without a source is named, and a watched repository needs none" \
+    has "$OUT" "skip tools: config/watched-tools.json names no published source for herdr, no-mistakes, claude, so"
+  expect "it stands in the way of nothing: exit $RC" [ "$RC" -eq 0 ]
+  printf 'not a list\n' > "$list"
+  doctor "$w"
+  expect "an unreadable list is named" has "$OUT" "skip tools: config/watched-tools.json cannot be read as a list of tools"
+  finish "a watched tool that names no published source is named by the doctor, and the example for a new home names one for each"
+}
+
 test_provenance_check_fails() {
   local w
   w=$(new_world provenance)
@@ -521,7 +543,7 @@ test_lineage_never_fetched_is_unknown() {
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 0 ]
   expect "reads as unknown" has "$OUT" "skip lineage: unknown: refs/remotes/nexus/main has never been fetched"
-  expect "counted as skipped" has "$OUT" "summary: 9 passed, 0 failed, 1 skipped"
+  expect "counted as skipped" has "$OUT" "summary: 9 passed, 0 failed, 2 skipped"
   finish "lineage reads as unknown, not as a failure, when the Nexus branch has never been fetched"
 }
 
@@ -637,6 +659,7 @@ test_not_original_check_fails
 test_git_settings_fail
 test_secondmate_check_fails
 test_integration_check_fails
+test_watched_tools_without_a_source_are_named
 test_provenance_check_fails
 test_lineage_fetched_ahead_passes
 test_lineage_branch_went_backwards_fails

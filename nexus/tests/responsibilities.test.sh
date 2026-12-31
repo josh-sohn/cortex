@@ -19,22 +19,25 @@
 #   - the validation pipeline's command, or a harness command upstream starts a
 #     session with, which includes this repository's own launcher (PIPELINE and
 #     HARNESSES below);
-#   - any of upstream's fm-*.sh commands, since those are what launch, promote,
-#     relaunch and steer a worker; a library a script sources is not a command;
+#   - any of upstream's fm-*.sh commands but the two in UPSTREAM_COMMANDS below,
+#     since the others are what launch, promote, relaunch and steer a worker; a
+#     library a script sources is not a command;
 #   - a forge tool other than gh, or gh with anything but `gh api`, or a
 #     `gh api` request that asks for a review or starts a run;
 #   - a program that can reach a model or a review service without git or gh
 #     (DIRECT below).
 #   - a program that opens a session on another machine or copies to one
 #     (REMOTE below).
-# Two files, the two halves of the fleet view, are each admitted one thing
-# beyond that, by their own path and nothing wider (FLEET_GATE and
+# Four files are admitted more. The two halves of the fleet view get one thing
+# each, by their own path and nothing wider (FLEET_GATE and
 # FLEET_CALLER below): the gate may run three of upstream's read-only views,
 # each with exactly the one argument listed for it, and the caller may run
-# ssh. A third file, the message checks' command, may put its own check on the
-# watcher and take it off, with the two upstream commands for that and exactly
-# its own name (MESSAGES below). All three stay held to every other rule, and so
-# does every other file.
+# ssh. A third, the library that closes finished workers' windows (CLOSER
+# below), may run three of upstream's commands, one of which starts a worker
+# again that Firstmate had launched. A fourth, the message checks' command,
+# may put its own check on the watcher and take it off, with the two upstream
+# commands for that and exactly its own name (MESSAGES below). All four stay
+# held to every other rule, and so does every other file.
 # A command is found wherever the shell would run one: in a substitution, a
 # pipeline, a subshell, a condition, a loop, a case branch, a function body,
 # by path, as the default of ${NAME:-default}, and behind a command that runs
@@ -90,8 +93,9 @@ DIRECT='curl wget nc python python3 node'
 SHELLS='bash sh zsh dash ksh $BASH ${BASH} ssh'
 WRAPPERS="exec command builtin env nohup timeout gtimeout xargs nice sudo doas setsid eval trap find $SHELLS"
 WRAPPERS="$WRAPPERS tmux herdr herdr-core zellij cmux orca rex paseo tern hc"
-# Upstream fm-*.sh commands a Nexus script may run: none.
-UPSTREAM_COMMANDS=''
+# Upstream fm-*.sh commands a Nexus script may run: the two that bind a watcher
+# check to its bytes and take it away again, which start nothing.
+UPSTREAM_COMMANDS='fm-check-register.sh fm-check-unregister.sh'
 # Upstream fm-*.sh commands a Nexus workflow may run: the two tool installers.
 WORKFLOW_UPSTREAM_COMMANDS='fm-install-shellcheck.sh fm-install-actionlint.sh'
 # Actions a Nexus workflow may use.
@@ -109,6 +113,11 @@ FLEET_GATE='nexus/bin/nexus-fleet-gate.sh'
 FLEET_GATE_READS='fm-inbox.sh:status fm-inbox.sh:ready fm-fleet-snapshot.sh:--contribution-input'
 FLEET_CALLER='nexus/bin/nexus-fleet.sh'
 FLEET_CALLER_REMOTE='ssh'
+# The windows of finished workers, as the same page states it: the stopped
+# lane's own action, the look at one backlog item, and the record of a merged
+# pull request, which takes only a task and an address.
+CLOSER='nexus/bin/nexus-close-finished-lib.sh'
+CLOSER_COMMANDS='fm-park.sh:run fm-tasks-axi.sh:show fm-pr-check.sh'
 MESSAGES='nexus/bin/nexus-messages.sh'
 MESSAGES_RUNS='fm-check-register.sh:nexus-message-checks fm-check-unregister.sh:nexus-message-checks'
 
@@ -636,6 +645,7 @@ findings() {
     DIRECT="$DIRECT $program"
   done
   [ "$shown" != "$FLEET_GATE" ] || allowed="$allowed $FLEET_GATE_READS"
+  [ "$shown" != "$CLOSER" ] || allowed="$allowed $CLOSER_COMMANDS"
   [ "$shown" != "$MESSAGES" ] || allowed="$allowed $MESSAGES_RUNS"
   while IFS=$'\t' read -r kind line what; do
     case $kind in
@@ -1244,6 +1254,27 @@ FM_STATE_OVERRIDE=$FM_HOME/state "$CODE/bin/fm-check-register.sh" nexus-message-
 "$CODE/bin/fm-check-register.sh" "$ID" # flag
 "$CODE/bin/fm-send.sh" fm-task hello # flag
 claude -p "sort my messages" # flag
+FIXTURE
+closer_fixture() {
+  cat << 'FIXTURE'
+#!/usr/bin/env bash
+FM_HOME=$FM_HOME nohup "$BIN/fm-park.sh" run "$id" resume --trigger "$why" </dev/null >/dev/null 2>&1 &
+fm_run_timed 15 "$BIN/fm-tasks-axi.sh" show "$id" --full
+fm_run_timed 30 "$BIN/fm-pr-check.sh" "$id" "$pr"
+FIXTURE
+}
+closer_fixture | marks_as "the closing of finished workers' windows may run its three upstream commands" "$CLOSER"
+closer_fixture | sed '/BIN/s/$/ # flag/' | marks_as "which are flagged in any other script" nexus/bin/nexus-status.sh
+marks_as "and it is still flagged for anything else: another argument, a launch, a stop, a steer, a cleanup, a harness, the pipeline" "$CLOSER" << 'FIXTURE'
+#!/usr/bin/env bash
+"$BIN/fm-park.sh" land "$id" # flag
+"$BIN/fm-tasks-axi.sh" add job # flag
+"$BIN/fm-spawn.sh" "$id" # flag
+"$BIN/fm-control.sh" "$id" exit # flag
+"$BIN/fm-send.sh" "$id" hello # flag
+"$BIN/fm-teardown.sh" "$id" --force # flag
+claude -p x # flag
+no-mistakes axi run # flag
 FIXTURE
 
 marks_as "a bounded runner's arguments are read as a command in every file" nexus/bin/nexus-status.sh << 'FIXTURE'

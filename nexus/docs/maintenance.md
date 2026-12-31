@@ -1,9 +1,9 @@
 # Maintenance
 
 **Not yet run on any real installation.**
-The command block on this page marked as rehearsed has only been run by the rehearsal, [`nexus/tests/cutover-rehearsal.test.sh`](../tests/cutover-rehearsal.test.sh), in a disposable copy of the repository; the block that asks the hosted repository is not rehearsed and says so.
+The command block on this page marked as rehearsed has only been run by the rehearsal, [`nexus/tests/cutover-rehearsal.test.sh`](../tests/cutover-rehearsal.test.sh), in a disposable copy of the repository; the blocks that ask the hosted repository are not rehearsed and say so.
 
-This page is the recurring work of keeping a Nexus installation and its repository in order: what to read, how to add a part so the registries stay complete, what to check again when a tool changes version, and when to run the rehearsal again.
+This page is the recurring work of keeping a Nexus installation and its repository in order: what to read, who may merge, how to add a part so the registries stay complete, what to check again when a tool changes version, and when to run the rehearsal again.
 [Upstream review](upstream-review.md) is the page for an update from either upstream.
 
 ## The routine reading
@@ -24,7 +24,8 @@ Type it in the home's folder with `FM_HOME` set to that folder: a worker's shell
 | `nexus repository` is ahead of this home | Update the homes: `updatenexus` in the primary, which runs the doctor first. |
 | `firstmate pending` is not zero, or a `sync request` is open | Review it: [upstream review](upstream-review.md). |
 | `firstmate conflicts` or `pstack conflicts` names something | The same page, by its conflict or its pstack section. |
-| `last check` did not succeed, or `failed checks` is not zero | Open the run it names; [workflows](workflows.md#when-a-run-fails) lists the causes. |
+| `last check` did not succeed, or `failed checks` is not zero | Open the run it names, or read the reason it gives when this home checks; [workflows](workflows.md#when-a-run-fails) lists the causes. |
+| `last check` says `needs attention`, or `axi tools`, `plugins` or `watched tools` names something | [Daily updates](daily-updates.md#what-a-notification-asks-for) says what to do, and [how each tool is updated](daily-updates.md#how-each-tool-is-updated). |
 | A `schedule` line reads `off` or `late` | [Status](status.md#schedules) gives the command for each value. A public repository with no activity for 60 days stops checking without a word. |
 | `homes` counts a home on another commit | [Second-mate migration](second-mates.md#a-home-that-is-behind). |
 | A `worker` line shows a model you did not intend | The worker was launched that way; nothing in Nexus chooses a model. |
@@ -35,6 +36,43 @@ Not rehearsed: most lines ask the hosted repository.
 The evidence is `nexus/tests/status.test.sh`, which checks every line against stand-in answers (simulated); the offline form, `nexus status --offline`, is rehearsed as the check after each [activation](activation.md#step-2-the-cutover) step.
 
 The doctor is the other routine reading and needs no network; `updatenexus` runs it before every update and stops on a failure.
+
+## Who may merge
+
+Nothing reaches `main` of the Nexus repository without its owner.
+[`.github/CODEOWNERS`](../../.github/CODEOWNERS) names the owner for every file, and one rule on the hosted repository asks for that person's approval.
+A person who runs their own copy puts their own name in that file, on their `main`, and sets the rule there: GitHub copies no rule into a fork, and takes as code owner only someone who may write to the repository.
+
+The rule, in Settings, Rules, Rulesets, as a branch ruleset that is active for the branch `main` alone:
+
+| Setting | Value |
+| --- | --- |
+| Bypass list | "Repository admin", for pull requests only |
+| "Restrict deletions", "Block force pushes" | On |
+| "Require a pull request before merging" | On, with one required approval |
+| "Dismiss stale pull request approvals when new commits are pushed" | On |
+| "Require review from Code Owners" | On |
+
+Beside it, "Allow GitHub Actions to create and approve pull requests" is off, in Settings, Actions, General.
+
+What that means for a merge:
+
+- **A pull request from anyone else** needs the owner's approval, and again after each new commit.
+- **The owner's own pull request**, which includes every one that a home opens under the owner's sign-in, can have no such approval: "Pull request authors cannot approve their own pull requests."
+  The bypass list is for these: the owner merges with `gh pr merge <url> --merge --admin`, or on the page by choosing to bypass the rule.
+  Without `--admin`, `gh` answers that the rule prohibits the merge.
+- `--admin` passes over every requirement of the rule, so whoever uses it reads the checks first and names the commit they read with `--match-head-commit`.
+- Nobody can push to `main` directly, the owner included.
+
+The primary uses the owner's sign-in, so it merges on the owner's word or standing permission and never because the command would work.
+
+<!-- not rehearsed: github -->
+```sh
+gh api repos/<owner>/<repo>/rulesets
+```
+
+Not rehearsed: it asks the hosted repository, and lists the rule with its number, whose own address shows each setting.
+The settings above were read there on 2026-12-31 (live test); that `--admin` merges under them is what GitHub and its client document, and is untested here until the first such merge.
 
 ## Adding a part
 
@@ -49,7 +87,7 @@ Nexus's index, upstream's documentation inventory, the integration point records
 | A risk rule | `nexus/quality/rules.default` for a rule any project could use, naming a category and never a project; the private folder's `quality-rules` for the rest. | Nothing to register; [quality script](quality-script.md) owns the format. A new high-risk category also belongs in the raise rule of the level texts, as [quality texts](quality-texts.md) explains. Only a `high` path or line rule changes what a worker is told to do, and no rule is matched at launch, where the level is the declared one, as [launch hook](spawn-hook.md#the-level-line) explains. |
 | A switch for the `flags` file | Nothing: the command reads from each home's own code whether a name is a switch. | - |
 
-No Nexus script may start a review, a pipeline run, a worker or a model, the reading sessions of the [messages](launcher.md#the-messages) apart; [responsibilities](responsibilities.md) names the test that reads every script for it.
+No Nexus script may start a review, a pipeline run, a worker or a model, but for what [responsibilities](responsibilities.md) lists, which also names the test that reads every script for it.
 
 Then run the registry tests, in the copy that holds the change:
 
@@ -75,6 +113,8 @@ When the tool moves, check the statement again and correct the page that makes i
 | The validation pipeline | How its path patterns match, its limits of 32 entries and 16,384 bytes, and that an approval is carried only by its own CI step; all read at version 1.106. | [Responsibilities](responsibilities.md#where-the-quality-layer-and-the-pipeline-do-not-line-up), [activation step 8](activation.md#step-8-optional-review-instructions-for-the-validation-pipeline) | Reading the pipeline's own reference for the two settings, then loading the kept review block in a throwaway instance, as step 8 does. |
 | ShellCheck or the workflow linter, at the versions upstream pins | Nexus's scripts and workflows are clean under them. An upstream change to the pin arrives in a sync pull request. | [Workflows](workflows.md#what-nexus-ci-checks) | Nexus's CI on that pull request, which installs the pinned versions; locally `bash nexus/tests/run.sh workflows` with `NEXUS_TEST_REQUIRE_TOOLS=1`, with both linters installed. |
 | Claude Code | The value `authentication_failed` in the hook's input, that an error-ended turn is given another turn, and the time a hook may run; the wording of a real sign-in failure was recorded at 2.1.317. The three further values that need a person, `oauth_org_not_allowed`, `account_on_hold` and `cloud_credential_error`, were read from the hook documentation and the error reference, and what `authentication_failed` covers from the text of 2.1.353; none of the four was seen in a real hook input. | [Error pause](error-pause.md) | Reading the release's hook documentation and error reference; `bash nexus/tests/run.sh error-pause`, which simulates the hook and does not start Claude Code; and the first real error episode in a home that has the switch. |
+| Claude Code, for the daily updates | The lists `installed_plugins.json`, version 2, `known_marketplaces.json` and a marketplace's `marketplace.json` in its plugin folder; seen at 2.1.358 with a plugin that has a version and one pinned to a commit. A list of another version is reported and not guessed at. | [Daily updates](daily-updates.md#what-is-followed) | Installing a plugin from a folder made for it, under a `CLAUDE_CONFIG_DIR` of its own, and reading the two lists. |
+| npm | Its answer to `npm view <package> time versions dist-tags --json`, and that `--before` holds what a package brings along to a date; seen at 11.21.3. | [Daily updates](daily-updates.md#the-axi-tools) | `nexus axi-update` with `npm_config_prefix` naming an empty folder that holds an older version of each tool, first on the PATH. |
 | Claude Code, for the Protoss screen | The mod loads, and the tools that read the primary's window find the same with the screen on and off; both seen at 2.1.358. | [The Protoss screen](launcher.md#the-protoss-screen) | `bash nexus/tests/run.sh protoss-screen` with Claude Code installed, then a look at the window: idle, working and with an item waiting. |
 | The hosted repository's rules | Every rule quoted from its documentation as read in December 2026, and three behaviors that only a live run shows. | [Workflows](workflows.md#what-githubs-rules-mean-here) | Reading the quoted pages again when a run behaves otherwise; the first runs by hand. |
 | The checkout action | It is pinned to a full commit id. | The three workflow files | Changing the pin on purpose, in one change, and letting `nexus/tests/workflows.test.sh` check its inputs. |

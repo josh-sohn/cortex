@@ -270,6 +270,24 @@ test_names() {
   pass "a task has the name it was given, or its title without the ticket, cut at 40 characters"
 }
 
+test_a_closed_window_is_not_work() {
+  fresh
+  local id
+  for id in ready draft; do
+    row "$MAIN" 'In flight' "$id" "Do $id (kind: ship)"
+    task "$MAIN" "$id" idle $'done [at=1]: it is up\npaused [at=2]: it waits; window closed, it opens again when there is something to do'
+    touch "$MAIN/state/$id.review-park"
+  done
+  echo 'pr=https://github.com/example/app/pull/8' >> "$MAIN/state/ready.meta"
+  echo '{"result": {"agents": []}}' > "$PANES"
+  assert_equals 'none|Do ready|Do draft' "$(column '[(.working | map(.name) | join(" ") | if . == "" then "none" else . end), .merge[0].name, .parked.items[0].name] | join("|")')" "with both windows closed"
+  rm "$MAIN/state/ready.review-park"
+  echo 'working [at=3]: window opened again: new comments' >> "$MAIN/state/ready.status"
+  echo '{"result": {"agents": [{"pane_id": "ready", "agent_status": "working"}]}}' > "$PANES"
+  assert_equals 'Do ready' "$(column '[.working[].name] | join("|")')" "with one open again"
+  pass "a worker whose window was closed is not counted as working until it is open again"
+}
+
 test_changes_at_once_all_count() {
   fresh
   local n pids=() pid
@@ -278,11 +296,8 @@ test_changes_at_once_all_count() {
     pids+=("$!")
   done
   for pid in "${pids[@]}"; do wait "$pid" || fail "one of the changes failed"; done
-  assert_equals 6 "$(wc -l < "$MAIN/state/nexus-waiting" | tr -d ' ')" "the cards in the list the screen reads"
-  HOME_DIR=$MATE
-  card theirs | cards add || fail "a second mate's card was refused"
-  assert_absent "$MATE/state/nexus-waiting" "the screen's list in a second mate's home"
-  pass "changes made at once all count, and only the primary's home keeps the list for the screen"
+  assert_equals 6 "$(cards list --json | jq '.needs | length')" "the open cards"
+  pass "changes made at once all count"
 }
 
 test_a_card_lives_and_goes
@@ -293,4 +308,5 @@ test_who_is_working
 test_what_awaits_merge
 test_homes_that_do_not_read_well
 test_names
+test_a_closed_window_is_not_work
 test_changes_at_once_all_count

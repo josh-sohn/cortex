@@ -1,6 +1,7 @@
 # Nexus sync, Firstmate: once a day and on request, compare the original
-# Firstmate branch with this repository's default branch and keep one sync pull
-# request here whose body is the report.
+# Firstmate branch with this repository's default branch and write the report
+# into the run's summary. It opens no pull request: only a person's own sign-in
+# may, from a primary home each day or by hand.
 #
 # nexus/bin/nexus-sync.sh does the work, and nexus/docs/sync.md owns what it
 # reads, writes and guarantees. nexus/docs/workflows.md owns what this workflow
@@ -10,10 +11,10 @@
 # in any fork, the job is skipped and no runner starts. It shares nothing with
 # nexus-sync-pstack.yml, so neither can stop or delay the other.
 #
-# Safety: the job cannot push (contents is read-only), stores no credential and
-# uses no secret. It checks out only this repository's default branch and runs
-# only the script from it. The original is fetched as git objects and compared
-# by hash; it is never checked out and never executed.
+# Safety: the job can read this repository and write nothing, stores no
+# credential and uses no secret. It checks out only this repository's default
+# branch and runs only the script from it. The original is fetched as git
+# objects and compared by hash; it is never checked out and never executed.
 name: Nexus sync - Firstmate
 run-name: "Nexus sync - Firstmate${{ vars.NEXUS_SYNC != 'on' && ' (off: repository variable NEXUS_SYNC is not on)' || '' }}"
 
@@ -26,7 +27,7 @@ on:
 # Nothing by default; the job below names the least it needs.
 permissions: {}
 
-# One run at a time, so two runs can never both open the sync pull request.
+# One run at a time: a run started by hand waits for the one under way.
 concurrency:
   group: nexus-sync-firstmate
   cancel-in-progress: false
@@ -43,7 +44,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      pull-requests: write
     steps:
       # A scheduled run is always on the default branch. A run started by hand
       # from another branch would run that branch's code with this job's token.
@@ -66,7 +66,6 @@ jobs:
       - name: Detect and report
         id: sync
         env:
-          GH_TOKEN: ${{ github.token }}
           SYNC_UPSTREAM: firstmate
         run: |
           escape() {
@@ -96,7 +95,7 @@ jobs:
           err=$RUNNER_TEMP/nexus-sync-$SYNC_UPSTREAM.err
           report=$RUNNER_TEMP/nexus-sync-$SYNC_UPSTREAM.report.md
           status=0
-          NEXUS_SYNC_REPORT=$report bash nexus/bin/nexus-sync.sh "$SYNC_UPSTREAM" >"$out" 2>"$err" || status=$?
+          NEXUS_SYNC_REPORT=$report bash nexus/bin/nexus-sync.sh "$SYNC_UPSTREAM" --report >"$out" 2>"$err" || status=$?
           # Indented, so no line of the script's output can read as a workflow command.
           sed 's/^/  /' "$out"
           sed 's/^/  /' "$err" >&2
@@ -116,14 +115,12 @@ jobs:
               echo '```'
               echo
               echo 'What each failure means and what to do about it: nexus/docs/workflows.md, "When a run fails".'
-              # A run that failed after computing its report, such as one whose
-              # pull request GitHub refused, still delivers the report here.
-              if [ -s "$report" ]; then
-                echo
-                echo 'The report the run computed before it failed:'
-                echo
-                cat "$report"
-              fi
+            fi
+            if [ -s "$report" ]; then
+              echo
+              echo "The report, which \`nexus sync $SYNC_UPSTREAM\` run by a person puts into the pull request it opens:"
+              echo
+              cat "$report"
             fi
           } >>"$GITHUB_STEP_SUMMARY"
 

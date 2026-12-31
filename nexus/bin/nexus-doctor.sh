@@ -62,6 +62,14 @@
 #                 holds one tab-separated line "<upstream file> <marker> ..."
 #                 and that upstream file contains the marker text.
 #
+#   tools         every tool with a command in the home's
+#                 config/watched-tools.json names where its newest version is
+#                 published (published, version_url or announce_pattern).
+#                 Without that, Firstmate's update check compares nothing for
+#                 the tool and says nothing. No list, a tool without a source
+#                 and a list that cannot be read are each a skip that says so:
+#                 none of them stands in the way of an update.
+#
 # A remote's address is read as git uses it (url.<base>.insteadOf applied)
 # and compared with a recorded repository in bin/fm-role-lib.sh's normalized
 # form: lowercase host/owner/repo without .git, or for a local path the
@@ -489,6 +497,25 @@ check_integration_points() {
   [ "$count" -gt 0 ] || report pass integration "no integration points recorded in nexus/integration-points/"
 }
 
+# --- watched tools ---------------------------------------------------------
+
+check_tools() {
+  local list=config/watched-tools.json without
+  if [ ! -e "$FM_HOME/$list" ]; then
+    report skip tools "there is no $list, so no tool is watched for a newer version; nexus/docs/daily-updates.md says what a new home starts from"
+    return 0
+  fi
+  if ! without=$(jq -er '[.tools[] | select(has("command") and
+      (has("published") or has("version_url") or has("announce_pattern") | not)) | .name] | join(", ")' \
+    "$FM_HOME/$list" 2>/dev/null); then
+    report skip tools "$list cannot be read as a list of tools, so none is watched"
+  elif [ -n "$without" ]; then
+    report skip tools "$list names no published source for $without, so a newer version is never reported; nexus/docs/watched-tools.example.json has the sources"
+  else
+    report pass tools "every tool in $list names where its newest version is published"
+  fi
+}
+
 read_provenance
 choose_layout
 check_provenance
@@ -499,6 +526,7 @@ check_lineage
 check_git_settings
 check_secondmates
 check_integration_points
+check_tools
 
 echo "summary: $PASSED passed, $FAILED failed, $SKIPPED skipped"
 [ "$FAILED" -eq 0 ]
