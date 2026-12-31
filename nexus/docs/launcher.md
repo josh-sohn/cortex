@@ -185,11 +185,12 @@ So a primary that runs on Grok shows one row, printed by [`nexus grok row`](../b
 
 - After the Observatory stands how many cards are open and the title of the newest, or `The Khala is at peace`.
   For a minute after a card opened or was rewritten, the row names that card instead, marked `new`.
-- Energy ends where Grok compacts: at `auto_compact_threshold_percent` in Grok's own settings file, or at 85 percent without it.
+- Energy ends where Grok says it compacts, which is at 85 percent unless its settings name another point.
 - The weekly limit is xAI's, from [the home's file](#the-limits).
 - A narrow window loses the time of the reset, the day, the weekly limit, the title, the bar, the energy, the Observatory, and the number of cards last; a `new` title outlasts all but that number.
 - Grok hides the row on its welcome screen, and runs the command again after activity and every ten seconds.
 - What Grok does not say is left out, and a row that cannot be drawn is empty.
+- An empty line stands above the row, in every session: without one the tools that type into a window do not find Grok's prompt.
 
 Grok has one such setting for every session on the machine, in `~/.grok/config.toml`.
 Only the main session of the home that was switched on gets the Nexus row, with `protoss` in its `config/nexus-theme`.
@@ -205,13 +206,12 @@ nexus grok settings --remove  # takes it out again
 
 `--apply` can be run again, and moves the row to this home when another one had it.
 It keeps a linked file a link, and leaves a file alone that has a status line of its own.
-Grok can write that file itself; if it drops the two marker lines, the section reads as the person's own from then on and is removed by hand.
+Grok drops the two marker lines when it saves a setting of its own, such as another theme; the three commands know the section without them.
 
-The row has no colors, because Grok's page does not say whether it shows them.
-To try them, write `dark` or `light`, after the ground of the window, into the home's `config/nexus-grok-colors`: the next row has them.
-When codes such as `[38;2;` stand in the row instead, delete the file.
+The row has the colors for Grok's own dark ground, whatever the ground of the terminal.
+With a light theme of Grok's, write `light` into the home's `config/nexus-grok-colors`; `none` takes the colors away.
 
-No Grok has shown the row yet; [harnesses](harnesses.md#the-nexus-row-on-grok) says what is proved.
+Grok 2.0.31 has shown the row; [harnesses](harnesses.md#the-nexus-row-on-grok) says what is proved, and what a main session on that version still lacks.
 
 ### The limits
 

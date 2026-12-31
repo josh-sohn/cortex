@@ -3,7 +3,8 @@
 #
 # Run from the repository root: bash nexus/tests/grok.test.sh
 # Offline. Prints one line per case and stops at the first that fails. No Grok
-# runs: the row gets the JSON that Grok's page on the status line documents.
+# runs: the row gets the JSON that Grok's page on the status line documents,
+# with the fields Grok 2.0.31 sends.
 #
 # The row draws for the checkout it is in, so each home here is a temporary
 # folder with a copy of the scripts. HOME and GROK_HOME are the test's own, so
@@ -13,7 +14,8 @@
 #
 # Every session's window is read by the tools that type into it. So the row is
 # put into the windows of a real Grok that upstream stores for its own tests,
-# and their reader has to answer as it does without the row.
+# where Grok 2.0.31 puts it, and their reader has to answer as it does without
+# the row.
 set -u
 
 # shellcheck source=tests/lib.sh
@@ -47,12 +49,21 @@ session() {
   jq -n --arg folder "${FOLDER:-$MAIN}" '{cwd: $folder, model: {display_name: "Grok 4.5"}, context_window: {used_percentage: 34},
     workspace: {current_dir: $folder, branch: "main"}} | '"${1:-.}"
 }
-# row [<columns>]: the row for the JSON on standard input. It has to end with 0
-# and say nothing on standard error, whatever it is given.
-row() {
-  COLUMNS=${1:-200} "$BASH" "$MAIN/nexus/bin/nexus-grok.sh" row 2> "$TMP_ROOT/errors" || fail "the row ended with $?"
+# printed [<columns>]: what the command prints for the JSON on standard input.
+# It has to end with 0 and say nothing on standard error, whatever it is given.
+printed() {
+  COLUMNS=${1-200} "$BASH" "$MAIN/nexus/bin/nexus-grok.sh" row 2> "$TMP_ROOT/errors" || fail "the row ended with $?"
   [ ! -s "$TMP_ROOT/errors" ] || fail "the row said on standard error: $(cat "$TMP_ROOT/errors")"
 }
+# colored [<columns>]: the row itself, below its empty line. row: its words.
+colored() {
+  local lines
+  lines=$(printed "$@")
+  [ -n "$lines" ] || return 0
+  [[ $lines == $'\n'[!$'\n']* ]] || fail "no empty line above the row: $lines"
+  printf '%s\n' "${lines#$'\n'}"
+}
+row() { colored "$@" | fm_composer_strip_ansi; }
 
 # card <key> <day> <title>: an open card, written long ago.
 card() {
@@ -98,7 +109,7 @@ test_the_whole_row() {
 test_a_new_card_is_the_alert() {
   touch "$MAIN/state/nexus-cards/retry.json"
   assert_equals "$NAME$KEYS   needs you 2  new Approve the retry fix$ENERGY   weekly limit 59% left" "$(session | row)" "the row after a card opened"
-  assert_equals "$NAME   needs you 2  new Approve the retry fix" "$(session | row 80)" "the same in a narrow window"
+  assert_equals "$NAME   needs you 2  new Approve the retry fix" "$(session | row 76)" "the same in a narrow window"
   touch -t 202601010000 "$MAIN/state/nexus-cards/retry.json"
   assert_contains "$(session | row)" "needs you 2  Leave the second chat" "the row once the card is not new"
   pass "a card that just opened is named as new for a while, before the newest one, and outlasts the other parts in a narrow window"
@@ -108,13 +119,17 @@ test_narrow_windows() {
   local columns line
   for columns in $(seq 24 12 180); do
     line=$(session | row "$columns")
-    [ "$(python3 -c 'import sys; print(len(sys.argv[1]))' "$line")" -le "$((columns - 4))" ] || fail "at $columns columns the row is too wide: $line"
+    [ "$(python3 -c 'import sys; print(len(sys.argv[1]))' "$line")" -le "$columns" ] || fail "at $columns columns the row is too wide: $line"
     assert_contains "$line" "$NAME" "the row at $columns columns"
   done
-  assert_equals "$NAME$KEYS   needs you 2  Leave the second chat⋯$ENERGY" "$(session | row 112)" "a cut title"
-  assert_equals "$NAME$KEYS   needs you 2   energy 60%" "$(session | row 82)" "a row without room for a title"
-  assert_equals "$NAME   needs you 2" "$(session | row 40)" "the last that stays beside the name"
-  pass "the row fits every window, with a title that is cut or left out"
+  assert_equals "$NAME$KEYS   needs you 2  Leave the second chat⋯$ENERGY" "$(session | row 108)" "a cut title"
+  assert_equals "$NAME$KEYS   needs you 2   energy 60%" "$(session | row 78)" "a row without room for a title"
+  assert_equals "$NAME   needs you 2" "$(session | row 36)" "the last that stays beside the name"
+  # Grok names the row's own width, so a row that is as wide loses nothing.
+  line=$(session | row)
+  assert_equals "$line" "$(session | row "${#line}")" "a row that just fits"
+  assert_equals "$(session | row 80)" "$(session | row '')" "without a width"
+  pass "the row takes the whole width Grok names, or 80 columns, with a title that is cut or left out"
 }
 
 test_each_missing_field_is_left_out() {
@@ -146,25 +161,23 @@ test_broken_input() {
   done
   mkdir "$TMP_ROOT/without-node"
   ln -s "$(command -v bash)" "$(command -v dirname)" "$TMP_ROOT/without-node/"
-  assert_equals '' "$(session | PATH=$TMP_ROOT/without-node row)" "the row on a computer without Node"
+  assert_equals '' "$(session | PATH=$TMP_ROOT/without-node printed)" "the row on a computer without Node"
   pass "broken input, and a computer without Node, give an empty row, exit 0 and no message"
 }
 
 test_the_energy_ends_where_grok_compacts() {
-  local text want
-  mkdir -p "$GROK_HOME"
-  while IFS='|' read -r text want; do
-    printf '%b' "$text" > "$FILE"
-    assert_contains "$(session '.context_window.used_percentage = 50' | row)" " $want%" "with $text"
+  local at want
+  while IFS='|' read -r at want; do
+    assert_contains "$(session ".context_window += {used_percentage: 50, auto_compact_threshold_percent: $at}" | row)" " $want%" "compaction at $at"
   done <<'WANT'
-[session]\nauto_compact_threshold_percent = 60 # early\n|17
-session.auto_compact_threshold_percent=100|50
-[session]\n# auto_compact_threshold_percent = 60\n|41
-[session]\nauto_compact_threshold_percent = 0\n|0
+60|17
+100|50
+0|0
+null|41
+"60"|41
 WANT
-  rm "$FILE"
   assert_contains "$(session '.context_window.used_percentage = 90' | row)" "energy ▱▱▱▱▱▱▱▱▱▱ 0%" "past the point"
-  pass "the energy is counted down to the compaction point in Grok's settings, or to 85 percent without one"
+  pass "the energy is counted down to the compaction point Grok names, or to 85 percent without one"
 }
 
 test_every_other_session_gets_a_plain_row() {
@@ -181,25 +194,25 @@ test_every_other_session_gets_a_plain_row() {
   echo zerg > "$MAIN/config/nexus-theme"
   assert_equals "$plain" "$(session | row)" "a home with another word"
   echo protoss > "$MAIN/config/nexus-theme"
-  assert_equals 'Grok 4.5 · energy 60%' "$(FOLDER=$other session | row 34)" "a narrow window"
-  assert_equals 'Grok 4.5 · odd [31mname · energy 60%' "$(FOLDER=$'/x/odd\n\e[31mname' session | row)" "a folder with control characters in its name"
+  assert_equals 'Grok 4.5 · energy 60%' "$(FOLDER=$other session | row 30)" "a narrow window"
+  assert_equals 'Grok 4.5 · odd [31mname · energy 60%' "$(FOLDER=$'/x/odd\n\e[31mname' session | colored)" "a folder with control characters in its name"
   pass "a session in another folder, a worker's, a second mate's and one with the screen off get the model, the folder and the energy alone"
 }
 
-test_colors_are_a_choice() {
-  local whole
-  whole=$(session | row)
-  assert_not_contains "$whole" $'\e' "the row without the choice"
+test_the_colors_follow_the_ground() {
+  local gold=$'\e[38;2;255;215;95m◈ NEXUS\e[0m' words
+  words=$(session | row)
+  assert_contains "$(session | colored)" "$gold" "the colors without a choice"
   echo purple > "$MAIN/config/nexus-grok-colors"
-  assert_equals "$whole" "$(session | row)" "a word that names no colors"
-  echo dark > "$MAIN/config/nexus-grok-colors"
-  assert_contains "$(session | row)" $'\e[38;2;255;215;95m◈ NEXUS\e[0m' "the colors for a dark ground"
-  assert_equals "$whole" "$(session | row | fm_composer_strip_ansi)" "the words of the colored row"
+  assert_contains "$(session | colored)" "$gold" "a word that names no colors"
   echo light > "$MAIN/config/nexus-grok-colors"
-  assert_contains "$(session | row)" $'\e[38;2;135;95;0m◈ NEXUS\e[0m' "the colors for a light ground"
-  assert_not_contains "$(FOLDER=$TMP_ROOT/some-project session | row)" $'\e' "another session's row"
+  assert_contains "$(session | colored)" $'\e[38;2;135;95;0m◈ NEXUS\e[0m' "the colors for a light ground"
+  assert_equals "$words" "$(session | row)" "the words of the colored row"
+  echo none > "$MAIN/config/nexus-grok-colors"
+  assert_equals "$words" "$(session | colored)" "the row without colors"
   rm "$MAIN/config/nexus-grok-colors"
-  pass "the row has no color code, unless the home asks for the colors of a dark or a light ground"
+  assert_not_contains "$(FOLDER=$TMP_ROOT/some-project session | colored)" $'\e' "another session's row"
+  pass "the row has the colors for a dark ground, for a light one or none where the home says so, and another session's row has none"
 }
 
 # reads <window>: the composer and a running turn, as upstream's readers find them.
@@ -212,19 +225,29 @@ reads() {
   done
 }
 
+# with_row <window> <row>: the window with the row in the place of the empty
+# line under Grok's prompt, where Grok 2.0.31 puts its status line.
+with_row() {
+  WINDOW=$1 LINES_OF_ROW=$2 python3 -c '
+import os, re
+lines = os.environ["WINDOW"].split("\n")
+at = max(i for i, line in enumerate(lines) if "\u2570" in line) + 1
+words = re.sub("\x1b\\[[0-9;:]*m", "", lines[at] if at < len(lines) else "")
+assert words.strip() == "", "no empty line under the prompt: " + words
+lines[at:at + 1] = ["  " + line for line in os.environ["LINES_OF_ROW"].split("\n")]
+print("\n".join(lines))'
+}
+
 test_the_readers_of_a_window_answer_the_same() {
-  local name want window line changed colors
+  local name want window lines colors
   while IFS='|' read -r name want; do
     window=$(cat "$GROK_WINDOWS/$name.vt")
     assert_equals "$want" "$(reads "$window")" "$name without the row"
-    for colors in '' dark; do
+    for colors in none dark; do
       echo "$colors" > "$MAIN/config/nexus-grok-colors"
-      for line in "$(session | row 84)" "$(FOLDER=$TMP_ROOT/some-project session | row 84)"; do
-        [ -n "$line" ] || fail "no row to put into the window"
-        # Above the last row in the full window, and below it in the minimal one.
-        for changed in "$(sed '$d' <<< "$window")"$'\n'"  $line"$'\n'"$(tail -n 1 <<< "$window")" "$window"$'\n'"  $line"; do
-          assert_equals "$want" "$(reads "$changed")" "$name with the row $line"
-        done
+      for lines in "$(session | printed 76)" "$(FOLDER=$TMP_ROOT/some-project session | printed 76)"; do
+        [ -n "$lines" ] || fail "no row to put into the window"
+        assert_equals "$want" "$(reads "$(with_row "$window" "$lines")")" "$name with the row $lines"
       done
     done
   done <<'WANT'
@@ -261,7 +284,7 @@ test_the_section_is_added_and_taken_out() {
   assert_equals "$before" "$(cat "$FILE".bak-*)" "the copy"
   grok_settings --check || fail "a file with the section failed the check"
   # The command in the file is what Grok runs.
-  assert_contains "$(session | COLUMNS=200 bash -c "$(sed -n 's/^command = "\(.*\)"$/\1/p' "$FILE")")" "$NAME" "the row by the command in the file"
+  assert_contains "$(session | COLUMNS=200 bash -c "$(sed -n 's/^command = "\(.*\)"$/\1/p' "$FILE")")" "◈ NEXUS" "the row by the command in the file"
   said=$(grok_settings --apply) || fail "a second apply: $said"
   assert_contains "$said" "nothing was changed" "a second --apply"
   assert_equals "$before"$'\n'"$section 1" "$(cat "$FILE") $(copies)" "the file and the copies after a second --apply"
@@ -287,6 +310,23 @@ test_a_section_of_another_home_is_renewed_in_place() {
   pass "a section of another home, or of an earlier version, is renewed where it stands"
 }
 
+test_the_section_is_known_after_grok_saved_its_settings() {
+  local before=$'[ui]\ntheme = "grokday"\n' after=$'\n[session]\nauto_compact_threshold_percent = 60' saved
+  # Grok 2.0.31 saves a changed setting without any comment, and puts the tables of one name together.
+  saved=$(grok_settings | grep -v '^#')
+  printf '%s\n' "$before"$'\n'"$saved" "$after" > "$FILE"
+  grok_settings --check || fail "the section without its marker lines failed the check"
+  assert_contains "$(grok_settings --apply)" "nothing was changed" "an --apply over it"
+  printf '%s\n' "$before"$'\n'"${saved//"$MAIN/"//another/home/}" "$after" > "$FILE"
+  ! grok_settings --check || fail "the row of another home passed the check"
+  grok_settings --apply > /dev/null || fail "the row of another home was not renewed"
+  assert_equals "$before"$'\n'"$(grok_settings)"$'\n'"$after" "$(cat "$FILE")" "the file after the renewal"
+  printf '%s\n' "$before"$'\n'"$saved" "$after" > "$FILE"
+  grok_settings --remove > /dev/null || fail "the section was not taken out"
+  assert_equals "$before$after" "$(cat "$FILE")" "the file without the section"
+  pass "the section is known, renewed and taken out after Grok saved its settings without the marker lines"
+}
+
 test_a_file_it_does_not_understand_is_left_alone() {
   local text before said status
   rm -f "$FILE" "$FILE".bak-* "$TMP_ROOT/dotfiles"/*
@@ -298,6 +338,7 @@ test_a_file_it_does_not_understand_is_left_alone() {
     assert_equals "$before 0" "$(cat "$FILE") $(copies)" "the file with $text, and its copies"
   done <<'TEXTS'
 [ui.status_line]\ntype = "builtin"\n
+[ui.status_line]\ntype = "command"\ncommand = "/a/person/row.sh"\n
 [ ui . "status_line" ]\n
 [ui]\nstatus_line = { type = "disabled" }\n
 ui.status_line.type = "builtin"\n
@@ -328,7 +369,7 @@ TEXTS
 }
 
 home "$MAIN"
-mkdir -p "$HOME"
+mkdir -p "$HOME" "$GROK_HOME"
 test_a_home_without_a_card
 test_the_whole_row
 test_a_new_card_is_the_alert
@@ -337,8 +378,9 @@ test_each_missing_field_is_left_out
 test_broken_input
 test_the_energy_ends_where_grok_compacts
 test_every_other_session_gets_a_plain_row
-test_colors_are_a_choice
+test_the_colors_follow_the_ground
 test_the_readers_of_a_window_answer_the_same
 test_the_section_is_added_and_taken_out
 test_a_section_of_another_home_is_renewed_in_place
+test_the_section_is_known_after_grok_saved_its_settings
 test_a_file_it_does_not_understand_is_left_alone
