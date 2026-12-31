@@ -81,6 +81,7 @@ Every home on this machine follows that one file, the second mates' through the 
   A window closes only over a clean copy whose commit is the pull request's, or on a remote branch when there is none.
 - A closed lane opens again by itself, in a window of its own under its home, on review activity, a failing check, a conflict, or an instruction sent with `bin/fm-send.sh` as to any worker.
   A fresh agent starts there with the lane's instructions and a note that says what brought it back.
+- [The sidebar](#the-sidebar) leaves out a closed lane, in the list and in the counts, until it is open again.
 - A base branch that moves on brings a conflict to a draft sooner or later, and each conflict starts a worker.
 
 Look first, in any home: `bin/fm-park.sh would-close` changes nothing and says for each lane what would happen and why.

@@ -270,6 +270,24 @@ test_names() {
   pass "a task has the name it was given, or its title without the ticket, cut at 40 characters"
 }
 
+test_a_closed_window_is_not_work() {
+  fresh
+  local id
+  for id in ready draft; do
+    row "$MAIN" 'In flight' "$id" "Do $id (kind: ship)"
+    task "$MAIN" "$id" idle $'done [at=1]: it is up\npaused [at=2]: it waits; window closed, it opens again when there is something to do'
+    touch "$MAIN/state/$id.review-park"
+  done
+  echo 'pr=https://github.com/example/app/pull/8' >> "$MAIN/state/ready.meta"
+  echo '{"result": {"agents": []}}' > "$PANES"
+  assert_equals 'none|Do ready|Do draft' "$(column '[(.working | map(.name) | join(" ") | if . == "" then "none" else . end), .merge[0].name, .parked.items[0].name] | join("|")')" "with both windows closed"
+  rm "$MAIN/state/ready.review-park"
+  echo 'working [at=3]: window opened again: new comments' >> "$MAIN/state/ready.status"
+  echo '{"result": {"agents": [{"pane_id": "ready", "agent_status": "working"}]}}' > "$PANES"
+  assert_equals 'Do ready' "$(column '[.working[].name] | join("|")')" "with one open again"
+  pass "a worker whose window was closed is not counted as working until it is open again"
+}
+
 test_changes_at_once_all_count() {
   fresh
   local n pids=() pid
@@ -293,4 +311,5 @@ test_who_is_working
 test_what_awaits_merge
 test_homes_that_do_not_read_well
 test_names
+test_a_closed_window_is_not_work
 test_changes_at_once_all_count

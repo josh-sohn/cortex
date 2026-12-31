@@ -55,7 +55,8 @@
 #       a tick. `bin/fm-park.sh would-close [<task>...]` is answered here: it
 #       prints what a sweep would do with each lane and why, and does nothing.
 #   nexus_close_is_closed <state> <task>
-#       IP10, IP11 and IP12: 0 when the lane's window was closed on purpose.
+#       IP10, IP11 and IP12, and nexus-sidebar.sh, which leaves such a lane out:
+#       0 when the lane's window was closed on purpose.
 #   nexus_close_send_reopen <state> <task> <instruction>
 #       IP10: starts the reopening of a closed lane; 1 when it is not closed.
 #
