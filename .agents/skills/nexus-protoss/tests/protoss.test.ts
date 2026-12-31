@@ -37,7 +37,9 @@ const NOW = Date.UTC(2026, 0, 6, 12);
 const HOUR_MS = 3_600_000;
 const at = (hours: number) => new Date(NOW + hours * HOUR_MS).toISOString();
 const clock = (hours: number) => new Date(NOW + hours * HOUR_MS).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-const UP_TO_ENERGY = "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%";
+const NAME = "◈ NEXUS  Opus 5.6";
+const ENERGY = "   energy ▰▰▰▰▰▱▱▱▱▱ 50%";
+const UP_TO_ENERGY = `${NAME}${ENERGY}`;
 const WEEKLY = `${UP_TO_ENERGY}   weekly limit 62% left, resets Fri ${clock(72)}`;
 const FULL_ROW = `${WEEKLY}   5 hour limit 80% left`;
 const BOARD = "/config/nexus-board";
@@ -325,18 +327,18 @@ describe("the status line", () => {
     expect(made.calls.filter((call) => call === "breakdown").length).toBe(2);
   });
 
-  test("ends with the keys of the board while it is switched on and herdr has them", async ($, on) => {
-    const { files } = world(on, { ...ON, [HERDR]: HERDR_SETTINGS }, { HOME: "/home/nexus" });
+  test("names the board and its keys while it is switched on and herdr has them", async ($, on) => {
+    const { files } = world(on, { ...ON, [HERDR]: HERDR_SETTINGS }, { HOME: "/home/nexus", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "60" });
     const reload = { command: "reload-plugins", args: "", origin: { kind: "composer" as const }, presentation: { isFullscreen: false, columns: 80 } };
     const line = async () => textOf(await $.ui.render(statusLine(140)));
     await $.session.start(START);
-    expect(await line()).not.toContain("board");
+    expect(await line()).not.toContain("War Council");
     files.set(BOARD, "");
     await $.command.run(reload);
-    expect(await line()).toMatch(/ {3}5 hour limit 80% left {3}board ctrl\+s a$/);
+    expect(await line()).toBe(FULL_ROW.replace(NAME, `${NAME}   War Council ctrl+s a`));
     files.delete(HERDR);
     await $.command.run(reload);
-    expect(await line()).not.toContain("board");
+    expect(await line()).not.toContain("War Council");
   });
 
   test("takes the colors of the ground", async ($, on) => {
@@ -592,28 +594,30 @@ describe("the texts", () => {
   const limits = { weekly: { left: 62, resetsAt: NOW + 72 * HOUR_MS }, fiveHour: { left: 80 } };
   const session = { model: "Opus 5.6", energy: 50, limits, board: "ctrl+b a" };
 
-  test("a narrow status line loses the five hour limit, the time and the day of the reset, the board, the weekly limit, the bar, the energy, and never its width", () => {
+  test("a narrow status line loses the five hour limit, the time and the day of the reset, the weekly limit, the bar, the energy, the board, and never its width", () => {
     const seen: string[] = [];
-    for (let columns = 130; columns >= 18; columns -= 1) {
+    for (let columns = 140; columns >= 18; columns -= 1) {
       const line = text(statusRuns(session, columns, NOW));
       expect(widthOf(line) <= columns).toBe(true);
       if (seen[seen.length - 1] !== line) seen.push(line);
     }
     expect(seen).toEqual([
-      `${FULL_ROW}   board ctrl+b a`,
-      `${WEEKLY}   board ctrl+b a`,
-      `${UP_TO_ENERGY}   weekly limit 62% left, resets Fri   board ctrl+b a`,
-      `${UP_TO_ENERGY}   weekly limit 62% left   board ctrl+b a`,
-      `${UP_TO_ENERGY}   weekly limit 62% left`,
-      UP_TO_ENERGY,
-      "◈ NEXUS  Opus 5.6   energy 50%",
+      ...[
+        `${ENERGY}   weekly limit 62% left, resets Fri ${clock(72)}   5 hour limit 80% left`,
+        `${ENERGY}   weekly limit 62% left, resets Fri ${clock(72)}`,
+        `${ENERGY}   weekly limit 62% left, resets Fri`,
+        `${ENERGY}   weekly limit 62% left`,
+        ENERGY,
+        "   energy 50%",
+        "",
+      ].map((rest) => `${NAME}   War Council ctrl+b a${rest}`),
       "◈ NEXUS  Opus 5.6",
     ]);
   });
 
   test("energy and limits warn under 20 percent", () => {
     const paints = (left: number) =>
-      statusRuns({ ...session, energy: left, limits: { weekly: { left }, fiveHour: { left } } }, 110, NOW)
+      statusRuns({ ...session, energy: left, limits: { weekly: { left }, fiveHour: { left } } }, 140, NOW)
         .filter((run) => /[▰%]/.test(run.text))
         .map((run) => run.paint);
     expect(paints(20)).toEqual(["blue", "gold", "gold", "gold"]);

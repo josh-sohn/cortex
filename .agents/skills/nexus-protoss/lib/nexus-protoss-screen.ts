@@ -15,7 +15,7 @@ export const CUT = "⋯";
 
 /** Which color a run of text takes; `plain` is the terminal's own. */
 export type Paint = "gold" | "blue" | "red" | "plain";
-export type Run = { text: string; paint: Paint; isBold?: true; isDim?: true };
+export type Run = { text: string; paint: Paint; isBold?: true };
 export type Palette = Record<Exclude<Paint, "plain">, string>;
 
 /** For a dark ground, and darker ones that can be read on a light ground. Red is what needs the owner. */
@@ -142,7 +142,7 @@ function limitRuns(name: string, { left }: Limit): Run[] {
 export type Status = { model: string; energy: number; limits: Limits; board?: string | undefined };
 
 /** The parts of the status line, in the order they go when it does not fit. */
-const PARTS = ["fiveHour", "time", "day", "board", "weekly", "bar", "energy"] as const;
+const PARTS = ["fiveHour", "time", "day", "weekly", "bar", "energy", "board"] as const;
 
 function statusWith(parts: ReadonlySet<(typeof PARTS)[number]>, status: Status, now: number): Run[] {
   const { energy, limits: { weekly, fiveHour }, board } = status;
@@ -150,6 +150,9 @@ function statusWith(parts: ReadonlySet<(typeof PARTS)[number]>, status: Status, 
     { text: "◈ NEXUS", paint: "gold" },
     { text: `  ${status.model}`, paint: "plain" },
   ];
+  if (board !== undefined && parts.has("board")) {
+    runs.push(GAP, { text: "War Council", paint: "gold", isBold: true }, { text: ` ${board}`, paint: "plain" });
+  }
   if (parts.has("energy")) {
     const steps = Math.floor(energy / BAR_STEPS);
     runs.push(GAP, { text: "energy ", paint: "blue" });
@@ -168,7 +171,6 @@ function statusWith(parts: ReadonlySet<(typeof PARTS)[number]>, status: Status, 
     }
   }
   if (fiveHour !== undefined && parts.has("fiveHour")) runs.push(GAP, ...limitRuns("5 hour limit", fiveHour));
-  if (board !== undefined && parts.has("board")) runs.push(GAP, { text: `board ${board}`, paint: "plain", isDim: true });
   return runs;
 }
 
@@ -183,7 +185,7 @@ export function statusRuns(status: Status, columns: number, now: number): Run[] 
 
 /**
  * The keys that open the board, as `ctrl+b a`, in herdr's settings file: the key in the block
- * `nexus board settings` adds, after the prefix set there or herdr's own. Nothing without the block.
+ * the board adds, after the prefix set there or herdr's own. Nothing without the block.
  */
 export function boardKeys(settings: string): string | undefined {
   const block = /^# >>> nexus board\b[^]*?^# <<< nexus board$/m.exec(settings)?.[0];

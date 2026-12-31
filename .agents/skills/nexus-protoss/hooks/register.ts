@@ -250,7 +250,6 @@ function row($: EngineInterface, e: RenderInput, runs: readonly Run[]): RenderEl
       Text({
         ...(run.paint !== "plain" && { color: palette[run.paint] }),
         bold: run.isBold === true,
-        dimColor: run.isDim === true,
         children: run.text,
       }),
     ),

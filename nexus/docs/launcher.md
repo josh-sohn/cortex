@@ -82,7 +82,7 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 ────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────
-  ◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%   weekly limit 62% left, resets Fri 4:30 PM   5 hour limit 80% left   board ctrl+b a
+  ◈ NEXUS  Opus 5.6   War Council ctrl+b a   energy ▰▰▰▰▰▰▰▱▱▱ 72%   weekly limit 62% left, resets Fri 4:30 PM   5 hour limit 80% left
 ```
 
 - A new chat starts with the Nexus in place of Claude Code's logo, in the largest of three sizes that fits the window, with who is on duty and how much needs the owner.
@@ -93,8 +93,8 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
   A chat that never compacts by itself is measured to the end of its window.
   Then follows what is left of the account's weekly and five hour limits, as Claude Code read them with its last answer, also red under 20 percent.
   The weekly one says when it resets, by the time alone within a day of it; a limit without a reading, or whose reset has passed, is left out.
-  In a home with `config/nexus-board` the keys that open the board stand at the end, as herdr's settings have them when the session starts or at `/reload-plugins`: the key in the block that `nexus board settings` adds, after the prefix.
-  A narrow window loses the five hour limit first, then the time and the day of the reset, the board's keys, the weekly limit and the bar.
+  In a home with `config/nexus-board` the board, the War Council, stands after the model with the keys that open it, as herdr's settings have them when the session starts or at `/reload-plugins`: the key in the block that the board adds to them, after the prefix.
+  A narrow window loses the five hour limit first, then the time and the day of the reset, the weekly limit, the bar, the energy, and the War Council last.
 - The working words replace Claude Code's own, one for each turn, and a turn closes with `Warped in 3s`.
   What Claude Code says instead of a word, such as that it is compacting or retrying, stays as it is.
   The full transcript (`ctrl+o`) keeps Claude Code's whole closing line.
