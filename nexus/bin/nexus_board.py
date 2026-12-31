@@ -745,7 +745,7 @@ class Board:
             lines.append([(0, text, INK, True)])
         if dialog.title:
             lines.append([])
-        labels = max([len(label) + 2 for _, label in dialog.rows if label] + [LABEL_COLUMNS])
+        labels = min(wide // 3, max([len(label) + 2 for _, label in dialog.rows if label] + [LABEL_COLUMNS]))
         for words, label in dialog.rows:
             left = 0 if label is None else 2 if label == "" else 2 + labels
             for number, text in enumerate(screens.wrapped(words, wide - left)):
@@ -753,7 +753,7 @@ class Board:
                 if label is not None:
                     parts.append((0, "▎", GOLD, False))
                 if label and number == 0:
-                    parts.append((2, label, DIM, False))
+                    parts.append((2, screens.fitted(label, labels - 1), DIM, False))
                 lines.append(parts)
         return lines
 

@@ -1,4 +1,4 @@
-# shellcheck shell=bash
+#!/usr/bin/env bash
 # nexus-board-lib.sh - types one line of the Nexus board into the primary's own chat, and nowhere else.
 #
 # Sourced by nexus/bin/nexus_board.py's call, and by nothing else: only a key

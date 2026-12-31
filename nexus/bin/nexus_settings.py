@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 # nexus_settings.py - adds a marked block of lines to herdr's settings file and takes it out again, each after a copy.
 #
 # Imported by nexus_sidebar.py and nexus_board.py, which own what their block

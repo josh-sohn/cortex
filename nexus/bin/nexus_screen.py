@@ -76,7 +76,8 @@ def fitted(text, columns):
 
 def wrapped(text, columns):
     """The text as lines of at most that many columns, broken at spaces where there are any."""
-    lines = []
+    # A wide character needs two: with less room no word would ever get shorter.
+    columns, lines = max(2, columns), []
     for paragraph in text.split("\n"):
         line = ""
         for word in paragraph.split():
