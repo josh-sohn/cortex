@@ -464,7 +464,7 @@ test_the_window_draws_and_answers_clicks() {
   local said
   world drawing
   cat > "$TMP_ROOT/window.py" <<'PY'
-import fcntl, json, os, pty, re, select, struct, sys, termios, time
+import codecs, fcntl, json, os, pty, re, select, struct, sys, termios, time
 program, view, herdr, calls = sys.argv[1:]
 def write(state):
     homes = [{"name": "nexus", "state": "working", "workspace": "w1", "tasks": []},
@@ -479,23 +479,30 @@ if pid == 0:
     time.sleep(0.2)
     os.execv(sys.executable, [sys.executable, "-B", program, view, herdr, "default"])
 fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 55, 118, 0, 0))
+# A read can end in the middle of a character or of an escape sequence.
+decoder = codecs.getincrementaldecoder("utf-8")("replace")
+def rows_of(text):
+    return [re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", row).rstrip("\r") for row in text.split("\x1b[H")[-1].split("\r\n")]
+def is_whole(text):
+    rows = rows_of(text)
+    return len(rows) >= 55 and "\x1b" not in rows[-1] and len(rows[-1]) >= 118
 def until(done):
     text, end = "", time.time() + 10
     while time.time() < end and not done(text):
         if select.select([terminal], [], [], 0.1)[0]:
             try:
-                text += os.read(terminal, 65536).decode("utf-8", "replace")
+                text += decoder.decode(os.read(terminal, 65536))
             except OSError:
                 break
     return text
 color = {"working": "255;215;95", "idle": "109;179;255", "stuck": "255;107;107"}
 def has(state, name):
     return lambda text: re.search("38;2;%s;49m%s" % (color[state], name), text)
-text = until(lambda t: has("idle", "guides")(t) and t.count("\r\n") >= 54)
+text = until(lambda t: has("idle", "guides")(t) and is_whole(t))
 for state, name in (("working", "nexus"), ("idle", "search"), ("stuck", "- Faster rows")):
     print("drawn" if has(state, name)(text) else "missing", state, name)
-rows = [re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", row) for row in text.split("\x1b[H")[-1].split("\r\n")]
-print("rows", len(rows), "columns", max(len(row.rstrip("\r")) for row in rows))
+rows = rows_of(text)
+print("rows", len(rows), "columns", max(len(row) for row in rows))
 row = next(i for i, line in enumerate(rows) if "search" in line)
 os.write(terminal, b"\x1b[<0;%d;%dM" % (rows[row].index("search") + 2, row + 1))
 os.write(terminal, b"\x1b[<0;1;1M")
