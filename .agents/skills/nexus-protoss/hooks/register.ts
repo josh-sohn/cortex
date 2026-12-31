@@ -228,9 +228,7 @@ async function readCompaction($: EngineInterface): Promise<number | undefined> {
 async function energyNow($: EngineInterface): Promise<number> {
   const { context } = await $.session.usage();
   const of = `${await $.session.model()} ${context.window}`;
-  if (compaction?.of !== of) {
-    compaction = { of, at: readCompaction($).catch(() => undefined) };
-  }
+  if (compaction?.of !== of) compaction = { of, at: readCompaction($).catch(() => undefined) };
   return energyOf({ tokens: context.tokens, window: context.window, compactsAt: await compaction.at });
 }
 
@@ -268,7 +266,9 @@ function beside(
   const { Box, Text } = $.ui.resolve(e);
   const words = Box({ flexDirection: "column", children: lines.map((line) => row($, e, line)) });
   if (picture === undefined) return words;
-  const drawn = picture.rows.map((cells) => Text({ wrap: "truncate-end", children: cells.map(({ text, ...colors }) => Text({ ...colors, children: text })) }));
+  const drawn = picture.rows.map((cells) =>
+    Text({ wrap: "truncate-end", children: cells.map(({ text, ...colors }) => Text({ ...colors, children: text })) }),
+  );
   return Box({
     flexDirection: "row",
     alignItems: "center",
