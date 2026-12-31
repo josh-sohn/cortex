@@ -47,6 +47,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-fleet.sh`](bin/nexus-fleet.sh) | `nexus fleet` |
 | [`bin/nexus-fleet-gate.sh`](bin/nexus-fleet-gate.sh) | `nexus fleet-gate`; run by the SSH server as the forced command of the key another machine reads this one with |
 | [`bin/nexus-herdr-labels.sh`](bin/nexus-herdr-labels.sh) | `nexus herdr-labels` |
+| [`bin/nexus-messages.sh`](bin/nexus-messages.sh) | `nexus messages`; run by the watcher of the primary's home once it is armed |
 | [`bin/nexus-private.sh`](bin/nexus-private.sh) | `nexus private` |
 | [`bin/nexus-publish-check.sh`](bin/nexus-publish-check.sh) | `nexus publish-check` |
 | [`bin/nexus-quality.sh`](bin/nexus-quality.sh) | `nexus quality` |
@@ -58,6 +59,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-working.sh`](bin/nexus-working.sh) | `nexus working`; run by the Protoss screen |
 | [`bin/nexus-board-lib.sh`](bin/nexus-board-lib.sh) | sourced for `bin/nexus_board.py`: types a line of the Observatory into the primary's chat |
 | [`bin/nexus_board.py`](bin/nexus_board.py) | run by `nexus board`: what the Observatory shows, and the lines it sends |
+| [`bin/nexus_board_messages.py`](bin/nexus_board_messages.py) | imported by `bin/nexus_board.py`: the tab with the messages, and its keys |
 | [`bin/nexus_screen.py`](bin/nexus_screen.py) | imported by `bin/nexus_board.py`: the terminal, its keys and the small pictures |
 | [`bin/nexus-cards-lib.sh`](bin/nexus-cards-lib.sh) | sourced by the cards and waiting commands, and asked by their Python modules |
 | [`bin/nexus_cards.py`](bin/nexus_cards.py) | run by the cards and waiting commands: the cards and what is done with them |
@@ -65,6 +67,11 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-allowed-tools-lib.sh`](bin/nexus-allowed-tools-lib.sh) | sourced by the launch hook and the doctor, which read which project's work may go to which tool |
 | [`bin/nexus-close-finished-lib.sh`](bin/nexus-close-finished-lib.sh) | sourced by `bin/fm-park.sh`, `bin/fm-send.sh`, `bin/fm-session-start.sh`, `bin/fm-fleet-snapshot.sh` and by the sidebar command |
 | [`bin/nexus-daily-updates-lib.sh`](bin/nexus-daily-updates-lib.sh) | sourced by the daily updates, the axi update, the status command and the update notice fix |
+| [`bin/nexus_messages.py`](bin/nexus_messages.py) | run by `nexus messages`: when a source is read, and what becomes a card, a line under a topic or nothing |
+| [`bin/nexus_messages_store.py`](bin/nexus_messages_store.py) | imported by `bin/nexus_messages.py`: what is kept, and how a topic begins, goes and comes back |
+| [`bin/nexus_messages_setup.py`](bin/nexus_messages_setup.py) | imported by `bin/nexus_messages.py`: the settings, the owner's page, the connections and the setup |
+| [`bin/nexus_sources.py`](bin/nexus_sources.py) | imported by `bin/nexus_messages.py`: what Slack, Gmail and Linear are asked, and what their answers hold |
+| [`bin/nexus_reader.py`](bin/nexus_reader.py) | imported by `bin/nexus_messages.py`: the separate session that can only read |
 | [`bin/nexus-error-pause-lib.sh`](bin/nexus-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
 | [`bin/nexus-fleet-lib.sh`](bin/nexus-fleet-lib.sh) | sourced by the fleet and status commands, which read the machine list |
 | [`bin/nexus-herdr-labels-lib.sh`](bin/nexus-herdr-labels-lib.sh) | sourced by `bin/backends/herdr.sh` and the command that renames a workspace |
@@ -102,7 +109,7 @@ A runbook gives each step with the check before, the exact command, what to read
 ## Settings
 
 [Configuration](docs/configuration.md) lists every setting Nexus reads: the files in a home's ignored `config/` folder, the private folder's files, the environment variables, the repository variable and label, and the records in the repository, each with its default and what removing it does.
-Without any of them a Nexus home behaves as a Firstmate home does.
+Without any of them a Nexus home behaves as a Firstmate home does, but for one line at its first session start, which says that [the messages](docs/launcher.md#setting-the-messages-up) can be set up.
 
 ## Integration points
 
@@ -113,6 +120,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`IP7`](integration-points/IP7): the block of Nexus prose files at the top of the surfaces list in `docs/documentation-audiences.json`, upstream's documentation inventory; [`tests/documentation-inventory.test.sh`](tests/documentation-inventory.test.sh) checks it.
 - [`IP8`](integration-points/IP8): the hook in `bin/backends/herdr.sh` that gives the homes' and tasks' herdr workspaces their Nexus names, and has tasks open in the window of the probes; see [the names herdr shows](docs/second-mates.md#the-names-herdr-shows) and [the sidebar](docs/second-mates.md#the-sidebar).
 - [`IP9`](integration-points/IP9), [`IP10`](integration-points/IP10), [`IP11`](integration-points/IP11) and [`IP12`](integration-points/IP12): the hooks in `bin/fm-park.sh`, `bin/fm-send.sh`, `bin/fm-session-start.sh` and `bin/fm-fleet-snapshot.sh` that close a finished worker's window, open it again, and keep a closed one from being reported as lost; see [the windows of finished workers](docs/second-mates.md#the-windows-of-finished-workers).
+- [`IP13`](integration-points/IP13): the hook in `bin/fm-startup-network.sh`, the deferred part of a session start, that looks which message sources the Claude account has; see [the messages](docs/launcher.md#how-often-and-which-connections).
 - [`IP14`](integration-points/IP14): two stand-ins for herdr in `tests/fm-backend-herdr.test.sh`: one writes each call to its log in one write, so two calls made at once cannot split a line, and the other really waits for a server that is starting.
 
 ## Quality texts and rules
@@ -138,8 +146,9 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
 - [`docs/fleet.md`](docs/fleet.md): `nexus fleet status`, the read-only view of several machines, and the setup on each.
 - [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and how it is known.
-- [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor, the update command, the Protoss screen and the cards.
+- [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor, the update command, the Protoss screen, the cards and the messages.
 - [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, who may merge and how that rule is set, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
+- [`docs/messages-page.example.md`](docs/messages-page.example.md): the empty page on which a person says what matters in their messages.
 - [`docs/pending.md`](docs/pending.md): the decisions, actions and checks that await publication, activation or approval, and the statements only a real run can confirm.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.

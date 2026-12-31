@@ -139,6 +139,7 @@
     {"path": "nexus/docs/harnesses.md", "audience": "maintainer-verification", "integrationPoint": "nexus:IP7"},
     {"path": "nexus/docs/launcher.md", "audience": "operator-current", "integrationPoint": "nexus:IP7"},
     {"path": "nexus/docs/maintenance.md", "audience": "operator-current", "integrationPoint": "nexus:IP7"},
+    {"path": "nexus/docs/messages-page.example.md", "audience": "operator-current", "integrationPoint": "nexus:IP7"},
     {"path": "nexus/docs/pending.md", "audience": "operator-current", "integrationPoint": "nexus:IP7"},
     {"path": "nexus/docs/private-layer.md", "audience": "operator-current", "integrationPoint": "nexus:IP7"},
     {"path": "nexus/docs/provenance.md", "audience": "maintainer-architecture", "integrationPoint": "nexus:IP7"},

@@ -14,6 +14,10 @@ import unicodedata
 
 from nexus_base import NIGHT, channels, mix
 
+# What the colors stand for: gold is for frames and keys, and a state has one of the last four.
+GOLD, INK, DIM, RULE = "#ffd75f", "#d3dcea", "#7488aa", "#2a3a58"
+WORKING, NEEDS, MERGE, NEXT = "#ffd75f", "#ff6b6b", "#6db3ff", "#a9b9d3"
+
 # Four icons of 8 by 4 points, one for each column, and a probe of 9 by 5.
 ICON_COLORS = {"c": "#dff7ff", "C": "#6cc7ff", "b": "#2b82dc", "g": "#b97f25", "G": "#ffdf86"}
 GATE = ["..gGGg..", ".gG..Gg.", "gG.cC.Gg", "gG.Cb.Gg"]
@@ -109,7 +113,13 @@ class Screen:
 
     def put(self, x, y, character, color, ground=None, bold=False):
         if 0 <= x < self.columns and 0 <= y < self.rows:
-            self.cells[y][x] = (character, color, ground, bold)
+            row = self.cells[y]
+            # What covers one half of a wide character leaves a blank in place of the other.
+            if character and not row[x][0] and x:
+                row[x - 1] = (" ", *row[x - 1][1:])
+            if row[x][0] and width_of(row[x][0]) == 2 and x + 1 < self.columns:
+                row[x + 1] = (" ", *row[x + 1][1:])
+            row[x] = (character, color, ground, bold)
 
     def text(self, x, y, text, color, ground=None, bold=False):
         """Writes one line and returns the column after it."""

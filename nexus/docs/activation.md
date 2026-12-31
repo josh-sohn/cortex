@@ -26,7 +26,7 @@ A machine or folder with no Firstmate to convert starts from [a clone of Nexus](
 
 The code cannot be staged home by home: Firstmate's updater moves every local home in one pass, and a home left behind is the drift an update exists to remove.
 The rollout is staged by feature instead.
-After step 2 every home runs Nexus's code with every Nexus feature off, and such a home behaves as a Firstmate home does.
+After step 2 every home runs Nexus's code with every Nexus feature off, and such a home behaves as a Firstmate home does, but for one line at its first session start about [the messages](launcher.md#setting-the-messages-up).
 Each later step turns one thing on in one home, so "one home first" always means: do the step in one home, watch that home through the work named in the step, and only then do the next home.
 
 Work in a plain terminal, in the primary home's folder, unless a step says otherwise.

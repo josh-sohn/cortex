@@ -16,7 +16,10 @@
 #   Observatory: new task for <home> -> "<own words>"
 # An answer to a card with a draft ends in ` (draft <12 characters>)`, the start
 # of the SHA-256 of the exact draft that was shown. Nothing a message says is
-# ever part of a line; a card or task is named by its key.
+# ever part of a line: a card or task is named by its key, and for a card that
+# nexus_messages.py made the title is its source, such as `Slack message`.
+#
+# nexus_board_messages.py is the Messages tab, whose keys send no line.
 #
 # The one file it writes is state/nexus-board.json in the primary's home:
 #   kept  an answer or a new task that could not be typed because the prompt
@@ -41,17 +44,17 @@ import threading
 import time
 
 import nexus_base
+import nexus_board_messages as inbox
 import nexus_cards
 import nexus_columns as columns
 import nexus_screen as screens
+from nexus_screen import DIM, GOLD, INK, MERGE, NEEDS, NEXT, RULE, WORKING
 from nexus_settings import Block, SettingsError
 
 REFRESH_SECONDS = 10
 SEND_SECONDS = 60
 WORDS_LIMIT = 2000
 
-GOLD, INK, DIM, RULE = "#ffd75f", "#d3dcea", "#7488aa", "#2a3a58"
-WORKING, NEEDS, MERGE, NEXT = "#ffd75f", "#ff6b6b", "#6db3ff", "#a9b9d3"
 SINK = 0.72
 
 # Each column: its name in the reading, its title, the plain word, its color and its icon.
@@ -80,7 +83,7 @@ ALL_KEYS = [
     ("n", "a new task: one line, and the archon it goes to"),
     ("a", "acknowledge a card that came from a message, so it leaves the list"),
     ("tab", "all archons, or one after the other"), ("p", "show or hide the parked tasks"),
-    ("page up, page down", "read on in a long card"), ("mouse", "click a card, an option or an archon; the wheel moves in a column"),
+    *inbox.HELP, ("page up, page down", "read on in a long card"), ("mouse", "click a card, an option or an archon; the wheel moves in a column"),
     ("esc or q", "close the card, and then the Observatory; alt+a closes both at once")]
 # What each word of nexus_board_deliver means to the owner. The answer is kept for the first three.
 NOT_SENT = {
@@ -130,6 +133,11 @@ class Card:
     def title(self):
         return self.entry.get("title") or self.entry["name"]
 
+    @property
+    def whose(self):
+        """Where it comes from: a home, or the source of a message."""
+        return f"✉ {inbox.source_of(self.entry).title}" if inbox.is_message(self.entry) else self.home
+
 
 def print_of(entry):
     """Tells one text of a card from another."""
@@ -178,6 +186,7 @@ class Dialog:
         self.chosen = next((number for number, option in enumerate(options) if option.get("pick")), 0)
         self.words, self.cursor = "", 0
         self.note, self.scroll, self.is_read, self.is_kept = "", 0, True, False
+        self.back = None
 
     @property
     def is_typing(self):
@@ -230,6 +239,7 @@ class Board:
         self.sending = None
         self.is_done = False
         self.places = []
+        self.messages = inbox.Messages(self)
 
     # What was read.
 
@@ -237,6 +247,9 @@ class Board:
         """Shows a new reading, with what was chosen still chosen."""
         is_first, self.reading = self.reading is None, reading
         self.memory.forget_all_but({"/".join((card["home"], card["key"])): print_of(card) for card in reading["needs"]})
+        self.messages.take(reading["messages"])
+        if self.archon == inbox.TAB and not self.messages.is_shown:
+            self.archon = None
         self.arrange()
         if is_first:
             if not self.cards[self.column]:
@@ -256,7 +269,7 @@ class Board:
         for number, cards in enumerate(made):
             before = [card.id for card in self.cards[number]]
             place = before.index(self.chosen[number]) if self.chosen[number] in before else 0
-            self.cards[number] = [card for card in cards if self.archon in (None, card.home)]
+            self.cards[number] = [card for card in cards if self.archon in (None, inbox.TAB, card.home)]
             ids = [card.id for card in self.cards[number]]
             if self.chosen[number] not in ids:
                 self.chosen[number] = ids[min(place, len(ids) - 1)] if ids else None
@@ -267,6 +280,20 @@ class Board:
     def display(self, home):
         """A home's name in the side menu."""
         return "Nexus" if home == self.homes()[0]["id"] else os.environ.get("NEXUS_BOARD_MATE", "archon-") + home
+
+    def card_of(self, key):
+        """The open card of the primary's home with that key."""
+        return next((card for card in self.cards[NEEDS_COLUMN] if card.id == (self.homes()[0]["id"], key)), None)
+
+    def number_of(self, key):
+        """The number an open card has under Hierarch, for as far as they go."""
+        keys = [card.id[1] for card in self.cards[NEEDS_COLUMN][:9]]
+        return keys.index(key) + 1 if key in keys else None
+
+    def forget_cards(self, keys):
+        """Takes cards from messages off the screen before the next reading does."""
+        self.reading["needs"] = [card for card in self.reading["needs"] if card["key"] not in keys]
+        self.arrange()
 
     def card(self):
         return next((card for card in self.cards[self.column] if card.id == self.chosen[self.column]), None)
@@ -279,13 +306,30 @@ class Board:
             place = [card.id for card in cards].index(self.chosen[self.column])
             self.chosen[self.column] = cards[max(0, min(len(cards) - 1, place + step))].id
 
+    def tabs(self):
+        """All archons, the messages, then each home by itself."""
+        return [None] + [inbox.TAB] * self.messages.is_shown + [home["id"] for home in self.homes()]
+
     def cycle(self, step):
-        """All archons, then each home by itself."""
-        order = [None] + [home["id"] for home in self.homes()]
+        order = self.tabs()
         self.archon = order[(order.index(self.archon) + step) % len(order)]
         self.arrange()
 
     # Opening.
+
+    def put_dialog(self, *what, **more):
+        """Opens a dialog over the one that is open, which is there again when it closes."""
+        back = self.dialog
+        self.said = ""
+        self.dialog = Dialog(*what, **more)
+        self.dialog.back = back
+
+    def tell(self, words):
+        """Says something where he is looking."""
+        if self.dialog:
+            self.dialog.note = words
+        else:
+            self.said = words
 
     def open(self, card):
         self.said = ""
@@ -295,11 +339,12 @@ class Board:
             asked = ago(entry["asked_at"])
             rows = [(f"“{entry['quote']}”", None), ("", None)] if entry["quote"] else []
             rows += [tuple(reversed(row)) for row in entry["background"]]
-            if entry["draft"]:
-                rows += [("", None), ("The exact text a yes sends:", None), (entry["draft"], "")]
             if entry["link"]:
                 rows.append((entry["link"], "Link"))
-            dialog = Dialog(card.tag.upper(), NEEDS, f"from {self.display(card.home)}" + (f" · asked {asked} ago" if asked else ""),
+            if entry["draft"]:
+                rows += [("", None), ("The exact text a yes sends:", None), (entry["draft"], "")]
+            whom = inbox.source_of(entry).title if inbox.is_message(entry) else self.display(card.home)
+            dialog = Dialog(card.tag.upper(), NEEDS, f"from {whom}" + (f" · asked {asked} ago" if asked else ""),
                             card.title, rows, entry["options"], "or answer in your own words…", card)
             dialog.is_read = not entry["draft"]
             if card.answered:
@@ -341,7 +386,7 @@ class Board:
             self.dialog.cursor = len(self.dialog.words)
 
     def close_dialog(self):
-        dialog, self.dialog = self.dialog, None
+        dialog, self.dialog = self.dialog, self.dialog.back
         if dialog.is_kept:
             self.memory.keep(None)
         elif dialog.owner == "new" and dialog.words:
@@ -389,12 +434,15 @@ class Board:
         said += f': "{words}"' if words else ""
         draft = card.entry["draft"]
         mark = f" (draft {hashlib.sha256(draft.encode()).hexdigest()[:12]})" if draft else ""
-        return f"Observatory: {card.title} [{card.entry['key']}] -> {said}{mark}", said
+        return f"Observatory: {inbox.line_title(card)} [{card.entry['key']}] -> {said}{mark}", said
 
     def send(self):
         """What enter does in an opened card."""
         dialog = self.dialog
         if self.sending:
+            return
+        if isinstance(dialog.owner, inbox.About):
+            self.messages.choose()
             return
         if not dialog.is_read:
             dialog.scroll += 1000
@@ -411,6 +459,9 @@ class Board:
     def acknowledge(self):
         card = self.dialog.owner if self.dialog else self.card()
         if self.sending or not isinstance(card, Card):
+            return
+        if inbox.is_message(card.entry):
+            self.messages.acknowledge(card.entry)
             return
         if card.column != NEEDS_COLUMN or not card.entry["quote"]:
             words = ("Only a card that came from a message can be acknowledged. This one needs an answer."
@@ -466,6 +517,8 @@ class Board:
 
     def handle_board(self, value):
         self.said = ""
+        if self.archon == inbox.TAB and self.messages.handle(value):
+            return
         steps = {"up": -1, "k": -1, "down": 1, "j": 1, "page up": -5, "page down": 5, "home": -10**6, "end": 10**6}
         if value in ("escape", "q", "quit"):
             self.is_done = True
@@ -477,6 +530,8 @@ class Board:
             self.open(self.card())
         elif value in ("tab", "back tab"):
             self.cycle(1 if value == "tab" else -1)
+        elif value == "E":
+            self.messages.open_settings()
         elif value in ("n", "+"):
             self.open_new_task()
         elif value == "a":
@@ -503,10 +558,14 @@ class Board:
             self.send()
         elif value in ("page up", "page down"):
             dialog.scroll += 10 if value == "page down" else -10
+        elif value in ("up", "down") and not dialog.options:
+            dialog.scroll += 1 if value == "down" else -1
         elif value in ("up", "down"):
             dialog.move(1 if value == "down" else -1)
             if dialog.owner == "new":
                 dialog.chosen = min(dialog.chosen, len(dialog.options) - 1)
+        elif value in ("left", "right") and self.messages.step(1 if value == "right" else -1):
+            pass
         elif value in ("tab", "back tab") and dialog.owner == "new":
             dialog.chosen = (dialog.chosen + (1 if value == "tab" else -1)) % len(dialog.options)
         elif is_typing and kind == "text":
@@ -516,6 +575,8 @@ class Board:
             dialog.edit(value)
         elif value == "q":
             self.close_dialog()
+        elif self.messages.act(value):
+            pass
         elif value == "a":
             self.acknowledge()
         elif value in ("j", "k"):
@@ -531,6 +592,9 @@ class Board:
     def wheel(self, x, y, step):
         if self.dialog:
             self.dialog.scroll += 2 * step
+            return
+        if self.archon == inbox.TAB:
+            self.messages.move(step)
             return
         for left, right, top, bottom, action in self.places:
             if left <= x < right and top <= y < bottom and action[0] == "column":
@@ -553,6 +617,8 @@ class Board:
             self.column, self.chosen[self.column] = rest[0].column, None
             self.chosen[self.column] = rest[0].id
             self.open(rest[0])
+        elif what == "message":
+            self.messages.open(rest[0])
         elif what == "home":
             self.archon = rest[0]
             self.arrange()
@@ -571,7 +637,10 @@ class Board:
         screen, self.places = screens.Screen(width, height), []
         top = self.draw_header(screen)
         top = self.draw_tabs(screen, top)
-        self.draw_columns(screen, top, height - 3)
+        if self.archon == inbox.TAB:
+            self.messages.draw(screen, top, height - 3, self.places)
+        else:
+            self.draw_columns(screen, top, height - 3)
         if self.dialog:
             screen.dim(SINK)
             self.places = []
@@ -607,12 +676,12 @@ class Board:
         return y + 3 if not rows else top + rows + 1
 
     def draw_tabs(self, screen, y):
-        tabs = [(None, "All")] + [(home["id"], home["id"]) for home in self.homes()]
+        tabs = [(tab, tab or "All") for tab in self.tabs()]
         open_cards = [card["home"] for card in self.reading["needs"]
                       if not needs_card(card, self.memory.sent).answered] if self.reading else []
         labels = []
         for home, name in tabs:
-            count = len(open_cards) if home is None else open_cards.count(home)
+            count = len(open_cards) if home is None else self.messages.count if home == inbox.TAB else open_cards.count(home)
             labels.append((home, f" {name}{f' {count}' if count else ''} "))
         room = screen.columns - 4 - len("esc back to chat") - 2
         active = [home for home, _ in labels].index(self.archon)
@@ -709,7 +778,7 @@ class Board:
             left = x + 2
             if number == NEEDS_COLUMN and index < 9:
                 left = screen.text(left, y + 1, f"{index + 1}  ", GOLD, bold=True)
-            whose = screens.fitted(card.home, 16)
+            whose = screens.fitted(card.whose, 16)
             room = x + wide - 2 - screens.width(whose) - left - 1
             screen.text(left, y + 1, screens.fitted(card.tag, room), card.color)
             screen.text(x + wide - 2 - screens.width(whose), y + 1, whose, DIM)
@@ -745,16 +814,24 @@ class Board:
 
     def draw_foot(self, screen):
         y = screen.rows - 1
-        if self.said and not self.dialog:
+        dialog, is_inbox = self.dialog, self.archon == inbox.TAB
+        if self.said and not dialog:
             screen.text(2, y - 1, screens.fitted(self.said, screen.columns - 4), INK)
-        dialog = self.dialog
+        elif is_inbox and not dialog:
+            screen.text(2, y - 1, screens.fitted(self.messages.reading(), screen.columns - 4), DIM)
         if not dialog:
-            keys = BOARD_KEYS
+            keys = inbox.KEYS if is_inbox else BOARD_KEYS
+        elif isinstance(dialog.owner, inbox.About):
+            keys = {"place": [("↑ ↓", "choose"), ("enter", "move it")], "conversation": [("↑ ↓", "read on")],
+                    "message": [("a", "acknowledge"), *inbox.CARD_KEYS],
+                    "settings": [("↑ ↓", "choose"), ("← →", "how often it is read")] if dialog.options else []}[dialog.owner.shows] + [("esc", "close")]
         elif dialog.owner == "new":
             keys = [("enter", "send"), ("↑ ↓ tab", "other archon"), ("esc", "close")]
         elif isinstance(dialog.owner, Card) and dialog.options:
             keys = [("↑ ↓", "choose"), ("enter", "send" if dialog.owner.column == NEEDS_COLUMN else "confirm")]
-            keys += [("a", "acknowledge")] if dialog.owner.entry.get("quote") else []
+            is_message = inbox.is_message(dialog.owner.entry)
+            keys += [("a", "acknowledge")] if is_message or dialog.owner.entry.get("quote") else []
+            keys += inbox.CARD_KEYS if is_message else []
             keys += [("esc", "close")]
         else:
             keys = [("esc", "close")]
@@ -918,13 +995,21 @@ class Memory:
         self.write()
 
 
+def read(home):
+    """Everything that is shown."""
+    return {**nexus_cards.Report(home).as_json(True), "messages": inbox.messages.Messages(home).listed()}
+
+
 class Work:
     """Reads and sends beside the window, so keys never wait; `results` holds what came of it."""
 
     def __init__(self, home, session, wake):
         self.home, self.session, self.wake = home, session, wake
         self.results = queue.Queue()
-        self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+        # More than the reading and two conversations, which take seconds, so that an answer never waits for them.
+        self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+        # What changes something waits for the change before it, so that the last key pressed is the one that counts.
+        self.in_order = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self.is_reading, self.next_read = False, 0
 
     def run(self, kind, action):
@@ -934,12 +1019,12 @@ class Work:
             except Exception as error:  # Whatever went wrong is shown; the window stays open.
                 self.results.put((kind + " failed", f"{type(error).__name__} {error}".strip()))
             self.wake()
-        self.pool.submit(act)
+        (self.in_order if kind == "changed" else self.pool).submit(act)
 
     def read(self):
         if not self.is_reading:
             self.is_reading = True
-            self.run("read", lambda: nexus_cards.Report(self.home).as_json(True))
+            self.run("read", lambda: read(self.home))
 
     def has_read(self):
         self.is_reading, self.next_read = False, time.monotonic() + REFRESH_SECONDS
@@ -968,7 +1053,7 @@ def show(home, session):
     terminal = screens.Terminal()
     work.read()
     with terminal.taken():
-        while not board.is_done or board.sending:
+        while not board.is_done or board.sending or board.messages.changing:
             size = os.get_terminal_size()
             terminal.show(board.draw(max(20, size.columns), max(10, size.lines)))
             until = screens.ESCAPE_SECONDS if terminal.is_waiting else None if work.is_reading else max(0, work.next_read - time.monotonic())
@@ -987,6 +1072,9 @@ def show(home, session):
                 if kind.startswith("read"):
                     work.has_read()
                     board.fail(result) if kind == "read failed" else board.take(result)
+                elif not kind.startswith("sent"):
+                    board.messages.done(kind, result)
+                    work.next_read = 0
                 else:
                     board.sent(result if result in ("sent", *NOT_SENT) else "unsure")
                     work.next_read = 0
@@ -1005,10 +1093,12 @@ def main(arguments):
     command, home, *rest = arguments
     try:
         if command == "show":
-            show(home, rest[0])
+            # A signal that closes the window ends it the same way as a key.
+            with contextlib.suppress(SystemExit):
+                show(home, rest[0])
             # Nothing is on its way any more, and a reading that is must not hold the window open.
             sys.stdout.flush()
-            os._exit(0)
+            inbox.messages.reader.stop(0)
         elif command == "settings":
             sys.stdout.write(SETTINGS.lines(key_block(home)))
         elif command == "apply":

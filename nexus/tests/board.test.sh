@@ -262,7 +262,7 @@ test_every_size_can_be_drawn() {
   mv "$TMP_ROOT/name" "$MAIN/state/nexus-names/letter"
   card first 'Leave the chat out?' '.quote = "x" * 900 | .draft = "word " * 400'
   in_python << 'PY' || fail "a size could not be drawn"
-reading = nexus_cards.Report(home).as_json(True)
+reading = board.read(home)
 memory = board.Memory(home)
 for columns in (20, 41, 60, 79, 100, 130, 173, 260):
     for rows in (10, 18, 24, 40, 56, 90):
