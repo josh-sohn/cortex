@@ -21,9 +21,7 @@ cat "$PANES" 2>/dev/null
 SH
 chmod +x "$TMP_ROOT/bin/herdr"
 
-# The stand-in gets half a minute: on a busy machine one second, what a real
-# herdr gets, is not always enough to start it.
-cards() { NEXUS_HERDR_SECONDS=30 PATH=$TMP_ROOT/bin:$PATH FM_HOME=${HOME_DIR:-$MAIN} "$BASH" "$ROOT/nexus/bin/nexus" cards "$@"; }
+cards() { PATH=$TMP_ROOT/bin:$PATH FM_HOME=${HOME_DIR:-$MAIN} "$BASH" "$ROOT/nexus/bin/nexus" cards "$@"; }
 
 # column <jq program>: what the program makes of `list --json`.
 column() { cards list --json --parked | jq -r "$1"; }
