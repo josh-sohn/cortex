@@ -1,0 +1,4 @@
+{
+  "description": "The clock of herdr's sidebar: runs `nexus sidebar sync` every 30 seconds in the primary's window, and nothing in a home without config/nexus-sidebar",
+  "modules": ["./register.ts"]
+}

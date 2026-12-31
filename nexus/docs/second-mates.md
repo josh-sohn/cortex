@@ -119,6 +119,64 @@ A task's own workspace keeps its label and its place under the home.
 The rehearsal runs the two blocks against a stand-in for herdr (simulated test).
 The whole changeover was also run with real launches on herdr 0.9.5, in an isolated session with disposable homes: a second mate renamed before the primary and one after it, a launch in every state between, a restart of herdr, and the cleanup of tasks started under the old names (live test, 2026-12-30).
 
+## The sidebar
+
+With `config/nexus-sidebar` in the primary's home, herdr's sidebar shows the installation in plain words:
+
+```text
+ spaces
+         (the Nexus, over nine lines)
+             N E X U S
+   Status line and words
+ archon-search
+   Search keeps working past 10,000 rows
+ archon-release
+   Live tickets in the demo
+
+ agents                     on duty
+ Live tickets in the demo
+   needs you · release
+ Status line and words
+   checks running · nexus
+```
+
+- The upper list has one line for each workspace: the second mates by name, and under each its tasks by a plain name.
+  The color is the task's state: yellow needs the owner, blue is working, green awaits merge, grey is next or waits, and dark grey is parked.
+- The lower list holds only the tasks somebody is at work on, with what needs the owner first.
+- A task's name is the text in `state/nexus-names/<task>` of its home, or else the title of its backlog item without the ticket id.
+  It needs the owner when an open card in its home's `state/nexus-cards/` carries it as its key or its hold, and for no other reason.
+- Any other workspace keeps its own name.
+  No workspace is renamed, and [the header](../bin/nexus_sidebar.py) says which record decides what.
+
+Switch it on in the primary's home, with `HERDR_SETTINGS` set to herdr's settings file, usually `~/.config/herdr/config.toml`:
+
+```sh
+nexus/bin/nexus sidebar settings --apply "$HERDR_SETTINGS"
+touch config/nexus-sidebar
+nexus/bin/nexus sidebar sync
+herdr server reload-config
+```
+
+The first command copies the file before it adds the rows, and refuses a file that has rows for the sidebar already.
+From then on a [mod for Claude Code](../../.agents/skills/nexus-sidebar/hooks/register.ts) in the primary's window syncs every 30 seconds, which also fills the sidebar again after a restart of the primary or of herdr.
+A session that was running before the mod arrived loads it at `/reload-plugins`.
+With another harness as the primary, run `nexus sidebar sync` when the sidebar should change.
+
+Switch it off in the same home:
+
+```sh
+rm config/nexus-sidebar
+nexus/bin/nexus sidebar settings --remove "$HERDR_SETTINGS"
+herdr server reload-config
+nexus/bin/nexus sidebar clear
+```
+
+- The picture is 30 columns wide.
+  It needs a sidebar of 36 columns, and of 37 once the list is long enough to scroll; herdr goes past 36 only with a larger `sidebar_max_width` under `[ui]`.
+- The rows cannot tell whether a sync has run, so with the rows in place and nothing reported yet, the lines of the primary and of the tasks are empty.
+  After a restart of herdr that lasts until the primary is started again.
+- The rows and Firstmate's own [project groups](../../docs/herdr-backend.md#project-groups) are two uses of one place: choose one.
+
 ## Check each home
 
 For the whole installation, the check after every activation step reads all homes at once: the doctor's `secondmate <id>` lines, and the `home <id>` lines of the status report.
