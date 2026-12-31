@@ -4,118 +4,30 @@
 # Run from the repository root: bash nexus/tests/sidebar.test.sh
 # Offline. Prints one line per case and stops at the first that fails.
 #
-# The real command runs against a stand-in for herdr that keeps the tokens it
-# is told, as herdr does, and forgets them when a case says so. Its socket,
-# which alone moves workspaces and takes the agents view, is a small server of
-# this test. The window's program runs for real, in a terminal of the test's.
-# Every home is temporary, every name is made up, the files of Claude Code are
-# too, and no herdr and no agent runs. The mod's own suite needs Claude Code
-# itself, submits no turn, and is skipped where it is not installed.
+# The real command runs against the stand-in for herdr of
+# nexus/tests/sidebar-lib.sh, which keeps the tokens it is told, as herdr does,
+# and forgets them when a case says so. The window's program runs for real, in a
+# terminal of the test's. Every home is temporary, every name is made up, the
+# files of Claude Code are too, and no herdr and no agent runs. The mod's own
+# suite needs Claude Code itself, submits no turn, and is skipped where it is
+# not installed.
 set -u
 
 # shellcheck source=tests/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../tests/lib.sh"
+# shellcheck source=nexus/tests/sidebar-lib.sh
+. "$ROOT/nexus/tests/sidebar-lib.sh"
 
 COMMAND=$ROOT/nexus/bin/nexus-sidebar.sh
 MOD=$ROOT/.agents/skills/nexus-sidebar
 TMP_ROOT=$(fm_test_tmproot nexus-sidebar)
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
-# A socket's path has little room, so it is not under TMP_ROOT.
-SOCKETS=$(mktemp -d /tmp/nexus-sb.XXXXXX)
-export FAKE_SOCKET=$SOCKETS/s
 MARK=AbCdEfGhIjKlMnOpQrStUv
 PR=https://example.com/app/pull
 unset HERDR_ENV HERDR_PANE_ID HERDR_TAB_ID HERDR_WORKSPACE_ID HERDR_SOCKET_PATH HERDR_SESSION
 
-cat > "$TMP_ROOT/view-server.py" <<'PY'
-import json, os, socketserver, sys
-class Answer(socketserver.StreamRequestHandler):
-    def handle(self):
-        request = json.loads(self.rfile.readline())
-        method, params = request["method"], request["params"]
-        refused = os.path.exists(sys.argv[1] + ".refuse")
-        if not refused:
-            with open(sys.argv[1] + ".log", "a") as log:
-                log.write(json.dumps([method, params], sort_keys=True) + "\n")
-        if method == "workspace.move_block":
-            path = open(sys.argv[1] + ".world").read() + "/model.json"
-            model = json.load(open(path))
-            order = params["workspace_ids"]
-            assert params["before_workspace_id"] is None and len(order) == len(model["workspaces"])
-            model["workspaces"].sort(key=lambda w: order.index(w["workspace_id"]))
-            json.dump(model, open(path, "w"))
-        answer = {"error": {"code": "no"}} if refused else {"result": {"type": "ok"}}
-        self.wfile.write((json.dumps(dict(answer, id=request["id"])) + "\n").encode())
-socketserver.UnixStreamServer(sys.argv[1], Answer).serve_forever()
-PY
-python3 "$TMP_ROOT/view-server.py" "$FAKE_SOCKET" &
-SERVER=$!
-trap 'kill "$SERVER" 2>/dev/null; rm -rf "$SOCKETS"; fm_test_cleanup' EXIT
-for _ in {1..100}; do [ ! -S "$FAKE_SOCKET" ] || break; sleep 0.05; done
-[ -S "$FAKE_SOCKET" ] || fail "the stand-in for herdr's socket did not start"
-
-mkdir -p "$TMP_ROOT/bin"
-cat > "$TMP_ROOT/bin/herdr" <<'PY'
-#!/usr/bin/env python3
-import json, os, shlex, sys
-world, words = os.environ["FAKE_WORLD"], sys.argv[1:]
-with open(world + "/calls", "a") as log:
-    log.write(" ".join(words) + "\n")
-with open(world + "/model.json") as handle:
-    model = json.load(handle)
-def save():
-    with open(world + "/model.json", "w") as handle:
-        json.dump(model, handle)
-if words[-2:] != ["--session", "default"]:
-    sys.exit("another session")
-if words[:2] == ["api", "snapshot"]:
-    print(json.dumps({"result": {"snapshot": model}}))
-elif words[:2] == ["status", "--json"]:
-    print(json.dumps({"server": {"socket": os.environ["FAKE_SOCKET"]}}))
-elif words[:2] == ["workspace", "create"]:
-    base = {"workspace_id": "base", "label": words[words.index("--label") + 1]}
-    pane = {"pane_id": "base:p1", "workspace_id": "base"}
-    model["workspaces"].append(base)
-    model["panes"].append(pane)
-    save()
-    print(json.dumps({"result": {"workspace": base, "root_pane": pane}}))
-elif words[:2] == ["workspace", "close"]:
-    for kind in ("workspaces", "panes"):
-        model[kind] = [e for e in model[kind] if e["workspace_id"] != words[2]]
-    model.pop("runs", None)
-    save()
-elif words[:2] == ["pane", "run"]:
-    # A shell that has just started can lose what is typed.
-    if model.pop("deaf", 0) == 0:
-        model["runs"] = words[3]
-    save()
-elif words[:2] == ["pane", "process-info"] and model.pop("unready", 0):
-    # A pane that was only just made.
-    save()
-    print(json.dumps({"result": {"process_info": {"shell_pid": None, "foreground_processes": [{"pid": 7, "argv": None}]}}}))
-elif words[:2] == ["pane", "process-info"]:
-    argv = shlex.split(model.get("runs", "exec -sh"))
-    # `exec` puts the program in the shell's place.
-    front = {"pid": 7, "argv": argv[1:]} if argv[0] == "exec" else {"pid": 8, "argv": argv}
-    print(json.dumps({"result": {"process_info": {"shell_pid": 7, "foreground_processes": [front]}}}))
-elif words[1] == "report-metadata" and words[3:5] == ["--source", "nexus"]:
-    entry = next(e for e in model[words[0] + "s"] if e[words[0] + "_id"] == words[2])
-    pairs = list(zip(words[5:-2:2], words[6:-2:2]))
-    if len(pairs) > 16:
-        sys.exit("too many tokens")
-    for option, value in pairs:
-        if option == "--token":
-            name, _, text = value.partition("=")
-            entry.setdefault("tokens", {})[name] = text
-        else:
-            del entry["tokens"][value]
-    if len(entry["tokens"]) > 32:
-        sys.exit("too many tokens for one " + words[0])
-    save()
-else:
-    sys.exit("unexpected call")
-PY
-chmod +x "$TMP_ROOT/bin/herdr"
+trap 'sidebar_stand_in_stop; fm_test_cleanup' EXIT
+sidebar_stand_in "$TMP_ROOT" || fail "the stand-in for herdr's socket did not start"
 
 # world <name>: an empty herdr and a primary home that has the switch; sets
 # WORLD, HOME_DIR and NEXT, the number of the next workspace.
@@ -127,10 +39,7 @@ world() {
   mkdir -p "$HOME_DIR/config"
   : > "$HOME_DIR/config/nexus-sidebar"
   : > "$HOME_DIR/data/secondmates.md"
-  printf '{"workspaces":[],"tabs":[],"panes":[],"agents":[]}' > "$WORLD/model.json"
-  : > "$WORLD/calls"
-  : > "$FAKE_SOCKET.log"
-  printf '%s' "$WORLD" > "$FAKE_SOCKET.world"
+  sidebar_world "$WORLD"
 }
 home() {  # <name>
   mkdir -p "$WORLD/$1/state" "$WORLD/$1/data"

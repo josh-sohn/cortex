@@ -51,7 +51,9 @@
 #              notice, the update and the status report all follow its origin
 #
 # The two steps that name the homes' herdr workspaces run against the stand-in
-# for herdr of nexus/tests/herdr-lib.sh, put on the PATH for them alone.
+# for herdr of nexus/tests/herdr-lib.sh, put on the PATH for them alone. The two
+# that switch the sidebar on and off run against the one of
+# nexus/tests/sidebar-lib.sh in the same way.
 #
 # Not rehearsed: restarting live second mates (the installations have none, so
 # no terminal session is involved), a second-mate home on another machine, and
@@ -79,15 +81,17 @@ WORLD=$(mktemp -d "${TMPDIR:-/tmp}/nexus-rehearsal.XXXXXX")
 WORLD=$(CDPATH='' cd -P -- "$WORLD" && pwd -P)
 # The fixture may add a link folder outside WORLD; it goes or stays with it.
 if [ "${NEXUS_REHEARSAL_KEEP:-0}" = 1 ]; then
-  trap 'printf "# kept %s\n" "$WORLD" ${TEST_ADDRESS_LINK:+"$TEST_ADDRESS_LINK"}' EXIT
+  trap 'printf "# kept %s\n" "$WORLD" ${TEST_ADDRESS_LINK:+"$TEST_ADDRESS_LINK"}; sidebar_stand_in_stop' EXIT
 else
-  trap 'rm -rf "$WORLD" ${TEST_ADDRESS_LINK:+"$TEST_ADDRESS_LINK"}' EXIT
+  trap 'rm -rf "$WORLD" ${TEST_ADDRESS_LINK:+"$TEST_ADDRESS_LINK"}; sidebar_stand_in_stop' EXIT
 fi
 
 # shellcheck source=nexus/tests/cutover-rehearsal-fixture.sh
 . "$ROOT/nexus/tests/cutover-rehearsal-fixture.sh"
 # shellcheck source=nexus/tests/herdr-lib.sh
 . "$ROOT/nexus/tests/herdr-lib.sh"
+# shellcheck source=nexus/tests/sidebar-lib.sh
+. "$ROOT/nexus/tests/sidebar-lib.sh"
 
 FAILURES=0
 CASE_ERRORS=
@@ -1066,6 +1070,38 @@ test_the_homes_workspaces_get_the_names_herdr_shows() {
   finish "the page's two blocks name the workspace of the primary and of every kind of second-mate home, looking first changes nothing, and the printed way back undoes it"
 }
 
+test_the_sidebar_is_switched_on_and_off() {
+  local stand_in=$WORLD/sidebar home settings with
+  on_page second-mates
+  home=$(primary_of main)
+  settings=$stand_in/config.toml
+  if ! sidebar_stand_in "$stand_in"; then
+    sidebar_stand_in_stop
+    expect "the stand-in for herdr's socket started" false
+    finish "the page's two blocks switch the sidebar on and off"
+    return 0
+  fi
+  sidebar_world "$stand_in/world"
+  printf '[ui]\nsidebar_width = 44\n' > "$settings"
+  cp "$settings" "$settings.before"
+  with=("HERDR_SETTINGS=$settings" "FAKE_WORLD=$stand_in/world" "CLAUDE_CONFIG_DIR=$stand_in/claude" "PATH=$stand_in/bin:$PATH")
+  step main sidebar-on "${with[@]}"
+  expect "on: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "herdr's settings have the rows" grep -q '^\[ui.sidebar.spaces\]' "$settings"
+  expect "new tasks open in tabs" [ "$(cat "$home/config/herdr-presentation-spaces")" = off ]
+  expect "herdr has the window of the Nexus" [ "$(jq -r '.workspaces[].label' "$stand_in/world/model.json")" = nexus-base ]
+  expect "herdr read its settings again, last" [ "$(tail -n 1 "$stand_in/world/calls")" = "server reload-config" ]
+  step main sidebar-off "${with[@]}"
+  expect "off: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "the switch is gone" absent "$home/config/nexus-sidebar"
+  expect "herdr's settings are as they were" cmp -s "$settings.before" "$settings"
+  expect "herdr has no window of the Nexus" [ "$(jq '.workspaces | length' "$stand_in/world/model.json")" -eq 0 ]
+  expect "the home keeps no file of it" [ -z "$(find "$home/state" -name 'nexus-sidebar*' 2>/dev/null)" ]
+  rm -f "$home/config/herdr-presentation-spaces"
+  sidebar_stand_in_stop
+  finish "the page's two blocks switch the sidebar on and off again: the window comes and goes, and herdr's settings are as they were"
+}
+
 # --- maintenance and an upstream update, in a development copy ----------------
 # (nexus/docs/maintenance.md and nexus/docs/upstream-review.md)
 
@@ -1779,6 +1815,7 @@ test_second_mate_homes_are_checked_and_a_lagging_one_catches_up
 test_second_mate_home_that_diverged_keeps_its_commits
 test_second_mate_home_with_an_uncommitted_edit_is_left_alone
 test_the_homes_workspaces_get_the_names_herdr_shows
+test_the_sidebar_is_switched_on_and_off
 rehearsal_build_review
 test_a_new_part_is_held_to_its_lines_by_the_registry_tests
 test_a_clean_update_from_the_original_is_merged_locally_and_tested

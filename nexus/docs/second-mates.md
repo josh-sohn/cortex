@@ -123,21 +123,19 @@ The whole changeover was also run with real launches on herdr 0.9.5, in an isola
 
 With `config/nexus-sidebar` in the primary's home, herdr's sidebar shows the homes above and their tasks below:
 
-```text
- spaces
-   (the Nexus, over twelve lines)
- nexus         · probes 1, observers 0
- archon-search · probes 2, observers 1
- archon-guides · probes 0, observers 0
- ───────────────────────────────────────
- agents                           probes
- Live tickets in the demo       · nexus
- Search past 10,000 rows        · search
-   - Read the paging code
-   - Try the fix on a copy
- Why the search is slow         · search
- Footer on messages             · search
-```
+     spaces
+       (the Nexus, over twelve lines)
+     nexus         · probes 1, observers 0
+     archon-search · probes 2, observers 1
+     archon-guides · probes 0, observers 0
+     ───────────────────────────────────────
+     agents                           probes
+     Live tickets in the demo       · nexus
+     Search past 10,000 rows        · search
+       - Read the paging code
+       - Try the fix on a copy
+     Why the search is slow         · search
+     Footer on messages             · search
 
 - The upper list has the picture, the primary and every second mate, with the number of their open probes and observers.
 - The lower list has those probes and observers, each with its home: the stuck ones first, then the working ones, then the idle ones.
@@ -166,6 +164,7 @@ Closed by hand, it is back within 30 seconds.
 
 Switch it on in the primary's home, with `HERDR_SETTINGS` set to herdr's settings file, usually `~/.config/herdr/config.toml`:
 
+<!-- rehearsed: sidebar-on -->
 ```sh
 nexus/bin/nexus sidebar settings --apply "$HERDR_SETTINGS"
 echo off > config/herdr-presentation-spaces
@@ -189,6 +188,7 @@ herdr keeps the place after a restart.
 
 Switch it off in the same home:
 
+<!-- rehearsed: sidebar-off -->
 ```sh
 rm config/nexus-sidebar
 nexus/bin/nexus sidebar settings --remove "$HERDR_SETTINGS"
