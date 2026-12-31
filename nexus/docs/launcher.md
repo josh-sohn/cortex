@@ -14,6 +14,22 @@ Without that file the launcher starts `claude`.
 A file that is not one plain command name stops the launch rather than falling back to the default.
 So does the name `pi-signed` without `FM_PI_HARNESS=pi-signed` in the environment, as [harnesses](harnesses.md#the-launcher) explains.
 
+A model, a thinking level or an option such as Grok's `--trust` is written once in a second file, `config/nexus-primary-args`:
+
+```sh
+echo pi > config/nexus-primary
+echo '--model some-provider/some-model --thinking high' > config/nexus-primary-args
+```
+
+`nexus` then starts `pi --model some-provider/some-model --thinking high`.
+Whatever is typed after `nexus start` follows these arguments, and an option typed there replaces the same option in the file, so `nexus start --model another-provider/another-model` changes the model for one session and keeps the thinking level.
+Two spellings of one option, such as `-m` and `--model`, are not recognized as the same: both are passed, the typed one last.
+The line is split at its blanks and no shell reads it, so a line with a quote, a backslash or a variable in it is refused with one sentence, and so is an argument that itself holds a blank.
+[`nexus-primary-lib.sh`](../bin/nexus-primary-lib.sh) owns what the line may hold.
+The arguments belong to the tool they were written for: change or remove the file when `config/nexus-primary` changes.
+Keep no key or password in it, because the doctor prints the line.
+Without the file nothing is added.
+
 Any other first word runs the subcommand of that name: `nexus <name>` runs `nexus/bin/nexus-<name>.sh`.
 A new subcommand is added by adding that file; `nexus --help` lists the ones present.
 A `nexus-<name>-lib.sh` file is a library that other scripts source, so the launcher neither lists nor runs it.
@@ -22,6 +38,8 @@ A `nexus-<name>-lib.sh` file is a library that other scripts source, so the laun
 
 [`nexus/bin/nexus-doctor.sh`](../bin/nexus-doctor.sh) checks, without changing anything, that the home is set up to update from Nexus and from nothing else.
 It prints one `pass`, `fail` or `skip` line per check and exits non-zero when any check fails.
+Its `starts:` line shows the command `nexus` starts in this home, with the stored arguments.
+A `warn` line is about how the home starts its tools; it stands in the way of no update and leaves the exit status as it is.
 It verifies:
 
 - the home's `config/self-update-source` names the remote `nexus` and Nexus's branch;

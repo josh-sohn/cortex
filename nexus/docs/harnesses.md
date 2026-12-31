@@ -27,7 +27,7 @@ A cell may add one word after its label.
 
 | Row | Parts | What is claimed | Claude Code | Pi | Codex CLI | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| `launcher` | [`bin/nexus`](../bin/nexus), the setting `config/nexus-primary` | It changes to the home and replaces itself with the configured harness command, so no process of its own stays above the session, and it refuses a worker runtime's launch arguments | simulated test, enforced | simulated test, enforced | simulated test, enforced | [`tests/launcher.test.sh`](../tests/launcher.test.sh) |
+| `launcher` | [`bin/nexus`](../bin/nexus), [`bin/nexus-primary-lib.sh`](../bin/nexus-primary-lib.sh), the settings `config/nexus-primary` and `config/nexus-primary-args` | It changes to the home and replaces itself with the configured harness command and the arguments kept for it, so no process of its own stays above the session, and it refuses a worker runtime's launch arguments | simulated test, enforced | simulated test, enforced | simulated test, enforced | [`tests/launcher.test.sh`](../tests/launcher.test.sh) |
 | `doctor` | [`bin/nexus-doctor.sh`](../bin/nexus-doctor.sh) | It reads git settings and records and reports whether the home updates from Nexus alone, with no harness in the path | automated test | automated test | automated test | [`tests/doctor.test.sh`](../tests/doctor.test.sh) |
 | `status` | [`bin/nexus-status.sh`](../bin/nexus-status.sh) | It reports revisions, pending updates, each worker's recorded harness and the number of listed machines from records, and starts nothing | automated test | automated test | automated test | [`tests/status.test.sh`](../tests/status.test.sh) |
 | `fleet` | [`bin/nexus-fleet.sh`](../bin/nexus-fleet.sh), [`bin/nexus-fleet-lib.sh`](../bin/nexus-fleet-lib.sh), the private layer's `machines` file | A person runs it: it reads the machine list, asks each listed machine one fixed read-only question, over `ssh` or directly for the machine itself, and prints a digest, with no harness in the path and no session started or woken | automated test | automated test | automated test | [`tests/fleet.test.sh`](../tests/fleet.test.sh) |
@@ -57,7 +57,7 @@ Six things to know when reading it.
 
 - A row labelled `automated test` in all three columns is a part that never meets a harness: a person, a workflow, another script or, for the fleet gate, an SSH server runs it.
   [`tests/responsibilities.test.sh`](../tests/responsibilities.test.sh) is the standing check that no Nexus script, hook line or workflow runs a harness command, the launcher's one start apart.
-- The launcher's cases start stand-ins named `claude`, `codex`, `pi` and a neutral name, so each of its three cells stands on a stand-in of that harness's own name.
+- The launcher's cases start stand-ins named `claude`, `codex`, `pi`, `grok` and a neutral name, so each of its three cells stands on a stand-in of that harness's own name.
   The launcher treats the name as a command and nothing more, and none of the cases starts a real harness.
 - The launch hook's cases that launch a worker run three times, with the launch script's Codex, Claude Code and Pi command templates in turn, and each run must leave the same result; the Pi template is given a stand-in executable, because it looks for one.
   A template only builds the command that a fake terminal is handed, so no harness runs, and the hook is not told which harness is launching; what each harness then does with the file is under [Worker instruction delivery](#worker-instruction-delivery).
@@ -260,13 +260,13 @@ A worker runs in a project's worktree, which has its own skills folder, and noth
 
 ## The launcher
 
-`nexus` with no argument, or `nexus start`, runs `cd <home>` and then the command named in `config/nexus-primary`, or `claude` when that file is absent, with the caller's environment and whatever follows `start`.
+`nexus` with no argument, or `nexus start`, runs `cd <home>` and then the command named in `config/nexus-primary`, or `claude` when that file is absent, with the caller's environment, the arguments kept in `config/nexus-primary-args` and whatever follows `start`.
 
 - With `pi` in that file it starts `pi` in the home, which is the command upstream gives for a Pi primary under [install and launch](../../docs/configuration.md#install-and-launch).
   Pi then asks once to trust the project and loads upstream's extensions.
 - With `codex` it starts `codex` in the home.
   Upstream's Codex hooks find the home from the working directory, which the launcher has set, and the choice of the native park is read when the session starts.
-- The file holds a command name and nothing else.
+- `config/nexus-primary` holds a command name and nothing else, and `config/nexus-primary-args` holds arguments and nothing else.
   A harness that upstream starts with a marker in the environment, such as the signed Pi wrapper, needs that marker set by the caller, as in `FM_PI_HARNESS=pi-signed nexus`.
   With `pi-signed` in the file and no such marker, the launcher refuses to start and says so in one line: the session would be taken for plain Pi.
   Without `start` nothing is passed on, and an option the launcher does not know is refused.
@@ -274,7 +274,7 @@ A worker runs in a project's worktree, which has its own skills folder, and noth
 Whichever harness the primary is, a launch that upstream makes of its worker runtime `cortex` reaches the launcher only through a link of that name, and the launcher then refuses it in one line and starts nothing; [launcher](launcher.md#the-worker-runtime-named-cortex) says how to name the link.
 
 Nothing in Nexus holds a home to its present primary.
-The primary is named in one file that only the launcher reads, and removing the file restores the default.
+The primary is named in one file, its arguments in a second, and only the launcher acts on them; removing both restores the default.
 After a switch away from Claude Code the error pause goes quiet, the linked skills and the update skill are found by the new harness's own rules, and every other part behaves as before.
 What changes with the primary beyond that is upstream's: its supervision protocol, its hooks and its settings for that harness.
 

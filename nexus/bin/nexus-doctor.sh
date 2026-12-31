@@ -6,7 +6,9 @@
 # It only reads: no fetch, no network, no git config write, no file write.
 # Each check prints one line, `pass <check>: <detail>`, `fail <check>: <detail>`
 # or `skip <check>: <detail>` for a check that cannot run from here, then one
-# `summary:` line.
+# `summary:` line. A `warn <subject>: <detail>` line is about how the home
+# starts its tools and not about its updates, so it never changes the exit
+# status; the summary counts such lines only when there are any.
 #
 # Root and home resolve as in bin/fm-update.sh, so the doctor inspects exactly
 # what the updater acts on: the code root is the repository two levels above
@@ -62,6 +64,11 @@
 #                 holds one tab-separated line "<upstream file> <marker> ..."
 #                 and that upstream file contains the marker text.
 #
+# Before the checks, one `starts:` line shows the command `nexus` starts in
+# this home, from config/nexus-primary and config/nexus-primary-args, whose
+# format nexus-primary-lib.sh owns. When either cannot be used the line is a
+# `warn primary:` with the reason, because `nexus` then starts nothing.
+#
 # A remote's address is read as git uses it (url.<base>.insteadOf applied)
 # and compared with a recorded repository in bin/fm-role-lib.sh's normalized
 # form: lowercase host/owner/repo without .git, or for a local path the
@@ -107,6 +114,8 @@ esac
 . "$CODE_ROOT/bin/fm-role-lib.sh"
 # shellcheck source=nexus/bin/nexus-provenance-lib.sh
 . "$SCRIPT_DIR/nexus-provenance-lib.sh"
+# shellcheck source=nexus/bin/nexus-primary-lib.sh
+. "$SCRIPT_DIR/nexus-primary-lib.sh"
 
 SOURCE_FILE=$FM_HOME/config/self-update-source
 PROVENANCE_FILE=$FM_ROOT/$NEXUS_PROVENANCE_FIRSTMATE
@@ -116,13 +125,15 @@ REGISTRY=$FM_HOME/data/secondmates.md
 PASSED=0
 FAILED=0
 SKIPPED=0
+WARNED=0
 
-report() {  # <pass|fail|skip> <check> <detail>
+report() {  # <pass|fail|skip|warn> <check> <detail>
   printf '%s %s: %s\n' "$1" "$2" "$3"
   case "$1" in
     pass) PASSED=$((PASSED + 1)) ;;
     fail) FAILED=$((FAILED + 1)) ;;
     skip) SKIPPED=$((SKIPPED + 1)) ;;
+    warn) WARNED=$((WARNED + 1)) ;;
   esac
 }
 
@@ -489,8 +500,19 @@ check_integration_points() {
   [ "$count" -gt 0 ] || report pass integration "no integration points recorded in nexus/integration-points/"
 }
 
+# --- what nexus starts -----------------------------------------------------
+
+show_start() {
+  if nexus_primary_read_harness "$FM_HOME/config" && nexus_primary_read_args "$FM_HOME/config"; then
+    echo "starts: $NEXUS_PRIMARY_HARNESS${NEXUS_PRIMARY_ARGS[*]+ ${NEXUS_PRIMARY_ARGS[*]}}"
+  else
+    report warn primary "nexus starts nothing in this home: $NEXUS_PRIMARY_REASON"
+  fi
+}
+
 read_provenance
 choose_layout
+show_start
 check_provenance
 check_source
 check_address
@@ -500,5 +522,7 @@ check_git_settings
 check_secondmates
 check_integration_points
 
-echo "summary: $PASSED passed, $FAILED failed, $SKIPPED skipped"
+SUMMARY="summary: $PASSED passed, $FAILED failed, $SKIPPED skipped"
+[ "$WARNED" -eq 0 ] || SUMMARY="$SUMMARY, $WARNED warned"
+echo "$SUMMARY"
 [ "$FAILED" -eq 0 ]

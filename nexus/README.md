@@ -56,6 +56,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-error-pause-lib.sh`](bin/nexus-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
 | [`bin/nexus-fleet-lib.sh`](bin/nexus-fleet-lib.sh) | sourced by the fleet and status commands, which read the machine list |
 | [`bin/nexus-herdr-labels-lib.sh`](bin/nexus-herdr-labels-lib.sh) | sourced by `bin/backends/herdr.sh` and the command that renames a workspace |
+| [`bin/nexus-primary-lib.sh`](bin/nexus-primary-lib.sh) | sourced by the launcher and the doctor, which read what the home starts |
 | [`bin/nexus-private-lib.sh`](bin/nexus-private-lib.sh) | sourced by the scripts that read `config/nexus-private` or a home's id |
 | [`bin/nexus-provenance-lib.sh`](bin/nexus-provenance-lib.sh) | sourced by the doctor, the status command and the sync, which read the provenance records |
 | [`bin/nexus-update-notice-lib.sh`](bin/nexus-update-notice-lib.sh) | sourced by `bin/fm-tool-update-check.sh` |

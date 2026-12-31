@@ -215,6 +215,8 @@ test_adopted_world_passes_every_check() {
   expect "remote mate skipped" has "$OUT" "skip secondmate far: remote home on build-box"
   expect "integration point" has "$OUT" "pass integration IPT: AGENTS.md carries its marker"
   expect "no failure" lacks "$OUT" "fail "
+  expect "what nexus starts" has "$OUT" $'\nstarts: claude\n'
+  expect "no warning" lacks "$OUT" "warn"
   expect "summary" has "$OUT" "summary: 10 passed, 0 failed, 1 skipped"
   finish "an adopted home passes every doctor check, skipping only a remote second-mate home"
 }
@@ -451,6 +453,25 @@ test_integration_check_fails() {
   finish "an integration point whose marker or file is gone, or whose line is malformed, fails; none recorded passes"
 }
 
+test_what_nexus_starts_is_shown() {
+  local w
+  w=$(new_world starts)
+  printf 'grok\n' > "$w/home/config/nexus-primary"
+  printf 'claude\n' > "$w/home/config/crew-harness"
+  printf '%s\n' '--trust  --model some-model' > "$w/home/config/nexus-primary-args"
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "the tool and its stored arguments" has "$OUT" $'\nstarts: grok --trust --model some-model\n'
+  expect "no warning" lacks "$OUT" "warn"
+  printf '%s\n' '--model "some model"' > "$w/home/config/nexus-primary-args"
+  doctor "$w"
+  expect "unusable: it stands in the way of no update, exit $RC" [ "$RC" -eq 0 ]
+  expect "unusable: named with the reason" line_has "$OUT" "warn primary: nexus starts nothing in this home: " "config/nexus-primary-args must hold"
+  expect "unusable: nothing is shown as started" lacks "$OUT" "starts: "
+  expect "unusable: counted" has "$OUT" " skipped, 1 warned"
+  finish "the doctor shows the tool nexus starts with its stored arguments, and warns when a settings file stops it"
+}
+
 test_provenance_check_fails() {
   local w
   w=$(new_world provenance)
@@ -637,6 +658,7 @@ test_not_original_check_fails
 test_git_settings_fail
 test_secondmate_check_fails
 test_integration_check_fails
+test_what_nexus_starts_is_shown
 test_provenance_check_fails
 test_lineage_fetched_ahead_passes
 test_lineage_branch_went_backwards_fails
