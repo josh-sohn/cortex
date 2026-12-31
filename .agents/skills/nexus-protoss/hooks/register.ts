@@ -386,9 +386,9 @@ export const register: Register = (on) => {
     if (cards.length === 0) return next(e);
     const room = e.props.bodyColumns - PYLON_COLUMNS - PICTURE_GAP;
     // While a turn runs behind a draft, the working word is the only sign of it, and the tools
-    // that read this window look for it in the last twelve rows. The pylon would push it out.
-    const isTight = e.props.isWorking && hasDraft;
-    if (isTight || room < PYLON_WORDS || e.props.maxRows < PYLON_ROWS) return row($, e, needsRow(cards, e.props.bodyColumns));
+    // that read this window look for it in the last twelve rows. Any row here could push it out.
+    if (e.props.isWorking && hasDraft) return next(e);
+    if (room < PYLON_WORDS || e.props.maxRows < PYLON_ROWS) return row($, e, needsRow(cards, e.props.bodyColumns));
     const lines = needsLines(cards, newIds, room, e.props.maxRows);
     return beside($, e, pylonPicture(await energyNow($)), lines);
   });
