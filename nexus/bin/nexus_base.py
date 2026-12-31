@@ -141,8 +141,8 @@ def draw(view, columns, rows, primary):
     size = max(0.4, min(columns / FIELD_WIDTH, rows * 2 / FIELD_HEIGHT))
     left, top = (columns - FIELD_WIDTH * size) / 2, (rows * 2 - FIELD_HEIGHT * size) / 2
     x, y = left + CENTER[0] * size, top + CENTER[1] * size
-    nexus = next((home for home in view["homes"] if home["name"] == primary), None)
-    archons = [home for home in view["homes"] if home is not nexus]
+    center = next((home for home in view["homes"] if home["name"] == primary), None)
+    archons = [home for home in view["homes"] if home is not center]
     for degree in range(0, 360, max(1, int(4 / size))):
         angle = math.radians(degree)
         canvas.point(x + 15 * size * math.cos(angle), y + 14 * size * math.sin(angle), ORBIT)
@@ -167,9 +167,9 @@ def draw(view, columns, rows, primary):
             row += 1
         return row
 
-    if nexus:
+    if center:
         first = int((y + 8 * size) / 2) + 1
-        places.append((x - 9 * size, x + 9 * size, (y - 9 * size) / 2, write(nexus, x, first), nexus["workspace"]))
+        places.append((x - 9 * size, x + 9 * size, (y - 9 * size) / 2, write(center, x, first), center["workspace"]))
     for archon, middle, height in spots:
         draw_archon(canvas, middle, height, size, archon["state"])
     for archon, middle, height in spots:
@@ -227,7 +227,7 @@ def run(view_file, herdr, session):
 
 def main(arguments):
     if len(arguments) != 3:
-        sys.exit("nexus_base.py: started by `nexus sidebar sync`, not by hand")
+        sys.exit("nexus_base.py: the sidebar command starts this, not a person")
     before = termios.tcgetattr(sys.stdin)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:

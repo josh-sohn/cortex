@@ -10,8 +10,9 @@
 # The primary, a second mate and a task each have one state, from the first of
 # these that holds:
 #   stuck     its agent shows a question or a permission form; an open card
-#             needs the owner for it; or its agent is gone and it is no task
-#             that said it is done
+#             needs the owner for it; or its agent is gone, unless its last
+#             word was that it is done, or a wait for something other than a
+#             job of its own: such an agent was stopped on purpose
 #   working   its agent is in a turn
 #   stuck     its current status is blocked or failed
 #   working   it waits for a job of its own
@@ -136,7 +137,8 @@ class Worker:
 
     def state(self, seen):
         """The state, given herdr's word for the agent, or None without one."""
-        if seen == "blocked" or self.has_card or (seen is None and self.verb != "done"):
+        rests = self.verb == "done" or (self.verb == "paused" and not self.waits_for_job)
+        if seen == "blocked" or self.has_card or (seen is None and not rests):
             return "stuck"
         if seen == "working":
             return "working"
