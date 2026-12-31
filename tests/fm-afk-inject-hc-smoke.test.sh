@@ -143,7 +143,10 @@ submit_line() {
 redraw
 last_busy=0
 while :; do
-  if IFS= read -r -n 1 -t 0.2 ch; then
+  # Read only once input is waiting. A timed read drops a byte that lands as it
+  # expires, and `hc send` presses Enter about 200 ms after its paste.
+  if read -r -t 0; then
+    IFS= read -r -n 1 ch || exit 0
     case "$ch" in
       '') submit_line ;;
       $'\r'|$'\n') submit_line ;;
@@ -159,6 +162,7 @@ while :; do
   if [ "$now_busy" != "$last_busy" ]; then last_busy=$now_busy; redraw; fi
   # A pasted line arrives in one burst; draw it once the burst ends.
   case "$(printf '%s' "$_buf" | tail -c 1)" in '') ;; *) redraw ;; esac
+  sleep 0.2
 done
 LOOP
 chmod +x "$LOOP_SCRIPT"
