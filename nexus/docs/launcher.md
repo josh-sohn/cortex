@@ -172,7 +172,7 @@ Measured with Claude Code 2.1.358 and Claude Haiku 5.5 in December 2026:
 | One check that finds nothing new: Slack, Gmail, Linear | 17,000, 17,000, 25,000 | 1,900, 800, 500 |
 | The 162 checks of a weekday, multiplied from those | 2.8 million, four fifths of it from the cache | 0.3 million |
 | Each new message in Slack, on top, from one check that found 13 | about 5,000 | about 600 |
-| Each look-up for a message that needs the owner, with Claude Sonnet 5.6 | 140,000 to 205,000 | 1,000 to 3,000 |
+| Each look-up for a message that needs the owner, with Claude Sonnet 5.6 | 140,000 to 230,000 | 1,000 to 3,000 |
 
 `nexus messages list` shows what the day has really cost, and how far each source is read.
 Slack's 144 checks are the largest part, and `slack=10` in `config/nexus-messages` halves it.
