@@ -13,7 +13,8 @@
 # starts with, and `alert` a card that has just opened, `alert-inline` in the
 # layout that is not fullscreen. `working-typed` has a
 # draft of five rows behind a running turn, where the working word is the only
-# sign of the turn left. The model's answers came from a local stand-in.
+# sign of the turn left. The model's answers and the usage limits came from a
+# local stand-in.
 #
 # The mod's own suite and its strict validation need Claude Code itself and are
 # skipped where it is not installed. They submit no turn.
@@ -68,6 +69,7 @@ test_the_captures_show_every_drawing() {
   done <<'EOF'
 start|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 start|En taro Adun, Hierarch.
+idle|weekly limit 62% left, resets Sat   5 hour limit 80% left
 idle-cards|▀▀▄▀▀▀▄▀▀   3 PRs to review · Drive sync tonight
 alert|needs you  Send it as a PDF?
 alert-inline|needs you  Send it as a PDF?
@@ -75,7 +77,7 @@ working-crowded|· +4 more
 working-typed|needs you 2   3 PRs to review
 ended-cards-tiny|needs you 2
 EOF
-  pass "the captures show the picture, the pylon, the alert, the crowded list and the one row"
+  pass "the captures show the picture, the limits, the pylon, the alert, the crowded list and the one row"
 }
 
 test_the_readers_answer_the_same() {

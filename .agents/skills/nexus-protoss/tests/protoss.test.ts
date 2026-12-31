@@ -15,6 +15,8 @@ import {
   paletteFor,
   parseCards,
   parseCounts,
+  parseLimits,
+  resetText,
   startLines,
   statusRuns,
   widthOf,
@@ -29,7 +31,11 @@ const FOLDERS = ["/main/state/nexus-cards", "/mate/state/nexus-cards"];
 const CARDS = "drive\tWhich shared drive?\nchat\tLeave the chat app out?\n";
 const VIEWPORT = { columns: 120, rows: 34 } as const;
 const START = { cwd: "/work", surface: "terminal" as const, isInteractive: true };
-const FULL_ROW = "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   archons 6   probes 4   observers 1";
+/** Noon in London on a Tuesday, and so many hours after it. */
+const NOW = Date.UTC(2026, 0, 6, 12);
+const HOUR_MS = 3_600_000;
+const at = (hours: number) => new Date(NOW + hours * HOUR_MS).toISOString();
+const FULL_ROW = "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   weekly limit 62% left, resets Fri   5 hour limit 80% left";
 
 type World = {
   clock: MockClock;
@@ -47,11 +53,12 @@ type World = {
   draft: string;
   toasts: string[];
   context: { tokens?: number; window: number };
+  rateLimits: { kind: string; percentUsed: number; resetsAt?: string }[];
 };
 
 function world(on: On, files: Record<string, string>, env: Record<string, string> = { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "60" }, theme = "dark"): World {
   const made: World = {
-    clock: mock.clock(on),
+    clock: mock.clock(on, { now: NOW }),
     files: new Map(Object.entries(files)),
     calls: [],
     words: [],
@@ -61,6 +68,11 @@ function world(on: On, files: Record<string, string>, env: Record<string, string
     draft: "",
     toasts: [],
     context: { tokens: 294_000, window: 1_000_000 },
+    rateLimits: [
+      { kind: "five_hour", percentUsed: 20.4, resetsAt: at(4) },
+      { kind: "seven_day", percentUsed: 38, resetsAt: at(72) },
+      { kind: "spend_limit", percentUsed: 90 },
+    ],
   };
   mock.env(on, env);
   // The home is the checkout the mod is in, wherever the tests run.
@@ -119,7 +131,7 @@ function world(on: On, files: Record<string, string>, env: Record<string, string
   on("session.usage", async (_$, e) => {
     if (e.breakdown !== undefined) made.calls.push("breakdown");
     const breakdown = { autoCompactThreshold: made.context.window - 33_000, rawMaxTokens: made.context.window };
-    return { value: { startedAt: 0, context: { ...made.context, breakdown: breakdown as never }, rateLimits: [] } };
+    return { value: { startedAt: 0, context: { ...made.context, breakdown: breakdown as never }, rateLimits: made.rateLimits } };
   });
   on("ui.render", async (_$, e) => {
     if (e.component === "Spinner" || e.component === "TurnDuration") made.words.push(e.props.word);
@@ -268,25 +280,19 @@ describe("the switch", () => {
 });
 
 describe("the status line", () => {
-  test("shows the name, the model, the energy left and who is working", async ($, on) => {
+  test("shows the name, the model, the energy and what is left of the limits", async ($, on) => {
     world(on, ON);
     await $.session.start(START);
     expect(textOf(await $.ui.render(statusLine()))).toBe(FULL_ROW);
   });
 
-  test("counts at the start and every 30 seconds, and leaves out what cannot be read", async ($, on) => {
-    const { clock, calls, working } = world(on, ON);
-    const counted = () => calls.filter((call) => call === "run nexus-working.sh").length;
-    await $.session.start(START);
-    await clock.advance(29_000);
-    expect(counted()).toBe(1);
-    working.stdout = "archons 6\nprobes -\nobservers 0\n";
-    await clock.advance(1_000);
-    expect(counted()).toBe(2);
-    expect(textOf(await $.ui.render(statusLine()))).toBe("◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   archons 6   observers 0");
-    working.exitCode = 1;
-    await clock.advance(30_000);
-    expect(textOf(await $.ui.render(statusLine()))).toBe("◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%");
+  test("has no limit without a reading, and none whose reset has passed", async ($, on) => {
+    const made = world(on, ON);
+    const line = async () => textOf(await $.ui.render(statusLine()));
+    await made.clock.advance(5 * HOUR_MS);
+    expect(await line()).toBe("◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   weekly limit 62% left, resets Fri");
+    made.rateLimits = [];
+    expect(await line()).toBe("◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%");
   });
 
   test("measures the energy to the point the chat compacts at, asked once for a model and window", async ($, on) => {
@@ -497,6 +503,23 @@ describe("the start of a chat", () => {
     expect(await drawn(176, 20)).toBe(WORDS);
   });
 
+  test("counts who is on duty at the start and at /clear, and leaves out what cannot be read", async ($, on) => {
+    const { clock, calls, working } = world(on, ON);
+    const duty = async () => /\d.* on duty/.exec(textOf(await $.ui.render(welcome(56))))?.[0];
+    const clear = { command: "clear", args: "", origin: { kind: "composer" as const }, presentation: { isFullscreen: false, columns: 80 } };
+    await $.session.start(START);
+    await clock.advance(120_000);
+    expect(calls.filter((call) => call === "run nexus-working.sh").length).toBe(1);
+    working.stdout = "archons 1\nprobes -\nobservers 0\n";
+    await $.command.run(clear);
+    await clock.advance(1);
+    expect(await duty()).toBe("1 archon on duty");
+    working.exitCode = 1;
+    await $.command.run(clear);
+    await clock.advance(1);
+    expect(await duty()).toBe(undefined);
+  });
+
   test("leaves a copy of the header to the engine", async ($, on) => {
     world(on, ON);
     expect(textOf(await $.ui.render(welcome(120, 60, { isLive: false })))).toBe(STOCK);
@@ -533,30 +556,43 @@ describe("the pictures", () => {
 
 describe("the texts", () => {
   const text = (runs: readonly Run[]) => runs.map((run) => run.text).join("");
-  const session = { model: "Opus 5.6", energy: 50, counts: { archons: 6, probes: 4, observers: 1 } };
+  const limits = { weekly: { left: 62, resetsAt: NOW + 72 * HOUR_MS }, fiveHour: { left: 80 } };
+  const session = { model: "Opus 5.6", energy: 50, limits };
 
-  test("a narrow status line loses the counts from the right, then the bar, then the energy, and never its width", () => {
+  test("a narrow status line loses the five hour limit, the reset, the weekly limit, then the bar, then the energy, and never its width", () => {
     const seen: string[] = [];
-    for (let columns = 90; columns >= 18; columns -= 1) {
-      const line = text(statusRuns(session, columns));
+    for (let columns = 110; columns >= 18; columns -= 1) {
+      const line = text(statusRuns(session, columns, NOW));
       expect(widthOf(line) <= columns).toBe(true);
       if (seen[seen.length - 1] !== line) seen.push(line);
     }
     expect(seen).toEqual([
       FULL_ROW,
-      "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   archons 6   probes 4",
-      "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   archons 6",
+      "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   weekly limit 62% left, resets Fri",
+      "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   weekly limit 62% left",
       "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%",
       "◈ NEXUS  Opus 5.6   energy 50%",
       "◈ NEXUS  Opus 5.6",
     ]);
   });
 
-  test("energy warns under 20 percent", () => {
-    const paints = (energy: number) =>
-      statusRuns({ ...session, energy, counts: {} }, 90).filter((run) => /[▰%]/.test(run.text)).map((run) => run.paint);
-    expect(paints(20)).toEqual(["blue", "gold"]);
-    expect(paints(19)).toEqual(["red", "red"]);
+  test("energy and limits warn under 20 percent", () => {
+    const paints = (left: number) =>
+      statusRuns({ ...session, energy: left, limits: { weekly: { left }, fiveHour: { left } } }, 110, NOW)
+        .filter((run) => /[▰%]/.test(run.text))
+        .map((run) => run.paint);
+    expect(paints(20)).toEqual(["blue", "gold", "gold", "gold"]);
+    expect(paints(19)).toEqual(["red", "red", "red", "red"]);
+  });
+
+  test("a limit is what is left of it, and its reset a weekday or, within a day, a time", () => {
+    const reading = (percentUsed: number, resetsAt?: string) => parseLimits([{ kind: "seven_day", percentUsed, ...(resetsAt && { resetsAt }) }], NOW);
+    expect(reading(37.6)).toEqual({ weekly: { left: 62 } });
+    expect(reading(120, at(1))).toEqual({ weekly: { left: 0, resetsAt: NOW + HOUR_MS } });
+    expect(reading(50, "soon")).toEqual({ weekly: { left: 50 } });
+    expect(reading(50, at(0))).toEqual({});
+    expect(resetText(NOW + 72 * HOUR_MS, NOW)).toBe("Fri");
+    expect(resetText(NOW + 24 * HOUR_MS, NOW)).toMatch(/^\d{1,2}:\d\d [AP]M$/);
   });
 
   test("energy ends where the chat compacts: the override's share of the window less its reserve, or the engine's own point", () => {

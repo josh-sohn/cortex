@@ -81,16 +81,18 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 ────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────
-  ◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%   archons 6   probes 4   observers 1
+  ◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%   weekly limit 62% left, resets Fri   5 hour limit 80% left
 ```
 
 - A new chat starts with the Nexus in place of Claude Code's logo, in the largest of three sizes that fits the window, with who is on duty and how much needs the owner.
+  On duty are the second mates, workers and scouts in the middle of a turn on this machine when the chat starts, counted by [`nexus working`](../bin/nexus-working.sh); a kind that cannot be read, or has nobody, is left out.
   A narrow or low window gets the words alone.
 - The status line stands in for the one Claude Code's `statusLine` setting prints, and leaves that setting alone.
   Energy is how far the chat is from the point where it compacts: 100 percent in an empty chat, 0 where it compacts, with `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` counted in, and red under 20 percent.
   A chat that never compacts by itself is measured to the end of its window.
-  The counts are the second mates, workers and scouts in the middle of a turn on this machine, read every 30 seconds by [`nexus working`](../bin/nexus-working.sh); one that cannot be read is left out.
-  A narrow window loses the counts first, then the bar.
+  Then follows what is left of the account's weekly and five hour limits, as Claude Code read them with its last answer, also red under 20 percent.
+  The weekly one says when it resets, by the weekday or, within a day, by the time; a limit without a reading, or whose reset has passed, is left out.
+  A narrow window loses the five hour limit first, then the reset, the weekly limit and the bar.
 - The working words replace Claude Code's own, one for each turn, and a turn closes with `Warped in 3s`.
   What Claude Code says instead of a word, such as that it is compacting or retrying, stays as it is.
   The full transcript (`ctrl+o`) keeps Claude Code's whole closing line.
