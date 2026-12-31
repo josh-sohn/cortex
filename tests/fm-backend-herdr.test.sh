@@ -175,7 +175,7 @@ SH
 # make_herdr_owned_server_fakebin: a stateful server stub for the ownership
 # markers. `status` reports its socket in $FM_HERDR_SESSION_DIR, reports running while $FM_HERDR_SERVER_MARKER exists and counts each
 # read in $FM_HERDR_STATUS_COUNT, and `server` records its launch in
-# $FM_HERDR_START_LOG. A `sleep` stub returns at once and counts each wait in
+# $FM_HERDR_START_LOG. A `sleep` stub returns at once while a marker remains and counts each wait in
 # $FM_HERDR_SLEEP_COUNT; when $FM_HERDR_FLIP_AFTER is set, the wait with that
 # number applies $FM_HERDR_FLIP: `up` brings the server up and ends the
 # replacement, `clear` only ends the replacement, mimicking an owner that
@@ -210,6 +210,8 @@ if [ -n "${FM_HERDR_FLIP_AFTER:-}" ] && [ "$n" -eq "$FM_HERDR_FLIP_AFTER" ]; the
   rm -f "$FM_HERDR_SESSION_DIR/firstmate-server-replacing"
   [ "${FM_HERDR_FLIP:-}" != up ] || : > "$FM_HERDR_SERVER_MARKER"
 fi
+# With no marker left the caller waits for a server it started itself, which takes real time (nexus:IP14).
+[ -e "$FM_HERDR_SESSION_DIR/firstmate-server-owner" ] || [ -e "$FM_HERDR_SESSION_DIR/firstmate-server-replacing" ] || command -p sleep "$1"
 SH
   chmod +x "$fb/herdr" "$fb/sleep"
   printf '%s\n' "$fb"

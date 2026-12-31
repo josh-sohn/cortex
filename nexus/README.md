@@ -102,7 +102,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`IP6`](integration-points/IP6): the hook in `bin/fm-claude-stop-autoarm.sh` that loads the error pause; see [error pause](docs/error-pause.md).
 - [`IP7`](integration-points/IP7): the block of Nexus prose files at the top of the surfaces list in `docs/documentation-audiences.json`, upstream's documentation inventory; [`tests/documentation-inventory.test.sh`](tests/documentation-inventory.test.sh) checks it.
 - [`IP8`](integration-points/IP8): the hook in `bin/backends/herdr.sh` that gives the homes' and tasks' herdr workspaces their Nexus names, and has tasks open in the window of the probes; see [the names herdr shows](docs/second-mates.md#the-names-herdr-shows) and [the sidebar](docs/second-mates.md#the-sidebar).
-- [`IP14`](integration-points/IP14): the stand-in for herdr in `tests/fm-backend-herdr.test.sh`, which writes each call to its log in one write, so two calls made at once cannot split a line.
+- [`IP14`](integration-points/IP14): two stand-ins for herdr in `tests/fm-backend-herdr.test.sh`: one writes each call to its log in one write, so two calls made at once cannot split a line, and the other really waits for a server that is starting.
 
 ## Quality texts and rules
 
