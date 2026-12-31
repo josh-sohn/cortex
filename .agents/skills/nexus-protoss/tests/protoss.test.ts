@@ -20,6 +20,7 @@ import {
   parseCounts,
   parseLimits,
   resetDay,
+  RUNNING,
   startLines,
   statusRuns,
   widthOf,
@@ -165,12 +166,12 @@ function world(on: On, files: Record<string, string>, env: Record<string, string
   return made;
 }
 
-const statusLine = (columns = 116) => ({
+const statusLine = (columns = 116, isWorking = false) => ({
   surface: "terminal" as const,
   component: "StatusLine" as const,
   requestId: "site:status-line",
   viewport: VIEWPORT,
-  props: { text: "Opus 5.6 | ctx: 28% used", isManaged: false, isWorking: false, maxRows: 5, columns },
+  props: { text: "Opus 5.6 | ctx: 28% used", isManaged: false, isWorking, maxRows: 5, columns },
 });
 const spinner = (word = "Whisking", message: string | null = null) => ({
   surface: "terminal" as const,
@@ -217,12 +218,12 @@ const besidePrompt = {
   viewport: VIEWPORT,
   props: { maxColumns: 40, floatRows: 8, floatColumns: 40, isWorking: false, view: { isScrolledBack: false } },
 };
-const promptHint = (isDraft: boolean) => ({
+const promptHint = (isDraft: boolean, columns = 120) => ({
   surface: "terminal" as const,
   component: "PromptHint" as const,
   requestId: "prompt-hint",
-  viewport: VIEWPORT,
-  props: { isDraft, isWorking: true, hint: "" },
+  viewport: { ...VIEWPORT, columns },
+  props: { isDraft, isWorking: true, hint: isDraft ? "(shift+tab to cycle)" : `(shift+tab to cycle) · ${RUNNING}` },
 });
 
 /** The words of a drawing, in order. */
@@ -250,7 +251,7 @@ async function drawAll($: Engine): Promise<string[]> {
 const ON = { [SWITCH]: "protoss\n" };
 const ALL_STOCK = Array.from({ length: 7 }, () => STOCK);
 /** The top of the psi orb. */
-const ORB = /⣠⠔⠊⠉⠉⠑⠢⣄/;
+const ORB = /⣠⡴⠞⠛⠛⠳⢦⣄/;
 
 describe("the switch", () => {
   const OFF: [string, Record<string, string>, Record<string, string>][] = [
@@ -376,6 +377,19 @@ describe("the status line", () => {
     expect(await line()).toBe(FULL_ROW.replace(NAME, `${NAME} medium`));
   });
 
+  test("says that a turn runs where the footer does not: behind a draft, and in a narrow window", async ($, on) => {
+    world(on, ON);
+    await $.session.start(START);
+    const line = async (isWorking: boolean) => textOf(await $.ui.render(statusLine(180, isWorking)));
+    await $.ui.render(promptHint(false));
+    expect(await line(true)).toBe(FULL_ROW);
+    await $.ui.render(promptHint(true));
+    expect(await line(true)).toBe(`${FULL_ROW}   ${RUNNING}`);
+    expect(await line(false)).toBe(FULL_ROW);
+    await $.ui.render(promptHint(false, 40));
+    expect(await line(true)).toBe(`${FULL_ROW}   ${RUNNING}`);
+  });
+
   test("takes the colors of the ground", async ($, on) => {
     world(on, ON, undefined, "light");
     expect(JSON.stringify(await $.ui.render(statusLine()))).toContain(paletteFor("light", undefined).gold);
@@ -433,7 +447,7 @@ describe("the open cards", () => {
     made.waiting = { exitCode: 1, stdout: "" };
     await $.session.start(START);
     await made.clock.advance(3_000);
-    expect(textOf(await $.ui.render(abovePrompt()))).toContain(`⠔⠋ ${STOCK}`);
+    expect(textOf(await $.ui.render(abovePrompt()))).toContain(`⠞⠋ ${STOCK}`);
     expect(textOf(await $.ui.render(abovePrompt({ bodyColumns: 39 })))).toBe(STOCK);
   });
 
@@ -539,20 +553,17 @@ describe("the open cards", () => {
     expect(textOf(await $.ui.render(abovePrompt()))).toContain("needs you 2Leave the chat app out? · Which shared drive?");
   });
 
-  test("fold to one row where the orb has no room, and stay away behind a draft while a turn runs", async ($, on) => {
+  test("fold to one row where the orb has no room, and stay while a turn runs, behind a draft too", async ($, on) => {
     const { clock, waiting } = world(on, ON);
     waiting.stdout = CARDS;
     await $.session.start(START);
     await clock.advance(3_000);
     const ROW = `needs you 2   Leave the chat app out? · Which shared drive?${STOCK}`;
     const drawn = async (more: Record<string, unknown>) => textOf(await $.ui.render(abovePrompt(more)));
-    expect(await drawn({ maxRows: 3 })).toBe(ROW);
+    expect(await drawn({ maxRows: 4 })).toBe(ROW);
     expect(await drawn({ bodyColumns: 39 })).toBe(`needs you 2   Leave the chat⋯ · +1 more${STOCK}`);
     expect(await drawn({ isWorking: true })).toMatch(ORB);
     await $.ui.render(promptHint(true));
-    expect(await drawn({ isWorking: true })).toBe(STOCK);
-    expect(await drawn({})).toMatch(ORB);
-    await $.ui.render(promptHint(false));
     expect(await drawn({ isWorking: true })).toMatch(ORB);
   });
 
@@ -629,8 +640,8 @@ describe("the pictures", () => {
       orbPicture(energy, false).rows.flat().reduce((sum, { text, color }) => sum + (color !== undefined && wanted.includes(color) ? text.length : 0), 0);
     const energies = [100, 90, 50, 20, 19, 0];
     const counts = (...wanted: readonly string[]) => energies.map((energy) => cellsOf(energy, ...wanted));
-    expect(counts(RIM, CURRENT, CORE, EMPTY, ...LOW)).toEqual([43, 43, 43, 43, 43, 43]);
-    expect(counts(EMPTY)).toEqual([0, 4, 20, 35, 35, 35]);
+    expect(counts(RIM, CURRENT, CORE, EMPTY, ...LOW)).toEqual([44, 44, 44, 44, 44, 44]);
+    expect(counts(EMPTY)).toEqual([0, 4, 20, 36, 36, 36]);
     expect(counts(CORE)).toEqual([2, 2, 2, 0, 0, 0]);
     expect(counts(...LOW)).toEqual([0, 0, 0, 0, 8, 8]);
     expect(allColors(orbPicture(50, true)).has(EMPTY)).toBe(false);
@@ -663,6 +674,15 @@ describe("the texts", () => {
       `${NAME}${BOARD_NAME}`,
       "◈ NEXUS  Opus 5.6",
     ]);
+  });
+
+  test("the sign of a running turn outlasts every other part of a narrow line", () => {
+    for (let columns = 200; columns >= RUNNING.length; columns -= 1) {
+      const line = text(statusRuns({ ...session, isMarked: true }, columns, NOW));
+      expect(line).toContain(RUNNING);
+      expect(widthOf(line) <= columns).toBe(true);
+    }
+    expect(text(statusRuns({ ...session, isMarked: true }, 40, NOW))).toBe(`${NAME}   ${RUNNING}`);
   });
 
   test("energy and limits warn under 20 percent", () => {

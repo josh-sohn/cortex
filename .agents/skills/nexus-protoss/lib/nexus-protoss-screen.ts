@@ -146,8 +146,18 @@ function limitRuns(name: string, { left }: Limit): Run[] {
   ];
 }
 
-/** What the status line can say; `board` holds the keys that open the board. */
-export type Status = { model: string; effort?: string | undefined; energy: number; limits: Limits; board?: string | undefined };
+/**
+ * What the status line can say; `board` holds the keys that open the board, and `isMarked` says
+ * that a turn runs which the footer does not show.
+ */
+export type Status = { model: string; effort?: string | undefined; energy: number; limits: Limits; board?: string | undefined; isMarked?: boolean };
+
+/**
+ * What Claude Code's own footer says while a turn runs, and drops while text is typed. The tools
+ * that read this window take it for the sign of the turn, and look for it in the last twelve rows.
+ */
+export const RUNNING = "esc to interrupt";
+const MARK: Run[] = [GAP, { text: RUNNING, paint: "plain", isDim: true }];
 
 /** The parts of the status line, in the order they go when it does not fit. */
 const PARTS = ["fiveHour", "time", "effort", "day", "weekly", "bar", "energy", "board"] as const;
@@ -187,6 +197,7 @@ function statusWith(parts: ReadonlySet<(typeof PARTS)[number]>, status: Status, 
     }
   }
   if (fiveHour !== undefined && parts.has("fiveHour")) runs.push(GAP, ...limitRuns("5 hour limit", fiveHour));
+  if (status.isMarked === true) runs.push(...MARK);
   return runs;
 }
 
@@ -196,7 +207,10 @@ export function statusRuns(status: Status, columns: number, now: number): Run[] 
     const runs = statusWith(new Set(PARTS.slice(gone)), status, now);
     if (runsWidth(runs) <= columns) return runs;
   }
-  return statusWith(new Set(), status, now);
+  const least = statusWith(new Set(), status, now);
+  if (status.isMarked !== true || runsWidth(least) <= columns) return least;
+  // The mark is never what goes.
+  return MARK.slice(1);
 }
 
 /**

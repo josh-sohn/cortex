@@ -7,14 +7,16 @@
 # The primary's window is also read by the tools that type into it. So the main
 # case runs their real readers, bin/fm-composer-lib.sh, over the same screens
 # of Claude Code 2.1.358 taken with the screen on and with it off, and holds
-# each reader to one answer for both. A capture is a whole tmux window of 34
-# rows, styling kept; `narrow` is 56 columns, `tiny` 34, `idle` 170, the others 120.
-# `cards` means two open cards, `crowded` twelve, `start` the picture a chat
-# starts with, and `alert` a card that has just opened, `alert-inline` in the
-# layout that is not fullscreen. `working-typed` has a
-# draft of five rows behind a running turn, where the working word is the only
-# sign of the turn left and the cards stay away. The model's answers and the usage limits came from a
-# local stand-in.
+# each reader to one answer for both. Only a running turn may be found with the
+# screen on where it is not without it, never the other way. A capture is a
+# whole tmux window, styling kept: 34 rows, `working-long` 59, and 120 columns,
+# `narrow` 56, `tiny` 34, `idle` 170. `cards` and every `working-` one but
+# `crowded` have two open cards, `crowded` twelve. `start` is the picture a
+# chat starts with, `alert` a card that has just opened, `alert-inline` that in
+# the layout that is not fullscreen. Behind a running turn stand a `draft` of
+# one row, `typed` of five or `long` of eighteen, or a message `queued` for the
+# next turn, and `tip` has a tip of Claude Code under its working word. The
+# model's answers and the usage limits came from a local stand-in.
 #
 # The mod's own suite and its strict validation need Claude Code itself and are
 # skipped where it is not installed. They submit no turn.
@@ -73,23 +75,27 @@ idle|◈ NEXUS  Opus 5.6 medium
 idle|weekly limit 62% left, resets Sat
 idle|   ◉ OBSERVATORY  ctrl+b a ◉   energy
 idle|   The Khala is at peace
-idle-cards|⡇⣇⠘ ⢾⡷⠐⡄⢹⢸   needs you 2
-idle-cards|⠱⡘⠦⣄⣀⣠⠞ ⢈⠎   3 PRs to review · Drive sync tonight
+idle-cards|⣿ ⠸⠇⢾⡷⢰⡆ ⣿   needs you 2
+idle-cards|⠹⣆⠻⢦⣤⣤⠞⠁⣰⠏   3 PRs to review · Drive sync tonight
 alert|needs you  Send it as a PDF?
 alert-inline|needs you  Send it as a PDF?
 working-crowded|· +4 more
+working-draft-tip|⣿ ⠸⠇⢾⡷⢰⡆ ⣿   needs you 2
+working-draft-tip|weekly limit 62% left   esc to interrupt
+working-long-tip|⣿ ⠸⠇⢾⡷⢰⡆ ⣿   needs you 2
+working-queued-tip|⣿ ⠸⠇⢾⡷⢰⡆ ⣿   needs you 2
 ended-cards-tiny|needs you 2
 EOF
-  pass "the captures show the picture, the effort, the limits, the board, the psi orb with and without a card, the alert, the crowded list and the one row"
+  pass "the captures show the picture, the effort, the limits, the board, the psi orb with and without a card, the alert, the crowded list, the sign of a running turn and the one row"
 }
 
 test_the_readers_answer_the_same() {
-  local name want count=0
-  while IFS='|' read -r name want; do
+  local name want on count=0
+  while IFS='|' read -r name want on; do
     assert_contains "$(fm_composer_strip_ansi < "$SCREENS/with/$name.ansi")" '◈ NEXUS' "$name: the capture with the screen on does not show it"
     assert_no_grep 'NEXUS' "$SCREENS/without/$name.ansi" "$name: the capture with the screen off shows it"
     assert_equals "$want" "$(answers "$SCREENS/without/$name.ansi")" "$name, with the screen off"
-    assert_equals "$want" "$(answers "$SCREENS/with/$name.ansi")" "$name, with the screen on"
+    assert_equals "${on:-$want}" "$(answers "$SCREENS/with/$name.ansi")" "$name, with the screen on"
     count=$((count + 1))
   done <<'EOF'
 start|tmux=empty herdr=empty claude=idle any=idle dialog= held=
@@ -101,13 +107,21 @@ working|tmux=empty herdr=empty claude=busy any=busy dialog= held=
 working-cards|tmux=empty herdr=empty claude=busy any=busy dialog= held=
 working-cards-narrow|tmux=empty herdr=empty claude=busy any=busy dialog= held=
 working-crowded|tmux=empty herdr=empty claude=busy any=busy dialog= held=
-working-typed|tmux=pending herdr=pending claude=busy any=idle dialog= held=line 1 line 2 line 3 line 4 line 5
+working-draft|tmux=pending herdr=pending claude=busy any=idle dialog= held=half a sentence|tmux=pending herdr=pending claude=busy any=busy dialog= held=half a sentence
+working-draft-tip|tmux=pending herdr=pending claude=busy any=idle dialog= held=half a sentence|tmux=pending herdr=pending claude=busy any=busy dialog= held=half a sentence
+working-typed|tmux=pending herdr=pending claude=busy any=idle dialog= held=line 1 line 2 line 3 line 4 line 5|tmux=pending herdr=pending claude=busy any=busy dialog= held=line 1 line 2 line 3 line 4 line 5
+working-typed-tip|tmux=pending herdr=pending claude=busy any=idle dialog= held=line 1 line 2 line 3 line 4 line 5|tmux=pending herdr=pending claude=busy any=busy dialog= held=line 1 line 2 line 3 line 4 line 5
+working-long|tmux=pending herdr=pending claude=idle any=idle dialog= held=line 1 line 2 line 3 line 4 line 5 line 6 line 7 line 8 line 9 line 10 line 11 line 12 line 13 line 14 line 15 line 16 line 17 line 18|tmux=pending herdr=pending claude=busy any=busy dialog= held=line 1 line 2 line 3 line 4 line 5 line 6 line 7 line 8 line 9 line 10 line 11 line 12 line 13 line 14 line 15 line 16 line 17 line 18
+working-long-tip|tmux=pending herdr=pending claude=idle any=idle dialog= held=line 1 line 2 line 3 line 4 line 5 line 6 line 7 line 8 line 9 line 10 line 11 line 12 line 13 line 14 line 15 line 16 line 17 line 18|tmux=pending herdr=pending claude=busy any=busy dialog= held=line 1 line 2 line 3 line 4 line 5 line 6 line 7 line 8 line 9 line 10 line 11 line 12 line 13 line 14 line 15 line 16 line 17 line 18
+working-queued|tmux=pending herdr=pending claude=busy any=busy dialog= held=Press up to edit queued messages
+working-queued-tip|tmux=pending herdr=pending claude=busy any=busy dialog= held=Press up to edit queued messages
+working-queued-draft-tip|tmux=pending herdr=pending claude=busy any=idle dialog= held=half a sentence|tmux=pending herdr=pending claude=busy any=busy dialog= held=half a sentence
 typed-cards|tmux=pending herdr=pending claude=idle any=idle dialog= held=half a sentence
 typed-wrapped-narrow|tmux=pending herdr=pending claude=idle any=idle dialog= held=half a sentence that goes on for longer than the window is wide, so it wraps
 ended-cards-tiny|tmux=empty herdr=empty claude=idle any=idle dialog= held=
 EOF
-  assert_equals 13 "$count" "the screens compared"
-  pass "each reader of the primary's window gives one answer for a screen, with the Protoss screen on and off, over $count screens"
+  assert_equals 21 "$count" "the screens compared"
+  pass "each reader of the primary's window gives one answer for a screen, with the Protoss screen on and off, and finds every running turn with it on, over $count screens"
 }
 
 # A folder with a SKILL.md would be offered as a skill, and one without the

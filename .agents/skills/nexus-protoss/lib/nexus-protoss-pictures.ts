@@ -165,18 +165,18 @@ export const NEXUS_PICTURES: readonly Picture[] = [LARGE, MIDDLE, SMALL].map(pic
 
 /** The psi orb: two currents that curl around a bright core, with dark between them, in braille dots. */
 const ORB = [
-  " ⣠⠔⠊⠉⠉⠑⠢⣄ ",
-  "⡰⡁ ⡴⠋⠉⠙⠲⡌⢆",
-  "⡇⣇⠘ ⢾⡷⠐⡄⢹⢸",
-  "⠱⡘⠦⣄⣀⣠⠞ ⢈⠎",
-  " ⠙⠢⢄⣀⣀⡠⠔⠋ ",
+  " ⣠⡴⠞⠛⠛⠳⢦⣄ ",
+  "⣰⠏⢀⡴⠛⠛⠳⣦⠹⣆",
+  "⣿ ⠸⠇⢾⡷⢰⡆ ⣿",
+  "⠹⣆⠻⢦⣤⣤⠞⠁⣰⠏",
+  " ⠙⠳⢦⣤⣤⡴⠞⠋ ",
 ];
 /** What each of its cells is: `r` the rim, `c` a current, `C` the core. */
 const ORB_PARTS = [
   " rrrrrrrr ",
-  "rr ccccccr",
-  "rcc CCcccr",
-  "rcccccc cr",
+  "rrccccccrr",
+  "r ccCCcc r",
+  "rrccccccrr",
   " rrrrrrrr ",
 ];
 

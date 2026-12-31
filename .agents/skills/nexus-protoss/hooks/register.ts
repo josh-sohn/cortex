@@ -41,6 +41,7 @@ import {
   parseCards,
   parseCounts,
   parseLimits,
+  RUNNING,
   startLines,
   statusRuns,
   THEME_WORD,
@@ -62,6 +63,8 @@ const ALERT_BAR_COLUMNS = 60;
 /** The empty columns between a picture and its words, and the fewest the words beside the orb get. */
 const PICTURE_GAP = 3;
 const ORB_WORDS = 30;
+/** The columns the footer needs to say that a turn runs, behind the longest name of a permission mode. */
+const FOOTER_COLUMNS = 50;
 /** The rows of the window that are not left to the picture a chat starts with. */
 const ROWS_BESIDE_START = 16;
 
@@ -83,6 +86,8 @@ let inCorner: Card[] = [];
 let hasCorner = false;
 /** Whether the prompt holds typed text. */
 let hasDraft = false;
+/** Whether the footer says of a running turn that it runs. */
+let isShownRunning = true;
 /** The keys that open the board, while it is switched on. */
 let board: string | undefined;
 /** Where the chat compacts, for the model and window it was asked for since the last answer. */
@@ -348,7 +353,7 @@ export const register: Register = (on) => {
     const model = modelName(await $.session.model());
     const now = await $.clock.now();
     const limits = parseLimits((await $.session.usage()).rateLimits, now);
-    const status = { model, effort: effortOf(header, model) ?? turnEffort, energy: await energyNow($), limits, board };
+    const status = { model, effort: effortOf(header, model) ?? turnEffort, energy: await energyNow($), limits, board, isMarked: e.props.isWorking && !isShownRunning };
     return row($, e, statusRuns(status, e.props.columns, now));
   });
 
@@ -387,10 +392,13 @@ export const register: Register = (on) => {
     return Text({ dimColor: true, wrap: "truncate-end", children: `✻ Warped in ${durationText(e.props.durationMs)}${done}` });
   });
 
-  // The hint line under the prompt is drawn anew when a draft begins or ends, and at no other key.
+  // The footer is drawn anew when a turn or a draft begins or ends, and at no other key.
   on("ui.render", { component: "PromptHint" }, async ($, e, next) => {
-    if ((await isOn($)) && e.props.isDraft !== hasDraft) {
+    if (!(await isOn($))) return next(e);
+    const isShown = e.props.hint.includes(RUNNING) && (e.viewport?.columns ?? 0) >= FOOTER_COLUMNS;
+    if (e.props.isDraft !== hasDraft || isShown !== isShownRunning) {
       hasDraft = e.props.isDraft;
+      isShownRunning = isShown;
       $.ui.invalidate("ui.render");
     }
     return next(e);
@@ -409,9 +417,6 @@ export const register: Register = (on) => {
     if (!(await isOn($)) || e.surface !== "terminal" || e.props.hasSurvey) return next(e);
     hasCorner = e.viewport?.isFullscreen === true;
     const room = e.props.bodyColumns - ORB_COLUMNS - PICTURE_GAP;
-    // While a turn runs behind a draft, the working word is the only sign of it, and the tools
-    // that read this window look for it in the last twelve rows. Any row here could push it out.
-    if (e.props.isWorking && hasDraft) return next(e);
     const isRead = readAt !== undefined;
     if (room < ORB_WORDS || e.props.maxRows < ORB_ROWS) return isRead ? row($, e, needsRow(cards, e.props.bodyColumns)) : next(e);
     const lines = isRead ? needsLines(cards, newIds, room, e.props.maxRows) : [];
