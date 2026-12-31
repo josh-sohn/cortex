@@ -211,6 +211,28 @@ worker_recover_quarantine() { # <account-home>
   rm -f -- "$WORKER_LOCK/quarantine"
 }
 
+# Remove a dead owner's lock directory. Two workers can judge the same lock dead
+# at once, and the slower one would then delete the lock the faster one has just
+# taken, leaving both serving one queue. So only one may remove at a time, and it
+# judges the lock again first; a lock that changed is left for the caller to
+# re-read.
+worker_remove_dead_lock() { # <account-home>
+  local account_home=$1 mutex="$FM_REMOTE_JOB_STATE/worker.reclaim" status=0
+  fm_remote_job_reload_lock_acquire "$mutex" || return 1
+  if [ -d "$WORKER_LOCK" ] && [ ! -L "$WORKER_LOCK" ] &&
+    [ ! -e "$WORKER_LOCK/quarantine" ] && [ ! -L "$WORKER_LOCK/quarantine" ] &&
+    ! fm_remote_job_lock_owner_matches_process "$account_home" &&
+    ! fm_remote_job_probe "$account_home" && ! worker_lock_recent; then
+    if [ -L "$WORKER_LOCK/pid" ] || [ -L "$WORKER_LOCK/start" ] || [ -L "$WORKER_LOCK/command" ] ||
+      ! rm -f -- "$WORKER_LOCK/pid" "$WORKER_LOCK/start" "$WORKER_LOCK/command" ||
+      ! rmdir "$WORKER_LOCK"; then
+      status=1
+    fi
+  fi
+  fm_remote_job_reload_lock_release "$mutex" || true
+  return "$status"
+}
+
 worker_acquire_lock() { # <account-home> <identity>
   local account_home=$1 identity=$2 attempt=0
   while [ "$attempt" -lt 150 ]; do
@@ -234,9 +256,7 @@ worker_acquire_lock() { # <account-home> <identity>
       sleep 0.1
       continue
     fi
-    [ ! -L "$WORKER_LOCK/pid" ] && [ ! -L "$WORKER_LOCK/start" ] && [ ! -L "$WORKER_LOCK/command" ] || return 1
-    rm -f -- "$WORKER_LOCK/pid" "$WORKER_LOCK/start" "$WORKER_LOCK/command" || return 1
-    rmdir "$WORKER_LOCK" || return 1
+    worker_remove_dead_lock "$account_home" || return 1
   done
   return 1
 }
