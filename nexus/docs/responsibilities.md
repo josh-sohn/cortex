@@ -61,7 +61,7 @@ When such work is launched in a delivery mode that skips the pipeline, the answe
 
 Nothing Nexus adds starts a review or a pipeline run, or a worker of its own, and only the message checks below start a model:
 
-- No script under `nexus/bin/` or `nexus/hooks/` runs the pipeline's command or a harness, and none runs a command of upstream's, with three exceptions: the fleet view's gate, which runs the three read-only ones that [Reading other machines](#reading-other-machines) names, the library that closes finished workers' windows, which runs the three named below, and the message checks, which put themselves on the watcher and take themselves off it with the two commands upstream has for that.
+- No script under `nexus/bin/` or `nexus/hooks/` runs the pipeline's command or a harness, and none runs a command of upstream's, with these exceptions: the fleet view's gate, which runs the three read-only ones that [Reading other machines](#reading-other-machines) names, the library that closes finished workers' windows, which runs the three named below, and the daily updates and the message checks, which each put their own check on the watcher and take it off again with the two commands upstream has for that.
   Beyond the standard tools they run `git`, `jq` and `gh api`, the fleet command also runs `ssh` to ask another machine its one fixed question, and they source a few of upstream's libraries.
 - The lines Nexus adds to upstream's scripts run only Nexus's own scripts and functions.
   The line in the launch script runs inside a launch Firstmate has already begun: it can stop that launch and cannot begin one.
