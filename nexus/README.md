@@ -56,6 +56,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-working.sh`](bin/nexus-working.sh) | `nexus working`; run by the Protoss screen |
 | [`bin/nexus-board-lib.sh`](bin/nexus-board-lib.sh) | sourced for `bin/nexus_board.py`: types a line of the Observatory into the primary's chat |
 | [`bin/nexus_board.py`](bin/nexus_board.py) | run by `nexus board`: what the Observatory shows, and the lines it sends |
+| [`bin/nexus_board_messages.py`](bin/nexus_board_messages.py) | imported by `bin/nexus_board.py`: the tab with the messages, and its keys |
 | [`bin/nexus_screen.py`](bin/nexus_screen.py) | imported by `bin/nexus_board.py`: the terminal, its keys and the small pictures |
 | [`bin/nexus-cards-lib.sh`](bin/nexus-cards-lib.sh) | sourced by the cards and waiting commands, and asked by their Python modules |
 | [`bin/nexus_cards.py`](bin/nexus_cards.py) | run by the cards and waiting commands: the cards and what is done with them |

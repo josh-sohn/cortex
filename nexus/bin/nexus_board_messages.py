@@ -190,7 +190,7 @@ class Messages:
             return
         self.board.put_dialog("THE WHOLE CONVERSATION", NEXT, right=f"from {source_of(entry).title}",
                               rows=[("Reading it now…", None)], owner=About(entry, "conversation"))
-        self.board.work.run("conversation", lambda: self.store.conversation(entry["key"]))
+        self.board.work.run(f"conversation {entry['key']}", lambda: self.store.conversation(entry["key"]))
 
     def open_there(self, entry):
         link = sources.own_link(entry["link"], source_of(entry).HOST)
@@ -203,19 +203,23 @@ class Messages:
 
     def done(self, kind, result):
         """What came of something these keys started."""
-        dialog = self.board.dialog
-        self.changing -= kind.startswith("changed")
-        if kind.endswith(" failed"):
-            words = f"That did not work: {result}"
-            if kind == "conversation failed" and dialog and isinstance(dialog.owner, About) and dialog.owner.shows == "conversation":
+        dialog, (kind, *about) = self.board.dialog, kind.split(" ")
+        self.changing -= kind == "changed"
+        words = f"That did not work: {result}" if "failed" in about else ""
+        if kind == "conversation":
+            # It may come when he is somewhere else already, or at the conversation of another message.
+            owner = dialog.owner if dialog and isinstance(dialog.owner, About) else None
+            if not owner or owner.shows != "conversation" or owner.entry["key"] != about[0]:
+                return
+            if words:
                 dialog.rows = [(words, None)]
-            else:
-                self.board.tell(words)
-        elif kind == "conversation" and dialog and isinstance(dialog.owner, About) and dialog.owner.shows == "conversation":
+                return
             dialog.rows = [row for who, when, words in result for row in
                            ((words or "(no words)", " ".join(filter(None, (who, local(when))))), ("", None))]
             # The newest is what he wants to see first.
             dialog.scroll = 10**6
+        elif words:
+            self.board.tell(words)
 
     # Drawing.
 

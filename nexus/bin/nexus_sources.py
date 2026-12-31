@@ -26,7 +26,9 @@ import urllib.parse
 
 from nexus_reader import Stopped
 
-# The most calls one search may take when its answer comes in pages.
+# The most calls one search may take when its answer comes in pages. Slack's searches take one: they
+# start with the oldest message, so the next check goes on where one ended, and a session that turns
+# pages pays for everything it already read again with each one.
 PAGES = 5
 UTC = datetime.timezone.utc
 
@@ -38,7 +40,6 @@ class Search:
     page: str = ""       # the argument that asks for the next page
     finds: str = "all"   # "own": what the owner wrote; "tags": where the owner is named
     pages: list = dataclasses.field(default_factory=list)
-    is_whole: bool = True
 
 
 @dataclasses.dataclass
@@ -58,7 +59,9 @@ class Reading:
     messages: list
     own: list
     until: datetime.datetime
-    unread: int = 0      # messages without the form this file knows, and links that lead elsewhere
+    shown: set           # what the session may call a message, also one that is the owner's own or from before
+    strange: int = 0     # messages without the form this file knows, and links that lead elsewhere
+    has_more: bool = False
 
 
 def own_link(link, host):
@@ -145,13 +148,13 @@ class Slack:
         # The same form for each: a small model adds to one of them what only the others have.
         same = {"after": str(int(since.timestamp())), "before": str(int(until.timestamp())), "sort": "timestamp",
                 "sort_dir": "asc", "content_types": "messages", "include_context": False}
-        found = [Search(self.SEARCH, {**same, "filters": day, "channel_types": "im,mpim"}, "cursor"),
-                 Search(self.SEARCH, {**same, "filters": f"mentions:me {day}", "include_bots": True}, "cursor", "tags"),
-                 Search(self.SEARCH, {**same, "filters": f"from:me {day}"}, "cursor", "own"),
+        found = [Search(self.SEARCH, {**same, "filters": day, "channel_types": "im,mpim"}),
+                 Search(self.SEARCH, {**same, "filters": f"mentions:me {day}", "include_bots": True}, finds="tags"),
+                 Search(self.SEARCH, {**same, "filters": f"from:me {day}"}, finds="own"),
                  Search(self.SEARCH, {**same, "filters": " ".join([day, *(f"-in:#{name}" for name in left_out)]),
-                                      "channel_types": "public_channel,private_channel", "only_my_channels": True}, "cursor")]
+                                      "channel_types": "public_channel,private_channel", "only_my_channels": True})]
         if read:
-            found.append(Search(self.SEARCH, {**same, "filters": " ".join([day, *(f"in:#{name}" for name in read)])}, "cursor"))
+            found.append(Search(self.SEARCH, {**same, "filters": " ".join([day, *(f"in:#{name}" for name in read)])}))
         return found
 
     def results(self, text):
@@ -180,11 +183,11 @@ class Slack:
         return found, len(blocks) - 1 - len(found), "cursor" in str(page.get("pagination_info") or "").lower()
 
     def read(self, found, since, until):
-        messages, own, own_authors, unread = {}, [], set(), 0
+        messages, own, own_authors, shown, strange, is_part = {}, [], set(), set(), 0, False
         for search in sorted(found, key=lambda each: each.finds != "own"):
-            for text in search.pages:
-                results, strange, has_more = self.results(text)
-                unread += strange
+            for text in search.pages[:1]:
+                results, without_form, has_more = self.results(text)
+                strange += without_form
                 for channel, author, moment, link, words, is_program in results:
                     good = own_link(link, self.HOST)
                     thread = re.search(r"[?&]thread_ts=(\d+\.\d+)", good)
@@ -193,6 +196,7 @@ class Slack:
                     message = Message(f"{channel[2]}/{moment}", place, from_epoch(moment), author[1].strip(),
                                       "a direct message" if channel[2].startswith("D") else "a group conversation" if is_direct
                                       else channel[1], words, good)
+                    shown.add(message.ref)
                     if search.finds == "own":
                         own_authors.add(author[2])
                         own.append(message)
@@ -201,13 +205,12 @@ class Slack:
                     is_heard = is_direct or search.finds == "tags" or not is_program
                     if author[2] in own_authors or not is_heard or not since < message.at <= until:
                         continue
-                    unread += message.ref not in messages and not good
+                    strange += message.ref not in messages and not good
                     messages.setdefault(message.ref, message)
-            search.is_whole = not has_more
-            if has_more and search.finds != "own":
-                # Oldest first, so what was read ends here, and the next check goes on from it.
-                until = min(until, from_epoch(results[-1][2]))
-        return Reading([each for each in messages.values() if each.at <= until], own, until, unread)
+                if has_more:
+                    # Oldest first, so what was read ends here, and the next check goes on from it.
+                    until, is_part = min(until, from_epoch(results[-1][2])), True
+        return Reading([each for each in messages.values() if each.at <= until], own, until, shown, strange, is_part)
 
     def conversation(self, place):
         _, channel, *thread = place.split(":")
@@ -246,24 +249,24 @@ class Gmail:
                        "pageToken", "own")]
 
     def read(self, found, since, until):
-        newest, own = {}, []
+        newest, own, shown = {}, [], set()
         for search in found:
             for text in search.pages:
                 page = as_json(text)
                 for thread in page.get("threads") or []:
                     for mail in thread.get("messages") or []:
                         message = self.message(thread, mail)
+                        shown.add(message.ref)
                         if message.is_own:
                             own.append(message)
                         elif search.finds != "own" and since < message.at <= until:
                             before = newest.get(message.place)
                             if not before or before.at < message.at:
                                 newest[message.place] = message
-            search.is_whole = "nextPageToken" not in page
             # Newest first, so nothing says how far back a part of the pages reaches.
-            if not search.is_whole and search.finds != "own":
+            if "nextPageToken" in page and search.finds != "own":
                 raise Stopped("calls")
-        return Reading(list(newest.values()), own, until, sum(not message.link for message in newest.values()))
+        return Reading(list(newest.values()), own, until, shown, sum(not message.link for message in newest.values()))
 
     def message(self, thread, mail):
         try:
@@ -291,7 +294,7 @@ class Gmail:
 
 class Linear:
     id, title, minutes = "linear", "Linear", 120
-    ref_words = "the id of the notification"
+    ref_words = "the whole id of the notification"
     HOST = "linear.app"
     COMMENT = {"createdAt": True, "author": True, "body": True}
     WAITING = 10
@@ -312,7 +315,7 @@ class Linear:
             "selectByType": {"Issue": {"identifier": True, "title": True, "comments": {"select": comment}}}}, finds=finds)
 
     def read(self, found, since, until):
-        messages = []
+        messages, shown = [], set()
         for text in found[0].pages:
             page = as_json(text)
             for each in page.get("notifications") or []:
@@ -320,6 +323,7 @@ class Linear:
                     moment, ref, link = from_iso(each["createdAt"]), str(each["id"]), own_link(str(each["url"]), self.HOST)
                 except (KeyError, TypeError, ValueError):
                     raise Stopped("answer") from None
+                shown.add(ref)
                 if not since < moment <= until:
                     continue
                 issue = re.search(r"/issue/([A-Z0-9]+-\d+)", link)
@@ -331,7 +335,7 @@ class Linear:
             raise Stopped("answer")
         if page["page"].get("hasMore"):
             raise Stopped("calls")
-        return Reading(messages, self.own(found[1:]), until, sum(not message.link for message in messages))
+        return Reading(messages, self.own(found[1:]), until, shown, sum(not message.link for message in messages))
 
     def own(self, found):
         if not found:

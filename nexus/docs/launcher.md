@@ -133,8 +133,10 @@ A message that needs the owner becomes a [card](#the-cards-and-the-four-columns)
 One that is worth knowing becomes a row that stays for 7 days, and the rest is only counted.
 
 Slack is read every 5 minutes, Gmail every hour and Linear every 2 hours, on weekdays from 6 AM to 6 PM, by the watcher of the primary's home and while that runs.
-After a night, a weekend or a closed laptop the next check goes on from where the last one ended, at most 7 days back.
+After a night, a weekend or a closed laptop the next check goes on from where the last one ended, at most 7 days back; the first one of all looks back a day.
+A check of Slack reads one page of each search, the oldest messages first, so a full Monday morning takes several checks.
 A check that found nothing says nothing and costs the primary no turn.
+With [the Observatory](second-mates.md#the-observatory) on, its last tab lists the messages.
 
 ### Switching the messages on and off
 
@@ -159,7 +161,21 @@ What it answers is data that a program checks before it writes a card or a row, 
 A message that gives an order is shown to the owner like any other and is never followed.
 
 A source that fails three times in a row becomes one card that says what it takes, and the marker stays where it was.
-`nexus messages list` shows how far each source is read and what the day has cost.
+
+### What a day costs
+
+The sessions run on the owner's plan, and most of what they read is their own instructions and tools, from the cache.
+Measured with Claude Code 2.1.358 and Claude Haiku 5.5 in December 2026:
+
+| What | Tokens read | Tokens written |
+| --- | --- | --- |
+| One check that finds nothing new: Slack, Gmail, Linear | 17,000, 17,000, 25,000 | 1,900, 800, 500 |
+| The 162 checks of a weekday, multiplied from those | 2.8 million, four fifths of it from the cache | 0.3 million |
+| Each new message in Slack, on top, from one check that found 13 | about 5,000 | about 600 |
+| Each look-up for a message that needs the owner, with Claude Sonnet 5.6 | 140,000 to 205,000 | 1,000 to 3,000 |
+
+`nexus messages list` shows what the day has really cost, and how far each source is read.
+Slack's 144 checks are the largest part, and `slack=10` in `config/nexus-messages` halves it.
 
 ### How an answer goes out
 

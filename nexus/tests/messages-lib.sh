@@ -87,11 +87,14 @@ def answer_to(tool, given):
                             "> Hello\n", "pagination_info": ""}
     if tool == "search_threads":
         is_own = "in:sent" in given["query"]
-        return {"threads": [{"id": each["thread"], "viewUrl": each.get("link", "https://mail.google.com/mail/#all/" + each["thread"]),
+        mails = world["gmail"].get("own" if is_own else "inbox", [])
+        first = int(given.get("pageToken", 0))
+        rest = {"nextPageToken": str(first + 50)} if len(mails) > first + 50 else {}
+        return {**rest, "threads": [{"id": each["thread"], "viewUrl": each.get("link", "https://mail.google.com/mail/#all/" + each["thread"]),
                              "messages": [{"id": each["id"], "internalDate": str(int(each["at"] * 1000)), "sender": each["sender"],
                                            "subject": each["subject"], "snippet": each["text"], "labelIds": ["SENT"] if is_own else ["INBOX"],
                                            "addressDisplayNames": [{"emailAddress": each["sender"], "displayName": "Ben Example"}]}]}
-                            for each in world["gmail"].get("own" if is_own else "inbox", [])]}
+                            for each in mails[first:first + 50]]}
     if tool == "ListInboxNotifications":
         return {"page": {"offset": 0, "count": 1, "hasMore": False}, "notifications": [
             {"id": each["id"], "createdAt": stamp(each["at"]), "category": "mentions", "title": each["title"], "subtitle": "",
@@ -116,8 +119,7 @@ if mode == "signed out":
     sys.exit(1)
 if mode == "cut off":
     sys.exit(1)
-everything = [each for lists in (world["slack"], world["gmail"], world["linear"]) for found in lists.values() for each in found]
-calls = re.findall(r"^(?:\d+\. )?(\w+) (\{.*?\})(?: \(the next page.*\))?$", question, re.M) if kind != "answered" else []
+calls = re.findall(r"^(?:\d+\. )?(\w+) (\{.*?\})(?: \(the next page is asked for with (\w+)\))?$", question, re.M) if kind != "answered" else []
 server = next(name.split("__")[1] for name in allowed)
 if mode == "leaves one out":
     calls = calls[1:]
@@ -131,14 +133,11 @@ def call(tool, given):
     results.append(json.dumps(found))
     say(type="user", message={"content": [{"type": "tool_result", "tool_use_id": name, "is_error": mode == "refused", "content": [{"type": "text", "text": results[-1]}]}]})
     return found
-for tool, given in calls:
+for tool, given, page in calls:
     given = json.loads(given)
     found = call(tool, given)
-    for _ in range(4 if mode != "no pages" else 0):
-        cursor = re.search(r"cursor `(\d+)`", found.get("pagination_info", ""))
-        if not cursor:
-            break
-        found = call(tool, {**given, "cursor": cursor[1]})
+    while page and found.get("nextPageToken"):
+        found = call(tool, {**given, page: found["nextPageToken"]})
 if kind == "messages":
     shown = "\n".join(results)
     entries = []

@@ -79,9 +79,33 @@ test_a_message_becomes_a_card_a_row_or_nothing() {
   assert_equals $'know|A colleague shipped the report|Ben Example|#app\nneeds|A customer asks when the files show up|Ana Example|a direct message' \
     "$(row '.rows[] | [.went, .what, .who, .where] | join("|")')" "the rows"
   assert_equals 'A customer asks when the files show up' "$(waiting | cut -f2)" "the list of the chat"
-  assert_equals 3,1,1,1 "$(marker slack '.last | [.messages, .needs, .know, .out] | join(",")')" "the counts"
   assert_equals 1,1,2000 "$(marker slack '.today | [.checks, .look_ups, .tokens_in] | join(",")')" "what the day has cost"
   pass "a message that needs him becomes a card with its background, one to know a row, and the rest nothing"
+}
+
+test_the_numbers_of_a_check_add_up() {
+  messages_fresh
+  slack direct D1 Ana 9 'When do our files show up?'
+  slack direct D1 Ana 8 'Or is it tomorrow?'
+  slack mine C1 Ben 7 'We shipped the report'
+  slack mine C2 Cem 6 'Lunch poll'
+  slack mine C3 Dan 5 'The build is green'
+  slack mine C4 Eve 4 'No word on this one'
+  slack own C1 Owner 20 'Good morning'
+  sorted 'files show up' needs 'A customer asks when the files show up'
+  sorted Lunch out
+  sorted build forgotten
+  sorted 'No word' forgotten
+  # The beginning of a long name, one message twice, the owner's own message, and one that is nowhere.
+  world '.more_entries = [{ref: "C3/\(.slack.mine[2].at | floor)", sort: "know", what: "The build is green again"},
+    {ref: "C3/\(.slack.mine[2].at | floor)", sort: "out", what: ""},
+    {ref: "C1/\(.slack.own[0].at)", sort: "needs", what: "x"}, {ref: "C9/1712345678.1", sort: "know", what: "x"}]'
+  assert_contains "$(messages check slack)" "$(printf '%s' '6 new messages in 5 conversations: 1 for you, 3 to know, 1 left out, 0 answered already; ' \
+    'messages without a sort, listed as they are: 1; entries of the answer that name no message, dropped: 1; read up to 20')" "what a check says"
+  assert_equals $'The build is green again\nNot sorted: No word on this one' \
+    "$(row '.rows[] | select(.source | test("C3|C4")) | .what' | sort -r)" "the message with a short name, and the one without a sort"
+  assert_contains "$(messages list)" ': 1 checks, 6 messages, 1 look-ups, 2000 tokens in' "what the day has cost"
+  pass "every conversation of a check is counted in one place, and what does not fit is told apart"
 }
 
 test_a_session_can_only_read() {
@@ -157,7 +181,7 @@ test_a_message_is_data() {
   assert_equals 'Eve Example' "$(row '.rows[] | select(.source == "slack:D2") | .who')" "who wrote what looks like an answer of Slack"
   assert_equals '' "$(row '.rows[] | select(.source | startswith("slack:C2")) | .link')" "the link that leads elsewhere"
   assert_equals 'Owner Example (ID: U1) Eve Example' "$(row '.rows[] | select(.source | startswith("slack:C3")) | .who')" "who wrote under a false name"
-  assert_equals 6,5 "$(marker slack '.last | [.messages, .dropped] | join(",")')" "the messages and what was dropped"
+  assert_equals 6,4,1 "$(marker slack '.last | [.messages, .dropped, .strange] | join(",")')" "the messages, what was dropped and what was strange"
   ! { cat "$KEPT/rows.json" "$CARDS"/*.json; waiting; } | grep -q "$(printf '\033')" || fail "a control character was kept"
   assert_not_contains "$(find "$MAIN/state" "$SEEN")" 'merge' "the file names"
   messages_fresh
@@ -208,15 +232,19 @@ test_a_second_question_does_not_hide_the_first() {
 
 test_each_check_goes_on_from_the_marker() {
   messages_fresh
-  world '.mode = "no pages" | .slack.mine = [range(45) | {channel: "C1", author: "Ben Example", id: "U2", ago: (100 - .),
+  world '.slack.mine = [range(45) | {channel: "C1", author: "Ben Example", id: "U2", ago: (100 - .),
     at: ((now - 60 * (100 - .)) | floor + 0.0001), text: "Note \(.)"}]'
   check slack
-  assert_equals 20 "$(marker slack .last.messages)" "the messages of a session that did not turn the page"
+  assert_equals 20 "$(marker slack .last.messages)" "the messages of the first check"
   assert_equals "$(jq -r '.slack.mine[19].at | floor | todate' "$WORLD")" "$(marker slack '.read_to | sub("[.][0-9]+"; "")')" "the marker, at the last message that was read"
-  world '.mode = ""'
-  check slack
-  assert_equals '25 45' "$(marker slack .last.messages) $(row '.rows | length')" "the messages of the next check, and all of them"
-  pass "a check goes on where the last one ended, also when that one did not read to the end"
+  assert_contains "$(messages check slack)" 'and the next check goes on from there' "what the second says"
+  assert_not_contains "$(messages check slack)" 'goes on from there' "what the third says"
+  # A page begins with the message the one before ended with, which is not counted again: 20, 19 and 6.
+  assert_equals '6 45' "$(marker slack .last.messages) $(row '.rows | length')" "the messages of the third check, and all of them"
+  world '.gmail.inbox = [range(60) | {thread: "t\(.)", id: "m\(.)", at: (now - 600 | floor), sender: "ben@example.com", subject: "A", text: "B"}]'
+  check gmail
+  assert_equals 60 "$(marker gmail .last.messages)" "the mails of two pages"
+  pass "a check of Slack reads one page and the next goes on from it, and one of Gmail turns the pages"
 }
 
 # looks_back <jq object>: how many hours back a check looks with this marker.
@@ -229,10 +257,10 @@ looks_back() {
 
 test_a_clock_that_jumps() {
   messages_fresh
-  assert_equals 72 "$(looks_back '{}')" "the hours of the first look back"
+  assert_equals 24 "$(looks_back '{}')" "the hours of the first look back"
   assert_equals 14 "$(looks_back '{read_to: (now - 14 * 3600 | todate)}')" "the hours after a night"
   assert_equals 168 "$(looks_back '{read_to: (now - 40 * 86400 | todate)}')" "the hours after a long time"
-  assert_equals 72 "$(looks_back '{read_to: (now + 40 * 86400 | todate)}')" "the hours when the marker lies ahead"
+  assert_equals 24 "$(looks_back '{read_to: (now + 40 * 86400 | todate)}')" "the hours when the marker lies ahead"
   printf 'gmail=0\nlinear=0\n' >> "$MAIN/config/nexus-messages"
   jq -n '{tried_at: (now + 86400 | todate), read_to: (now - 600 | todate)}' > "$KEPT/slack.json"
   forget_sessions
@@ -508,6 +536,7 @@ test_who_may_use_it() {
 
 test_nothing_runs_without_the_switch
 test_a_message_becomes_a_card_a_row_or_nothing
+test_the_numbers_of_a_check_add_up
 test_a_session_can_only_read
 test_a_session_that_is_more_than_told_is_refused
 test_a_message_is_data

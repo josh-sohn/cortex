@@ -66,7 +66,7 @@ REASONS = {
 
 
 # The sessions that run now, by the id of their process group.
-RUNNING = set()
+RUNNING = {}
 
 
 class Stopped(Exception):
@@ -125,7 +125,7 @@ def run(words, folder, question, seconds):
             start_new_session=True, encoding="utf-8", errors="replace")
     except OSError:
         raise Stopped("missing") from None
-    RUNNING.add(session.pid)
+    RUNNING[session.pid] = os.path.dirname(folder)
     try:
         return session.communicate(question, timeout=seconds)[0]
     except subprocess.TimeoutExpired:
@@ -133,7 +133,7 @@ def run(words, folder, question, seconds):
     finally:
         end(session.pid)
         session.wait()
-        RUNNING.discard(session.pid)
+        RUNNING.pop(session.pid, None)
 
 
 def end(group):
@@ -141,11 +141,12 @@ def end(group):
         os.killpg(group, signal.SIGKILL)
 
 
-def stop():
+def stop(status):
     """Ends this process and every session it runs, at once."""
-    for group in list(RUNNING):
+    for group, folder in list(RUNNING.items()):
         end(group)
-    os._exit(1)
+        forget(folder)
+    os._exit(status)
 
 
 def events_of(printed):

@@ -120,6 +120,38 @@ test_the_conversation_and_the_link() {
   pass "the whole conversation is shown over the list or the card, and only a link to the source itself is opened"
 }
 
+test_a_conversation_that_is_still_read() {
+  local folder
+  fresh
+  PATH=$TMP_ROOT/bin:$PATH "${BOARD_PYTHON:-python3}" -B - "$ROOT/nexus/bin" "$MAIN" << 'PY' || fail "a conversation was shown for another message"
+import sys
+sys.path.insert(0, sys.argv[1])
+import nexus_board as board
+class Later(list):
+    def run(self, kind, action):
+        self.append(kind)
+work = Later()
+shown = board.Board(sys.argv[2], work, board.Memory(sys.argv[2]))
+shown.take(board.read(sys.argv[2]))
+for key in ("tab", "m", "escape", "down", "m"):
+    shown.handle("key" if len(key) > 1 else "text", key)
+words = lambda: "\n".join(shown.draw(173, 56).lines())
+shown.messages.done(work[0], [("Ana Example", "", "The first conversation")])
+shown.messages.done(work[0] + " failed", "Stopped")
+assert "Reading it now" in words() and "The first" not in words() and len(work) == 2
+shown.messages.done(work[1], [("Ben Example", "", "The second conversation")])
+assert "The second conversation" in words()
+PY
+  forget_sessions
+  world '.mode = "sleep is_read"'
+  drive 'see:needs you 1' key:tab 'see:lunch' key:m 'see:Reading it now' quiet:1 key:escape 'gone:THE WHOLE' key:q ended > /dev/null
+  folder=$(jq -r .folder "$SEEN"/*)
+  assert_contains "$folder" nexus-messages- "the folder of the session"
+  assert_absent "$(dirname "$folder")" "the folder of the session after the window closed"
+  ! pgrep -f "$TMP_ROOT/bin/claude" > /dev/null || fail "the session runs on after the window closed"
+  pass "a conversation that comes late is not shown for another message, and its session ends with the window"
+}
+
 test_an_answer_holds_no_word_of_the_message() {
   local sum key
   fresh
@@ -153,7 +185,7 @@ for count in (0, 3, 80):
                     shown.handle("key" if len(key) > 1 else "text", key)
                     shown.draw(columns, lines)
                 if keys[-1] == "m" and rows:
-                    shown.messages.done("conversation", [("Ana Example", "2026-01-02T03:04:05Z", "name " * 90)] * 30)
+                    shown.messages.done(f"conversation {shown.messages.chosen}", [("Ana Example", "2026-01-02T03:04:05Z", "name " * 90)] * 30)
                 drawn = list(shown.draw(columns, lines).lines())
                 assert len(drawn) == lines
                 for line in drawn:
@@ -168,5 +200,6 @@ test_the_tab_lists_what_was_read
 test_acknowledging_acts_at_once
 test_a_message_goes_to_another_place
 test_the_conversation_and_the_link
+test_a_conversation_that_is_still_read
 test_an_answer_holds_no_word_of_the_message
 test_every_size_can_be_drawn

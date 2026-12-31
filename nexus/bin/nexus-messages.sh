@@ -22,7 +22,8 @@
 #                 draft still starts with these characters; refuses otherwise
 #   arm, disarm   put the checks on the home's watcher, and take them off with
 #                 every row, marker and correction. Open cards stay
-#   check         one check now, whatever the time
+#   check         one check now, whatever the time, and the numbers of what it
+#                 found; each conversation is counted in one place
 #   tick          starts each check that is due and returns at once; run by the
 #                 watcher and silent
 #
@@ -39,8 +40,9 @@
 #
 # The clock is the home's watcher, which runs state/nexus-message-checks.check.sh
 # every 5 minutes; there is no process of its own. That name is not the
-# command's, because the cleanup of a task deletes the check of the task's name. A check is a short separate
-# session of Claude Code on the owner's plan that can only read:
+# command's, because the cleanup of a task deletes the check of the task's
+# name. A check is a short separate session of Claude Code on the owner's plan
+# that can only read:
 # nexus/bin/nexus_reader.py says how that is held, nexus/bin/nexus_messages.py
 # what is asked, taken and kept, and nexus/bin/nexus_sources.py what each
 # source is. A source that fails three times in a row becomes one card. Nothing

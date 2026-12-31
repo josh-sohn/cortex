@@ -993,7 +993,8 @@ class Work:
     def __init__(self, home, session, wake):
         self.home, self.session, self.wake = home, session, wake
         self.results = queue.Queue()
-        self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+        # More than the reading and two conversations, which take seconds, so that an answer never waits for them.
+        self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
         self.is_reading, self.next_read = False, 0
 
     def run(self, kind, action):
@@ -1077,10 +1078,12 @@ def main(arguments):
     command, home, *rest = arguments
     try:
         if command == "show":
-            show(home, rest[0])
+            # A signal that closes the window ends it the same way as a key.
+            with contextlib.suppress(SystemExit):
+                show(home, rest[0])
             # Nothing is on its way any more, and a reading that is must not hold the window open.
             sys.stdout.flush()
-            os._exit(0)
+            inbox.messages.reader.stop(0)
         elif command == "settings":
             sys.stdout.write(SETTINGS.lines(key_block(home)))
         elif command == "apply":
