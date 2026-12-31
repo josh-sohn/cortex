@@ -38,6 +38,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | Script | Reached as |
 | --- | --- |
 | [`bin/nexus`](bin/nexus) | `nexus`: the launcher |
+| [`bin/nexus-cards.sh`](bin/nexus-cards.sh) | `nexus cards` |
 | [`bin/nexus-doctor.sh`](bin/nexus-doctor.sh) | `nexus doctor` |
 | [`bin/nexus-fleet.sh`](bin/nexus-fleet.sh) | `nexus fleet` |
 | [`bin/nexus-fleet-gate.sh`](bin/nexus-fleet-gate.sh) | `nexus fleet-gate`; run by the SSH server as the forced command of the key another machine reads this one with |
@@ -51,6 +52,9 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-sync.sh`](bin/nexus-sync.sh) | `nexus sync` |
 | [`bin/nexus-waiting.sh`](bin/nexus-waiting.sh) | `nexus waiting` |
 | [`bin/nexus-working.sh`](bin/nexus-working.sh) | `nexus working`; run by the Protoss screen |
+| [`bin/nexus-cards-lib.sh`](bin/nexus-cards-lib.sh) | sourced by the cards and waiting commands, and asked by their Python modules |
+| [`bin/nexus_cards.py`](bin/nexus_cards.py) | run by the cards and waiting commands: the cards and what is done with them |
+| [`bin/nexus_columns.py`](bin/nexus_columns.py) | imported by `bin/nexus_cards.py`: what is next, working and awaiting merge, over every home |
 | [`bin/nexus-error-pause-lib.sh`](bin/nexus-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
 | [`bin/nexus-fleet-lib.sh`](bin/nexus-fleet-lib.sh) | sourced by the fleet and status commands, which read the machine list |
 | [`bin/nexus-herdr-labels-lib.sh`](bin/nexus-herdr-labels-lib.sh) | sourced by `bin/backends/herdr.sh` and the command that renames a workspace |
@@ -119,7 +123,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
 - [`docs/fleet.md`](docs/fleet.md): `nexus fleet status`, the read-only view of several machines, and the setup on each.
 - [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and how it is known.
-- [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor, the update command and the Protoss screen.
+- [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor, the update command, the Protoss screen and the cards.
 - [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
 - [`docs/pending.md`](docs/pending.md): the decisions, actions and checks that await publication, activation or approval, and the statements only a real run can confirm.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
