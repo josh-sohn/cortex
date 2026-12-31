@@ -44,17 +44,17 @@ test_the_windows_show_every_drawing() {
     assert_grep "$words" "$TMP_ROOT/plain" "$name: the window lacks its drawing"
   done <<'EOF'
 start|En taro Adun, Hierarch.
-idle|◈ NEXUS  GPT-6.2 Sol high   ◉ OBSERVATORY  ctrl+b a ◉   energy ▰▰▰▰▰▰▰▰▱▱ 84%
+idle|◈ NEXUS  GPT-6.2 Sol high   ◉ OBSERVATORY  ctrl+b a ◉   energy ▰▰▰▰▰▰▰▰▱▱ 84%   weekly limit 59% left, resets Fri
 idle|   The Khala is at peace
 idle-cards|⣾⠁⣴⢋⡉⢀⠈⣷   needs you 2
-low|energy ▰▱▱▱▱▱▱▱▱▱ 10%
+low|energy ▰▱▱▱▱▱▱▱▱▱ 10%   weekly limit 59% left
 alert|needs you  Send it as a PDF?
 working-crowded|· +4 more
 working-cards|── ⠋ Warping in ──
-working-draft|84%   Working...
+working-draft|59% left   Working...
 ended-cards-tiny|needs you 2
 EOF
-  pass "the stored windows show the picture, the model, the effort, the board, the energy, the psi orb with and without a card, the alert, the working word and its sign, the crowded list and the one row"
+  pass "the stored windows show the picture, the model, the effort, the board, the energy, the limits, the psi orb with and without a card, the alert, the working word and its sign, the crowded list and the one row"
 }
 
 # rows <capture> <text the first row holds> <how many>: some rows, without colors.

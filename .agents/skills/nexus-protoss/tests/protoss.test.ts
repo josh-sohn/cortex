@@ -51,6 +51,8 @@ type World = {
   /** What `nexus waiting list` prints, and when each watched path last changed. */
   waiting: { exitCode: number; stdout: string };
   times: Map<string, number>;
+  /** When any other path last changed. */
+  changedAt: (path: string) => number | undefined;
   /** What the prompt holds, what the corner said, and how full the chat is. */
   draft: string;
   toasts: string[];
@@ -67,6 +69,7 @@ function world(on: On, files: Record<string, string>, env: Record<string, string
     working: { exitCode: 0, stdout: "archons 6\nprobes 4\nobservers 1\n" },
     waiting: { exitCode: 0, stdout: "" },
     times: new Map(FOLDERS.map((path) => [path, 1])),
+    changedAt: () => undefined,
     draft: "",
     toasts: [],
     context: { tokens: 294_000, window: 1_000_000 },
@@ -90,7 +93,7 @@ function world(on: On, files: Record<string, string>, env: Record<string, string
   });
   on("fs.stat", async (_$, e) => {
     made.calls.push("stat");
-    const mtimeMs = made.times.get(e.path);
+    const mtimeMs = made.times.get(e.path) ?? made.changedAt(e.path);
     return mtimeMs === undefined ? { deny: `ENOENT: ${e.path}` } : { value: { kind: "dir" as const, size: 0, mtimeMs, isLink: false } };
   });
   on("process.run", async (_$, e) => {
@@ -298,6 +301,21 @@ describe("the status line", () => {
     expect(await line()).toBe(WEEKLY);
     made.rateLimits = [];
     expect(await line()).toBe(UP_TO_ENERGY);
+  });
+
+  test("takes a limit Claude Code has no reading of from the home's file, and only that one", async ($, on) => {
+    const LIMITS = "/state/nexus-limits.json";
+    const plan = { at: at(0), weekly: { percentUsed: 70, resetsAt: at(72) }, fiveHour: { percentUsed: 5 } };
+    const made = world(on, { ...ON, [LIMITS]: JSON.stringify({ schema: 1, providers: { claude: plan, codex: { ...plan, weekly: { percentUsed: 99 } } } }) });
+    made.changedAt = (path) => (path.endsWith(LIMITS) ? 1 : undefined);
+    const line = async () => textOf(await $.ui.render(statusLine()));
+    await $.session.start(START);
+    await made.clock.advance(3_000);
+    expect(await line()).toBe(FULL_ROW);
+    made.rateLimits = made.rateLimits.filter(({ kind }) => kind === "seven_day");
+    expect(await line()).toBe(`${WEEKLY}   5 hour limit 95% left`);
+    made.rateLimits = [];
+    expect(await line()).toBe(`${UP_TO_ENERGY}   weekly limit 30% left, resets Fri ${clock(72)}   5 hour limit 95% left`);
   });
 
   test("measures the energy to the point the chat compacts at, asked once for an answer, a model and a window", async ($, on) => {

@@ -48,6 +48,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-fleet.sh`](bin/nexus-fleet.sh) | `nexus fleet` |
 | [`bin/nexus-fleet-gate.sh`](bin/nexus-fleet-gate.sh) | `nexus fleet-gate`; run by the SSH server as the forced command of the key another machine reads this one with |
 | [`bin/nexus-herdr-labels.sh`](bin/nexus-herdr-labels.sh) | `nexus herdr-labels` |
+| [`bin/nexus-limits.sh`](bin/nexus-limits.sh) | `nexus limits`; run by the watcher of the primary's home once it is armed |
 | [`bin/nexus-messages.sh`](bin/nexus-messages.sh) | `nexus messages`; run by the watcher of the primary's home once it is armed |
 | [`bin/nexus-private.sh`](bin/nexus-private.sh) | `nexus private` |
 | [`bin/nexus-publish-check.sh`](bin/nexus-publish-check.sh) | `nexus publish-check` |

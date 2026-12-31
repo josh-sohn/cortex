@@ -10,7 +10,10 @@
 // The cards. `nexus waiting watched` names the paths that change when a card or a home does. A
 // look at their times every few seconds starts nothing; only a change has `nexus waiting list`
 // read the titles again.
-import { boardKeys, parseCards, parseCounts, THEME_WORD, type Card, type Counts } from "./nexus-protoss-screen.ts";
+//
+// The limits. nexus/bin/nexus-limits.sh writes state/nexus-limits.json on the watcher's rounds, and
+// says what is in it.
+import { boardKeys, limitsOf, parseCards, parseCounts, THEME_WORD, type Card, type Counts, type Limits, type Reading } from "./nexus-protoss-screen.ts";
 
 /** The variables the screen asks for. Each has a reader of its own, because Claude Code wants every name spelled out where it is read. */
 type Variable = "FM_TASK_ID" | "HOME" | "XDG_CONFIG_HOME" | "HERDR_CONFIG_PATH";
@@ -113,5 +116,41 @@ export class CardWatch {
   /** A turn began: no card is new any more. */
   turnBegan(): void {
     this.newIds = new Set();
+  }
+}
+
+/** How old a reading of the limits may be to be shown. */
+const LIMITS_OLD_MS = 30 * 60_000;
+
+function readingIn(said: unknown): Reading | undefined {
+  const { percentUsed, resetsAt } = (said ?? {}) as { percentUsed?: unknown; resetsAt?: unknown };
+  return typeof percentUsed === "number" ? { percentUsed, resetsAt: typeof resetsAt === "string" ? resetsAt : undefined } : undefined;
+}
+
+/** What the home's file says is left of the plans' limits. */
+export class LimitsWatch {
+  private plans: Record<string, { at?: unknown; weekly?: unknown; fiveHour?: unknown } | undefined> = {};
+  private changedAt: number | undefined;
+
+  /** Reads the file again when it changed, and says whether it did. One that cannot be read holds no limit. */
+  async refresh(host: Host): Promise<boolean> {
+    const path = `${host.home}/state/nexus-limits.json`;
+    const changedAt = await host.changedAt(path);
+    if (changedAt === this.changedAt) return false;
+    this.changedAt = changedAt;
+    try {
+      this.plans = JSON.parse((await host.read(path)) ?? "{}").providers ?? {};
+    } catch {
+      this.plans = {};
+    }
+    return true;
+  }
+
+  /** What is left of a plan, as quota-axi names it. Nothing for one without a reading, or with an old one. */
+  leftOf(plan: string | undefined, now: number): Limits {
+    const said = plan === undefined ? undefined : this.plans[plan];
+    const at = Date.parse(String(said?.at));
+    if (!(now - at < LIMITS_OLD_MS)) return {};
+    return limitsOf(readingIn(said?.weekly), readingIn(said?.fiveHour), now);
   }
 }

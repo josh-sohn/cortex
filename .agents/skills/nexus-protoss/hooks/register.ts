@@ -21,6 +21,7 @@ import {
   CARDS_EVERY_MS,
   CardWatch,
   isScreenOn,
+  LimitsWatch,
   readBoardKeys,
   readCounts,
   SCRIPT_TIMEOUT_MS,
@@ -38,6 +39,7 @@ let activation: Promise<boolean> | undefined;
 let palette: Palette = DARK;
 let counts: Counts = {};
 const watch = new CardWatch();
+const limitsFile = new LimitsWatch();
 let isReading = false;
 /** The cards the corner says now. */
 let inCorner: Card[] = [];
@@ -140,7 +142,9 @@ async function refreshCards($: EngineInterface): Promise<void> {
   if (isReading) return;
   isReading = true;
   try {
-    if (await watch.refresh(hostOf($))) $.ui.invalidate("ui.render");
+    const host = hostOf($);
+    const isNew = await Promise.all([watch.refresh(host), limitsFile.refresh(host)]);
+    if (isNew.includes(true)) $.ui.invalidate("ui.render");
     await sayNewCards($);
   } finally {
     isReading = false;
@@ -268,7 +272,8 @@ export const register: Register = (on) => {
     if (!(await isOn($))) return next(e);
     const model = modelName(await $.session.model());
     const now = await $.clock.now();
-    const limits = parseLimits((await $.session.usage()).rateLimits, now);
+    // Claude Code's own readings count, and the home's file stands in for one it does not have.
+    const limits = { ...limitsFile.leftOf("claude", now), ...parseLimits((await $.session.usage()).rateLimits, now) };
     const status = { model, effort: effortOf(header, model) ?? turnEffort, energy: await energyNow($), limits, board, running: e.props.isWorking && !isShownRunning ? RUNNING : undefined };
     return row($, e, statusRuns(status, e.props.columns, now));
   });

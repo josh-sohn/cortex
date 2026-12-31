@@ -26,6 +26,7 @@ import {
   CARDS_EVERY_MS,
   CardWatch,
   isScreenOn,
+  LimitsWatch,
   readBoardKeys,
   readCounts,
   SCRIPT_TIMEOUT_MS,
@@ -49,6 +50,8 @@ const WIDGET = "nexus-protoss";
 const RUNNING = "Working...";
 /** The free context below which Pi compacts, where its settings name no other. */
 const RESERVE_TOKENS = 16_384;
+/** The plan behind a provider of Pi's, as the file of the limits names it. A provider paid by use has none. */
+const PLANS: Readonly<Record<string, string>> = { "openai-codex": "codex", xai: "grok" };
 /** The part of the window's rows the place above the input may take. */
 const ROWS_SHARE = 4;
 /** The columns of an alert, and the fewest it is put beside the orb with. */
@@ -115,7 +118,9 @@ function energyNow(pi: ExtensionAPI, ctx: ExtensionContext): number {
 /** The screen of one session, from its start to its end. */
 class Screen {
   private readonly watch = new CardWatch();
+  private readonly limits = new LimitsWatch();
   private model = "";
+  private plan: string | undefined;
   private effort: string | undefined;
   private energy = 100;
   private board: string | undefined;
@@ -169,6 +174,7 @@ class Screen {
   /** Reads what the status line says of the session. */
   measure(ctx: ExtensionContext): void {
     this.model = ctx.model?.name || ctx.model?.id || "no model";
+    this.plan = PLANS[ctx.model?.provider ?? ""];
     this.effort = ctx.model?.reasoning && ctx.thinkingLevel !== "off" ? ctx.thinkingLevel : undefined;
     this.energy = energyNow(this.pi, ctx);
     this.redraw();
@@ -196,7 +202,8 @@ class Screen {
     if (this.isReading) return;
     this.isReading = true;
     try {
-      if (await this.watch.refresh(this.host)) this.redraw();
+      const isNew = await Promise.all([this.watch.refresh(this.host), this.limits.refresh(this.host)]);
+      if (isNew.includes(true)) this.redraw();
       this.sayNewCards();
     } finally {
       this.isReading = false;
@@ -219,8 +226,9 @@ class Screen {
 
   private statusRow(width: number, theme: Theme): string {
     const { model, effort, energy, board } = this;
-    const status = { model, effort, energy, limits: {}, board, running: this.isRunning ? RUNNING : undefined };
-    return rowText(statusRuns(status, width, Date.now()), paletteOf(theme), stylerOf(theme));
+    const now = Date.now();
+    const status = { model, effort, energy, limits: this.limits.leftOf(this.plan, now), board, running: this.isRunning ? RUNNING : undefined };
+    return rowText(statusRuns(status, width, now), paletteOf(theme), stylerOf(theme));
   }
 
   private needsRows(width: number, rows: number, theme: Theme): readonly string[] {

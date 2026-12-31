@@ -6,7 +6,7 @@ const lib = (name) => import(`../../.agents/skills/nexus-protoss/lib/nexus-proto
 const { NEXUS_PICTURES, ORB_COLUMNS, ORB_ROWS, orbPicture } = await lib("pictures");
 const { needsDrawing, startDrawing } = await lib("drawings");
 const { drawingRows, rowText } = await lib("terminal");
-const { CardWatch, isScreenOn, readBoardKeys, readCounts } = await lib("home");
+const { CardWatch, isScreenOn, LimitsWatch, readBoardKeys, readCounts } = await lib("home");
 const {
   alertRuns, AT_PEACE, boardKeys, DARK, energyOf, LIGHT, limitsOf, needsLines, needsRow, parseCards, parseCounts, resetDay, startLines, statusRuns,
   widthOf, workingWord,
@@ -230,6 +230,23 @@ await check("the board's keys are looked for where herdr reads its settings, and
   assert.equal(await keys({ "/me/.config/herdr/config.toml": HERDR }, { HOME: "/me" }), "ctrl+s a");
   assert.equal(await keys({ "/own.toml": HERDR }, { HERDR_CONFIG_PATH: "/own.toml", XDG_CONFIG_HOME: "/x" }), "ctrl+s a");
   assert.equal(await keys({ "/x/herdr/config.toml": HERDR, "config/nexus-board": undefined }, { XDG_CONFIG_HOME: "/x" }), undefined);
+});
+
+await check("the limits are the plan's own in the home's file, for half an hour, and none for a plan or a file that is not there or not right", async () => {
+  const weekly = { percentUsed: 38, resetsAt: at(72) };
+  const left = async (text, plan) => {
+    const limits = new LimitsWatch();
+    await limits.refresh(hostWith({ "state/nexus-limits.json": text }));
+    return limits.leftOf(plan, NOW);
+  };
+  const file = (codex) => JSON.stringify({ schema: 1, providers: { codex } });
+  assert.deepEqual(await left(file({ at: at(-0.4), weekly, fiveHour: { percentUsed: 20 } }), "codex"), { weekly: { left: 62, resetsAt: NOW + 72 * HOUR_MS }, fiveHour: { left: 80 } });
+  assert.deepEqual(await left(file({ at: at(-0.4), weekly: { percentUsed: "38" } }), "codex"), {});
+  assert.deepEqual(await left(file({ at: at(-0.5), weekly }), "codex"), {});
+  assert.deepEqual(await left(file({ weekly }), "codex"), {});
+  assert.deepEqual(await left(file({ at: at(0), weekly }), "grok"), {});
+  assert.deepEqual(await left(file({ at: at(0), weekly }), undefined), {});
+  for (const wrong of [undefined, "", "not json", "null", "[]", '{"providers":null}', '{"providers":{"codex":7}}']) assert.deepEqual(await left(wrong, "codex"), {}, wrong);
 });
 
 await check("a script that fails leaves out the counts, and the cards unread", async () => {

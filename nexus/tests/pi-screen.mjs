@@ -14,6 +14,14 @@ const NOW = Date.UTC(2026, 0, 6, 12);
 const ON = { "config/nexus-theme": "protoss\n" };
 const CARDS = "drive\tDrive sync tonight\nprs\t3 PRs to review\n";
 const HERDR = { "config/nexus-board": "", "herdr.toml": '# >>> nexus board\nkey = "prefix+a"\n# <<< nexus board\n' };
+const at = new Date(NOW).toISOString();
+const LIMITS = JSON.stringify({
+  schema: 1,
+  providers: {
+    codex: { at, weekly: { percentUsed: 41, resetsAt: "2026-01-09T12:00:00Z" }, fiveHour: { percentUsed: 12 } },
+    grok: { at, weekly: { percentUsed: 93 } },
+  },
+});
 const plain = (rows) => rows.map((row) => row.replaceAll(/\x1b\[[0-9;]*m/g, "").trimEnd());
 
 const startClock = () => mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: NOW });
@@ -96,6 +104,23 @@ await check("the status line has the model by its name, the effort, the Observat
   state.model = { provider: "local", id: "some-open-model", name: "", reasoning: false };
   await emit("model_select");
   assert.match(line(), /^◈ NEXUS {2}some-open-model {3}◉/);
+});
+
+await check("the weekly and the five hour limit are those of the plan behind the model, from the home's file, none of an old one, and follow the file", async () => {
+  const { see, state, emit, put } = await session({ "state/nexus-limits.json": LIMITS });
+  const line = () => see(180).split("\n").at(-1);
+  assert.match(line(), /energy ▰+ 100% {3}weekly limit 59% left, resets Fri 12:00 PM {3}5 hour limit 88% left$/);
+  state.model = { ...state.model, provider: "openrouter" };
+  await emit("model_select");
+  assert.match(line(), /energy ▰+ 100%$/);
+  state.model = { ...state.model, provider: "xai" };
+  await emit("model_select");
+  assert.match(line(), /weekly limit 7% left$/);
+  put("state/nexus-limits.json", LIMITS.replace("93", "95"));
+  pass(3_000);
+  await until("the new reading is shown", () => line().includes("weekly limit 5% left"));
+  const old = await session({ "state/nexus-limits.json": LIMITS.replaceAll(at, new Date(NOW - 31 * 60_000).toISOString()) });
+  assert.match(old.see(180), /energy ▰+ 100%$/);
 });
 
 await check("the energy follows Pi's settings: another reserve, one for this model alone, or no compaction at all", async () => {
@@ -220,7 +245,7 @@ const CHAT = ["\x1b[48;2;52;53;65m hello \x1b[0m", "", " Done, all is well.", ""
 
 async function windowOf(name, isOn) {
   const { cards = "", opens, isFresh = false, width = 120, appearance, draft = "", usage = { tokens: 40_000, contextWindow: 272_000 } } = SCENES[name];
-  const files = { ...HERDR, cards, ...(isOn ? {} : { "config/nexus-theme": "" }) };
+  const files = { ...HERDR, cards, "state/nexus-limits.json": LIMITS, ...(isOn ? {} : { "config/nexus-theme": "" }) };
   const pi = await session(files, { appearance, session: { usage: isFresh ? { ...usage, tokens: null } : usage, chat: isFresh ? [] : CHAT } });
   if (opens !== undefined && isOn) await pi.change(opens, "needs you 3");
   if (name.startsWith("working")) await pi.emit("agent_start");

@@ -95,6 +95,7 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
   A chat that never compacts by itself is measured to the end of its window.
   Then follows what is left of the account's weekly and five hour limits, as Claude Code read them with its last answer, also red under 20 percent.
   The weekly one says when it resets, by the time alone within a day of it; a limit without a reading, or whose reset has passed, is left out.
+  Before the first answer, or for a limit Claude Code has no reading of, [the home's file of the limits](#the-limits) is asked.
   In a home with `config/nexus-board` the board, the Observatory, stands after the model with the keys that open it.
   The keys are the ones in the block that the board adds to herdr's settings, read when the session starts or at `/reload-plugins`: one that is pressed alone, such as `opt + a`, or else the one after the prefix.
   A narrow window loses the five hour limit first, then the time of the reset, the effort, the day, the weekly limit, the bar, the energy, and the Observatory last.
@@ -132,7 +133,7 @@ With the same `config/nexus-theme`, a primary that runs on Pi shows the same pie
 ── ⠋ Consulting the Khala ───────────────────────────────────
 
 ─────────────────────────────────────────────────────────────
-◈ NEXUS  GPT-6.2 Sol high   ◉ OBSERVATORY  ctrl+b a ◉   energy ▰▰▰▰▰▰▰▱▱▱ 72%   Working...
+◈ NEXUS  GPT-6.2 Sol high   ◉ OBSERVATORY  ctrl+b a ◉   energy ▰▰▰▰▰▰▰▱▱▱ 72%   weekly limit 59% left   Working...
 ```
 
 What differs from Claude Code:
@@ -140,6 +141,7 @@ What differs from Claude Code:
 - The model has the name Pi gives it, whichever provider it is of, and its thinking level as its effort.
 - Energy ends where Pi compacts: at the window less the reserve in Pi's `compaction` settings, 16,384 tokens unless they say otherwise, for all models or for this one.
   With `compaction.enabled` off it is measured to the end of the window.
+- Pi knows no plan's limits, so they come from [the home's file](#the-limits) alone: ChatGPT's for a model of `openai-codex`, xAI's for one of `xai`, and none for a model that is paid by use or runs on this machine.
 - Pi writes its working word into the rule above the input.
   The status line says `Working...` while a run lasts, because the tools that read the window know a running turn on Pi by it, and Pi 1.12.0 itself no longer writes the three dots.
 - The alert stands at the right of the orb's first row, and in a narrow window in place of that row.
@@ -150,6 +152,16 @@ What differs from Claude Code:
 
 A session that is running follows a change of the setting at `/reload`.
 The extension is written against Pi 1.12.0, and no Pi has shown it yet; [harnesses](harnesses.md#the-protoss-screen-on-pi) says what is proved.
+
+### The limits
+
+[`nexus limits arm`](../bin/nexus-limits.sh) has the home's watcher read what is used of the Claude, ChatGPT and xAI plans' weekly and five hour limits at each of its rounds of checks, every five minutes, into one file, `state/nexus-limits.json`.
+Every screen reads that file, so all of them show the same numbers.
+A screen leaves out a plan that could not be read, and every reading older than half an hour, so with the watcher stopped the limits go from Pi's status line and never stand there wrong.
+
+The numbers come from `quota-axi`, with the sign-ins that are there and without renewing one; no model is asked.
+`nexus limits` shows what the file holds, and `nexus limits disarm` ends the readings and deletes it.
+Without it the Claude Code line shows its own readings, as it always does, and Pi's shows no limit.
 
 ## The cards and the four columns
 
