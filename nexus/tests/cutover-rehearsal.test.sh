@@ -1115,7 +1115,7 @@ test_the_board_is_switched_on_and_off() {
   with=("HERDR_SETTINGS=$settings" "PATH=$stand_in/bin:$PATH")
   step main board-on "${with[@]}"
   expect "on: exit $RC: $OUT" [ "$RC" -eq 0 ]
-  expect "herdr's settings have the key, for this home" grep -q "^command = .*FM_HOME=$home .*nexus-board.sh" "$settings"
+  expect "herdr's settings have the keys, for this home" grep -q "^command = .*FM_HOME=$home .*nexus-board.sh" "$settings"
   expect "the switch is there" [ -e "$home/config/nexus-board" ]
   step main board-off "${with[@]}"
   expect "off: exit $RC: $OUT" [ "$RC" -eq 0 ]
@@ -1123,7 +1123,7 @@ test_the_board_is_switched_on_and_off() {
   expect "herdr's settings are as they were" cmp -s "$settings.before" "$settings"
   expect "herdr read its settings each time and was asked nothing else" \
     [ "$(cat "$stand_in/calls")" = "$(printf 'server reload-config\nserver reload-config')" ]
-  finish "the page's two blocks switch the War Council on and off again, and herdr's settings are as they were"
+  finish "the page's two blocks switch the Observatory on and off again, and herdr's settings are as they were"
 }
 
 # --- maintenance and an upstream update, in a development copy ----------------

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# nexus_board.py - the War Council: the four columns over every home, an opened card with its background, and the one line an answer sends.
+# nexus_board.py - the Observatory: the four columns over every home, an opened card with its background, and the one line an answer sends.
 #
 # Run by nexus/bin/nexus-board.sh, whose header says how it is opened, switched
 # and set up. What is in a column is nexus_columns.py's to say and what a card
@@ -8,12 +8,12 @@
 #
 # What it can do is type one line into the primary's own chat, on a key
 # press in its window, through nexus-board-lib.sh:
-#   War Council: <title> [<key>] -> <option>                      an answer to a card
-#   War Council: <title> [<key>] -> <option>: "<own words>"       with words added
-#   War Council: <title> [<key>] -> own words: "<own words>"      with no option
-#   War Council: <title> [<key>] -> acknowledged                  a card from a message
-#   War Council: task [<task>] of <home> -> start now             a task in the queue
-#   War Council: new task for <home> -> "<own words>"
+#   Observatory: <title> [<key>] -> <option>                      an answer to a card
+#   Observatory: <title> [<key>] -> <option>: "<own words>"       with words added
+#   Observatory: <title> [<key>] -> own words: "<own words>"      with no option
+#   Observatory: <title> [<key>] -> acknowledged                  a card from a message
+#   Observatory: task [<task>] of <home> -> start now             a task in the queue
+#   Observatory: new task for <home> -> "<own words>"
 # An answer to a card with a draft ends in ` (draft <12 characters>)`, the start
 # of the SHA-256 of the exact draft that was shown. Nothing a message says is
 # ever part of a line; a card or task is named by its key.
@@ -65,8 +65,10 @@ NARROWEST_COLUMN = 26
 WIDEST_DIALOG = 94
 LABEL_COLUMNS = 16
 
-SETTINGS = Block("board", "the War Council's key")
-KEY_TAKEN = re.compile(r"^[^#\n]*[\"\x27]prefix\+a[\"\x27]", re.MULTILINE)
+# The prefix and then a, and at once with alt.
+HERDR_KEYS = ("prefix+a", "alt+a")
+SETTINGS = Block("board", "the Observatory's keys")
+KEY_TAKEN = re.compile(r"^[^#\n]*[\"\x27](prefix\+a|alt\+a)[\"\x27]", re.MULTILINE)
 PULL = re.compile(r"https?://[^/]+/[^/]+/([^/]+)/(?:pull|-/merge_requests)/([0-9]+)")
 
 BOARD_KEYS = [("← → ↑ ↓", "move"), ("enter", "open"), ("n", "new task"), ("a", "acknowledge"), ("tab", "one archon"),
@@ -78,7 +80,7 @@ ALL_KEYS = [
     ("a", "acknowledge a card that came from a message, so it leaves the list"),
     ("tab", "all archons, or one after the other"), ("p", "show or hide the parked tasks"),
     ("page up, page down", "read on in a long card"), ("mouse", "click a card, an option or an archon; the wheel moves in a column"),
-    ("esc or q", "close the card, and then the War Council")]
+    ("esc or q", "close the card, and then the Observatory; alt+a closes both at once")]
 # What each word of nexus_board_deliver means to the owner. The answer is kept for the first three.
 NOT_SENT = {
     "typing": "Not sent: your chat holds text you have not sent. Send or clear it there. Your answer is kept, so just press enter here again.",
@@ -375,10 +377,10 @@ class Board:
         """The line an enter would send, and in short what it says; or None while there is nothing to send."""
         dialog, words = self.dialog, " ".join(self.dialog.words.split())
         if dialog.owner == "new":
-            return (f'War Council: new task for {dialog.options[dialog.chosen]["label"]} -> "{words}"', words) if words else None
+            return (f'Observatory: new task for {dialog.options[dialog.chosen]["label"]} -> "{words}"', words) if words else None
         card, option = dialog.owner, dialog.option
         if card.column == 0:
-            of = f"War Council: task [{card.entry['task']}] of {self.display(card.home)}"
+            of = f"Observatory: task [{card.entry['task']}] of {self.display(card.home)}"
             return (f"{of} -> start now", "start now") if option["value"] == "start" else None
         if card.column != NEEDS_COLUMN or not (option or words):
             return None
@@ -386,7 +388,7 @@ class Board:
         said += f': "{words}"' if words else ""
         draft = card.entry["draft"]
         mark = f" (draft {hashlib.sha256(draft.encode()).hexdigest()[:12]})" if draft else ""
-        return f"War Council: {card.title} [{card.entry['key']}] -> {said}{mark}", said
+        return f"Observatory: {card.title} [{card.entry['key']}] -> {said}{mark}", said
 
     def send(self):
         """What enter does in an opened card."""
@@ -418,7 +420,7 @@ class Board:
             return
         if not self.dialog:
             self.open(card)
-        self.start(f"War Council: {card.title} [{card.entry['key']}] -> acknowledged", "acknowledged")
+        self.start(f"Observatory: {card.title} [{card.entry['key']}] -> acknowledged", "acknowledged")
 
     def start(self, line, said):
         self.sending = line, said
@@ -450,6 +452,8 @@ class Board:
     # Keys and clicks.
 
     def handle(self, kind, value):
+        # The key that opened it closes it as well.
+        value = "quit" if value == "alt a" else value
         if kind == "click":
             self.click(*value)
         elif kind == "wheel":
@@ -583,7 +587,7 @@ class Board:
             nexus_base.draw_nexus(canvas, 7, 8 * size, size)
             screen.points(2, top, canvas.points)
         x, y = (20, top + 2) if rows else (2, 0)
-        screen.text(x, y, "W A R   C O U N C I L", GOLD, bold=True)
+        screen.text(x, y, "O B S E R V A T O R Y", GOLD, bold=True)
         if self.reading:
             kinds = [entry["kind"] for entry in self.reading["working"]]
             probes = len(kinds) - kinds.count("scout")
@@ -984,8 +988,9 @@ def show(home, session):
 
 def key_block(home):
     command = shlex.join(["env", f"FM_HOME={home}", os.path.join(columns.BIN, "nexus-board.sh")])
-    return ["[[keys.command]]", 'key = "prefix+a"', 'type = "popup"', f"command = {json.dumps(command, ensure_ascii=False)}",
-            'description = "the War Council"', 'width = "100%"', 'height = "100%"']
+    return [line for key in HERDR_KEYS for line in (
+        "[[keys.command]]", f'key = "{key}"', 'type = "popup"', f"command = {json.dumps(command, ensure_ascii=False)}",
+        'description = "the Observatory"', 'width = "100%"', 'height = "100%"')]
 
 
 def main(arguments):
@@ -999,7 +1004,7 @@ def main(arguments):
         elif command == "settings":
             sys.stdout.write(SETTINGS.lines(key_block(home)))
         elif command == "apply":
-            SETTINGS.apply(rest[0], key_block(home), KEY_TAKEN, "uses prefix+a already")
+            SETTINGS.apply(rest[0], key_block(home), KEY_TAKEN, "uses prefix+a or alt+a already")
         elif command == "remove":
             SETTINGS.remove(rest[0])
     except SettingsError as error:

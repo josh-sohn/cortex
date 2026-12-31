@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# nexus_screen.py - the terminal under the War Council: a screen of colored cells, the keys and clicks it is sent, and the small fixed pictures.
+# nexus_screen.py - the terminal under the Observatory: a screen of colored cells, the keys and clicks it is sent, and the small fixed pictures.
 #
 # Imported by nexus/bin/nexus_board.py, which says what is on the screen. The
 # Nexus itself is drawn by nexus_base.py; the pictures here are fixed arrays.
@@ -239,6 +239,11 @@ class Terminal:
             if UNFINISHED.match(typed):
                 break
             sequence = SEQUENCE.match(typed)
+            if not sequence and typed[1].isprintable():
+                # A key with alt. It must not count as escape and then that key.
+                events += [("key", "alt " + typed[1])]
+                self.typed = typed[2:]
+                continue
             if not sequence:
                 events.append(("key", "escape"))
                 self.typed = typed[1:]

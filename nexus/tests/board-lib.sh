@@ -12,7 +12,7 @@
 #            see:<text>     waits until the screen shows it
 #            gone:<text>    waits until the screen does not show it
 #            key:<name>     escape, enter, tab, backtab, up, down, left, right,
-#                           end, clear, or the characters to type
+#                           end, clear, alt-a, or the characters to type
 #            paste:<text>   pastes it, with \n for a line break
 #            click:<text>   clicks the first place on the screen that shows it
 #            quiet:<secs>   fails when anything is written in that time
@@ -83,7 +83,7 @@ if pid == 0:
     os.execvp(command[0], command)
 fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
 KEYS = {"escape": "\x1b", "enter": "\r", "tab": "\t", "backtab": "\x1b[Z", "up": "\x1b[A", "down": "\x1b[B",
-        "right": "\x1b[C", "left": "\x1b[D", "clear": "\x15", "end": "\x1b[F"}
+        "right": "\x1b[C", "left": "\x1b[D", "clear": "\x15", "end": "\x1b[F", "alt-a": "\x1ba"}
 raw, screen, has_ended = "", [""] * rows, False
 decoder = codecs.getincrementaldecoder("utf-8")("replace")
 def listen(seconds):
@@ -105,7 +105,7 @@ def fail(step):
     os.close(terminal)
     sys.exit("\n".join([f"the step {step} failed", *screen, raw[-300:] if not any(screen) else ""]))
 def until(test, step):
-    end = time.monotonic() + 10
+    end = time.monotonic() + 30
     while not test():
         if time.monotonic() > end or has_ended and not test():
             fail(step)

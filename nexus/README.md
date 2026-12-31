@@ -38,7 +38,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | Script | Reached as |
 | --- | --- |
 | [`bin/nexus`](bin/nexus) | `nexus`: the launcher |
-| [`bin/nexus-board.sh`](bin/nexus-board.sh) | `nexus board`; run by herdr when the key of the War Council is pressed |
+| [`bin/nexus-board.sh`](bin/nexus-board.sh) | `nexus board`; run by herdr when a key of the Observatory is pressed |
 | [`bin/nexus-cards.sh`](bin/nexus-cards.sh) | `nexus cards` |
 | [`bin/nexus-doctor.sh`](bin/nexus-doctor.sh) | `nexus doctor` |
 | [`bin/nexus-fleet.sh`](bin/nexus-fleet.sh) | `nexus fleet` |
@@ -53,8 +53,8 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-sync.sh`](bin/nexus-sync.sh) | `nexus sync` |
 | [`bin/nexus-waiting.sh`](bin/nexus-waiting.sh) | `nexus waiting` |
 | [`bin/nexus-working.sh`](bin/nexus-working.sh) | `nexus working`; run by the Protoss screen |
-| [`bin/nexus-board-lib.sh`](bin/nexus-board-lib.sh) | sourced for `bin/nexus_board.py`: types a line of the War Council into the primary's chat |
-| [`bin/nexus_board.py`](bin/nexus_board.py) | run by `nexus board`: what the War Council shows, and the lines it sends |
+| [`bin/nexus-board-lib.sh`](bin/nexus-board-lib.sh) | sourced for `bin/nexus_board.py`: types a line of the Observatory into the primary's chat |
+| [`bin/nexus_board.py`](bin/nexus_board.py) | run by `nexus board`: what the Observatory shows, and the lines it sends |
 | [`bin/nexus_screen.py`](bin/nexus_screen.py) | imported by `bin/nexus_board.py`: the terminal, its keys and the small pictures |
 | [`bin/nexus-cards-lib.sh`](bin/nexus-cards-lib.sh) | sourced by the cards and waiting commands, and asked by their Python modules |
 | [`bin/nexus_cards.py`](bin/nexus_cards.py) | run by the cards and waiting commands: the cards and what is done with them |
@@ -136,7 +136,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`docs/quality-script.md`](docs/quality-script.md): the quality script's complete interface.
 - [`docs/quality-texts.md`](docs/quality-texts.md): the quality texts a worker reads.
 - [`docs/responsibilities.md`](docs/responsibilities.md): what Firstmate, Nexus, the quality practices and the validation pipeline each own, and which guarantees are enforced by code.
-- [`docs/second-mates.md`](docs/second-mates.md): what moves a second-mate home, what is done in each home, what never changes, the names herdr shows for the homes, herdr's sidebar, the War Council, and what to do with a home that lags, has diverged or is busy.
+- [`docs/second-mates.md`](docs/second-mates.md): what moves a second-mate home, what is done in each home, what never changes, the names herdr shows for the homes, herdr's sidebar, the Observatory, and what to do with a home that lags, has diverged or is busy.
 - [`docs/spawn-hook.md`](docs/spawn-hook.md): the launch hook that adds the quality section to a ship worker's instructions.
 - [`docs/status.md`](docs/status.md): `nexus status` and what each of its lines means.
 - [`docs/sync.md`](docs/sync.md): the upstream sync and how a person reviews an update.
