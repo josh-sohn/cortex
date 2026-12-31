@@ -104,7 +104,7 @@ if which == "upper":
     for entry in model["workspaces"]:
         tokens = entry.get("tokens") or {}
         if named(tokens):
-            print("%s, %s" % (named(tokens), tokens["nexus_counts"]))
+            print("%s %s %s" % (named(tokens), tokens["nexus_probes"], tokens["nexus_observers"]))
 else:
     listed = [pane for pane in model["panes"] if "nexus_order" in pane.get("tokens", {})]
     for pane in sorted(listed, key=lambda pane: pane["tokens"]["nexus_order"]):
@@ -118,7 +118,7 @@ else:
             print("%s, %s" % (named(tokens), tokens["nexus_home"]))
         for number in range(1, 5):
             if "nexus_own_%d" % number in tokens:
-                print("  " + tokens["nexus_own_%d" % number])
+                print("  " + tokens["nexus_own_%d" % number].replace("\u2800", " "))
 PY
 # upper and lower: what the two lists say, a line each, as "<state>=<name>, <rest>".
 upper() { python3 "$TMP_ROOT/lists.py" "$WORLD/model.json" upper; }
@@ -149,8 +149,8 @@ test_each_state() {
     printf '%s=%s, search\n' "$want" "$title" >> "$WORLD/want"
   done <<EOF
 working~In a turn~~working
-working~In a turn with an open request~paused [at=1]: $PR/9 waits for a review~working
-working~In a turn after it was blocked~blocked [at=1]: no access~working
+working~In a turn, request is open~paused [at=1]: $PR/9 waits for a review~working
+working~In a turn, was blocked~blocked [at=1]: no access~working
 working~Waits for its own job~paused [wait=job] [at=1]: the suite~idle
 idle~Between two turns~working [at=1]: on it~idle
 idle~Waits for a review~paused [at=1]: $PR/9 is open~idle
@@ -186,11 +186,11 @@ test_homes_and_their_counts() {
   mkdir "$WORLD/card/state/nexus-cards"
   echo '{"key": "a-question", "hold": ""}' > "$WORLD/card/state/nexus-cards/a-question.json"
   sync_well "the homes"
-  assert_equals "working=nexus, probes 1, observers 0
-working=archon-turn, probes 2, observers 1
-stuck=archon-form, probes 0, observers 0
-stuck=archon-gone, probes 0, observers 0
-stuck=archon-card, probes 1, observers 0" "$(upper)" "the upper list"
+  assert_equals "working=nexus - Probes 1 - Observers 0
+working=archon-turn - Probes 2 - Observers 1
+stuck=archon-form - Probes 0 - Observers 0
+stuck=archon-gone - Probes 0 - Observers 0
+stuck=archon-card - Probes 1 - Observers 0" "$(upper)" "the upper list"
   assert_contains "$(lower)" "idle=A job, card" "a task that the card does not name"
   pass "the upper list holds the primary and the second mates, each with its state and its open probes and observers"
 }
@@ -222,7 +222,7 @@ test_names() {
   task main no-title-here '' ''
   sync_well "the names"
   assert_equals "idle=The given name, nexus
-idle=A title that goes on for a good…, nexus
+idle=A title that goes on for a go…, nexus
 idle=no title here, nexus" "$(lower)" "the names"
   assert_equals 32 "$(jq '[.panes[].tokens.nexus_idle // empty | length] | unique | .[]' "$WORLD/model.json")" "the width of every name, so that the homes stand in one column"
   pass "a task is named by its given name, else by its title without the ticket id, and the names fill one column"
@@ -307,18 +307,18 @@ test_the_agents_a_task_runs_itself() {
   sync_well "with agents of their own"
   assert_equals "working=Died, nexus
 working=Few, nexus
-  - Second
-  - Third, with a name far longer than…
+    - Second
+    - Third, with a name far longer tha…
 working=Four, nexus
-  - Part 11
-  - Part 12
-  - Part 13
-  - Part 14
+    - Part 11
+    - Part 12
+    - Part 13
+    - Part 14
 working=Many, nexus
-  - Part 21
-  - Part 22
-  - Part 23
-  +2 more
+    - Part 21
+    - Part 22
+    - Part 23
+    +2 more
 working=None, nexus" "$(lower)" "the lines under the tasks"
   jq '.finished = true' "$folder/few/subagents/agent-b.meta.json" > "$WORLD/meta" && mv "$WORLD/meta" "$folder/few/subagents/agent-b.meta.json"
   sync_well "after one ended"
@@ -337,7 +337,7 @@ test_every_workspace_keeps_a_name() {
   rm -r "$WORLD/gone"
   assert_contains "$(sidebar sync; echo "exit $?")" "$WORLD/gone cannot be read"$'\n'"exit 0" "a home that is not there"
   assert_equals "nexus-base|nexus|archon-gone|my notes|└ probe-left-over · p:$MARK|└ probe-job · p:$MARK" "$(labels)" "the order of the workspaces"
-  assert_equals $'idle=nexus, probes 1, observers 0\nidle=archon-gone, probes 0, observers 0' "$(upper)" "the upper list"
+  assert_equals $'idle=nexus - Probes 1 - Observers 0\nidle=archon-gone - Probes 0 - Observers 0' "$(upper)" "the upper list"
   assert_equals "idle=The job, nexus" "$(lower)" "a task in a workspace of its own"
   assert_no_grep "report-metadata $own" "$WORLD/calls" "somebody's own workspace was told something"
   pass "the homes stand first, somebody's own workspace next and is left alone, and the workspaces of tasks last"
@@ -371,6 +371,41 @@ test_the_window_is_kept() {
   sync_well "with something else in the window"
   assert_no_grep "pane run" "$WORLD/calls" "something was typed over what runs in the window"
   pass "the window of the Nexus is made once, stands first, comes back after a restart or a close, and is left alone while in use"
+}
+
+test_the_window_of_the_probes() {
+  local probes
+  world probes
+  workspace nexus idle
+  workspace "my notes"
+  sync_well "without the setting"
+  assert_equals "nexus-base|nexus|my notes" "$(labels)" "the workspaces of a home whose tasks have windows of their own"
+  echo off > "$HOME_DIR/config/herdr-presentation-spaces"
+  OWN_WINDOW=1 task main old "Old" ''
+  sync_well "with tasks in tabs"
+  assert_equals "nexus-base|nexus|my notes|probes|└ probe-old · p:$MARK" "$(labels)" "the workspaces with the window of the probes"
+  probes=$(jq -c '[.tabs[] | select(.workspace_id == "probes") | .label]' "$WORLD/model.json")
+  assert_equals '["nexus"]' "$probes" "the tab that keeps the window"
+  assert_contains "$(jq -r .probes_run "$WORLD/model.json")" nexus_base.py "what runs in that tab"
+  assert_equals null "$(jq -c '.workspaces[] | select(.label == "probes") | .tokens' "$WORLD/model.json")" "the tokens of the window, whose own name is shown"
+  # A task of the primary opened there, as a launch has it, and herdr restarted.
+  ID=probes
+  tab fm-new idle
+  record main new ship
+  model 'del(.probes_run)'
+  sync_well "with a task in it"
+  assert_equals $'idle=new, nexus\nidle=Old, nexus' "$(lower)" "the lower list"
+  assert_contains "$(jq -r .probes_run "$WORLD/model.json")" nexus_base.py "what runs in the tab after a restart"
+  sidebar clear || fail "clear failed"
+  assert_equals "nexus|my notes|old probes|└ probe-old · p:$MARK" "$(labels)" "the workspaces after clear with a task in the window"
+  assert_equals '["fm-new"]' "$(jq -c '[.tabs[] | select(.workspace_id == "probes") | .label]' "$WORLD/model.json")" "the tabs left in it"
+  world probes-empty
+  echo off > "$HOME_DIR/config/herdr-presentation-spaces"
+  workspace nexus idle
+  sync_well "with no task"
+  sidebar clear || fail "clear failed"
+  assert_equals nexus "$(labels)" "the workspaces after clear without a task in the window"
+  pass "where tasks open in tabs, the window of the probes stands after everybody's workspaces with a tab of ours, and clear leaves the tasks in it alone under another name"
 }
 
 test_only_changes_are_reported() {
@@ -566,6 +601,7 @@ test_a_task_without_an_agent_is_still_shown
 test_the_agents_a_task_runs_itself
 test_every_workspace_keeps_a_name
 test_the_window_is_kept
+test_the_window_of_the_probes
 test_only_changes_are_reported
 test_the_window_draws_and_answers_clicks
 test_the_window_holds_any_number_of_homes

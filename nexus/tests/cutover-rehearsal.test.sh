@@ -1089,17 +1089,18 @@ test_the_sidebar_is_switched_on_and_off() {
   expect "on: exit $RC: $OUT" [ "$RC" -eq 0 ]
   expect "herdr's settings have the rows" grep -q '^\[ui.sidebar.spaces\]' "$settings"
   expect "new tasks open in tabs" [ "$(cat "$home/config/herdr-presentation-spaces")" = off ]
-  expect "herdr has the window of the Nexus" [ "$(jq -r '.workspaces[].label' "$stand_in/world/model.json")" = nexus-base ]
+  expect "herdr has the window of the Nexus and the one of the probes" \
+    [ "$(jq -r '[.workspaces[].label] | join(" ")' "$stand_in/world/model.json")" = "nexus-base probes" ]
   expect "herdr read its settings again, last" [ "$(tail -n 1 "$stand_in/world/calls")" = "server reload-config" ]
   step main sidebar-off "${with[@]}"
   expect "off: exit $RC: $OUT" [ "$RC" -eq 0 ]
   expect "the switch is gone" absent "$home/config/nexus-sidebar"
   expect "herdr's settings are as they were" cmp -s "$settings.before" "$settings"
-  expect "herdr has no window of the Nexus" [ "$(jq '.workspaces | length' "$stand_in/world/model.json")" -eq 0 ]
+  expect "herdr has neither window" [ "$(jq '.workspaces | length' "$stand_in/world/model.json")" -eq 0 ]
   expect "the home keeps no file of it" [ -z "$(find "$home/state" -name 'nexus-sidebar*' 2>/dev/null)" ]
   rm -f "$home/config/herdr-presentation-spaces"
   sidebar_stand_in_stop
-  finish "the page's two blocks switch the sidebar on and off again: the window comes and goes, and herdr's settings are as they were"
+  finish "the page's two blocks switch the sidebar on and off again: its windows come and go, and herdr's settings are as they were"
 }
 
 test_the_board_is_switched_on_and_off() {
