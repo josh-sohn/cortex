@@ -19,6 +19,8 @@ The variable `NEXUS_SYNC_FIRSTMATE_RECORD` names another Firstmate record to rea
 ## Where it runs
 
 It runs in a full clone of the Nexus repository, a primary home's under the [daily updates](daily-updates.md) or the scheduled workflow's checkout, and compares against that clone's local branch named by `nexus.branch`.
+With `--report`, as the two workflows run it, a run stops once its report is computed: it asks GitHub nothing, pushes nothing, and opens or changes no pull request, and its result line says so.
+Its report goes where [the report file](#the-report-file) says.
 With `--fresh`, as the daily updates run it, it fetches that branch by address into a temporary ref and compares against that, because a home's own branch is only as new as its last update.
 A shallow clone is refused, because the comparison needs the whole history.
 The clone's working tree, index, branches and configuration are never changed.
@@ -121,7 +123,7 @@ A folder renamed and edited in the same change shows as one removal and one addi
 When the variable `NEXUS_SYNC_REPORT` names a file, a run that computes a report also writes it there, replacing what the file held.
 The report is the pull request body: the Firstmate report, or the pstack proposal's body.
 It is written before any GitHub request or push, so a refused or failed pull request request still leaves the whole report in that file.
-A caller that cannot open pull requests, such as a workflow whose token GitHub refuses, can therefore still deliver the report; the two sync workflows append it to the failed run's summary ([workflows.md](workflows.md#when-a-run-fails)).
+The two sync workflows, which only report, put it into the run's summary ([workflows](workflows.md#who-opens-the-pull-request)).
 A run that computes no report, because nothing is new or because it failed earlier, leaves the file as it was, so a caller gives each run a fresh path.
 A file that cannot be written stops the run, with exit 1, before it asks GitHub anything or pushes anything.
 Without the variable, or with it empty, no file is written.

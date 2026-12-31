@@ -25,8 +25,7 @@ A registered check also makes the first turn of every session arm the watcher, s
 Without the switch nothing of this page happens.
 A switch created with `touch` alone has no registered check, and `nexus status` says so.
 
-Where the daily updates are on, the two sync workflows on GitHub are meant to be off.
-A pull request that a workflow opens has its checks held until a person approves them, while one opened from the home, under a person's own sign-in, has them run at once and in full; [workflows](workflows.md#who-opens-the-pull-request) has the reasons.
+The home opens the pull request under a person's own sign-in, because on the Nexus repository no workflow may; the two sync workflows on GitHub only report, and may be on or off beside this ([workflows](workflows.md#who-opens-the-pull-request)).
 
 `nexus status` shows the same record the notifications come from: the `last check`, `failed checks` and `schedule` lines of both upstreams, and the lines `axi tools`, `plugins` and `watched tools`.
 
@@ -37,10 +36,10 @@ The same news is not repeated while it stays the same, and a part that could not
 
 | The text says | Do |
 | --- | --- |
-| `the original's update is ready` | Read what it changes under `.github/workflows/`, then run the merge command it gives, which merges exactly the commit whose checks passed, and `updatenexus` for every home. When GitHub refuses because the original moved on, run `nexus daily-updates run firstmate`: it waits for the new commit's checks and says when they are green. |
+| `the original's update is ready` | Read what it changes under `.github/workflows/`, then run the merge command it gives and `updatenexus` for every home. The command merges exactly the commit whose checks passed, and holds `--admin` because the owner cannot approve their own pull request; under another sign-in the merge waits for the owner's approval instead ([who may merge](maintenance.md#who-may-merge)). When GitHub refuses because the original moved on, run `nexus daily-updates run firstmate`: it waits for the new commit's checks and says when they are green. |
 | `cannot be merged as it is` | Start a worker on [the conflict route](upstream-review.md#a-conflict). It names the files and the integration points in the way. |
 | `checks failed` | Open the runs it names. Start a worker when the failure is real; run a failed job again when it is not. |
-| `wait for approval` | A workflow opened the pull request, or GitHub asks for approval of the original's newest commit. Read the changes under `.github/workflows/`, approve the runs, and switch the workflows off. |
+| `wait for approval` | GitHub asks for approval of the original's newest commit. Read the changes under `.github/workflows/`, then approve the runs. |
 | `have not started` | Close the pull request and reopen it, which starts them. |
 | `several sync pull requests are open` | Close all but one. |
 | `pstack changed` | Start a worker on [a pstack proposal](upstream-review.md#a-pstack-proposal). |

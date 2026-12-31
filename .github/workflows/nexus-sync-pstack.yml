@@ -1,7 +1,7 @@
 # Nexus sync, pstack: once a day and on request, compare upstream's pstack
-# directory with the last detected one. When it changed, record the change
-# inventory on the branch sync/pstack of this repository and keep one proposal
-# pull request for it.
+# directory with the last detected one and, when it changed, write the change
+# inventory into the run's summary. It pushes nothing and opens no pull request:
+# only a person's own sign-in may, from a primary home each day or by hand.
 #
 # nexus/bin/nexus-sync.sh does the work, and nexus/docs/sync.md owns what it
 # reads, writes and guarantees. nexus/docs/workflows.md owns what this workflow
@@ -11,10 +11,10 @@
 # in any fork, the job is skipped and no runner starts. It shares nothing with
 # nexus-sync-firstmate.yml, so neither can stop or delay the other.
 #
-# Safety: the job may write one branch, sync/pstack, and uses no secret. It
-# checks out only this repository's default branch and runs only the script
-# from it. pstack is read as commit and tree hashes; no pstack file is
-# downloaded, checked out or executed.
+# Safety: the job can read this repository and write nothing, stores no
+# credential and uses no secret. It checks out only this repository's default
+# branch and runs only the script from it. pstack is read as commit and tree
+# hashes; no pstack file is downloaded, checked out or executed.
 name: Nexus sync - pstack
 run-name: "Nexus sync - pstack${{ vars.NEXUS_SYNC != 'on' && ' (off: repository variable NEXUS_SYNC is not on)' || '' }}"
 
@@ -27,7 +27,7 @@ on:
 # Nothing by default; the job below names the least it needs.
 permissions: {}
 
-# One run at a time, so two runs can never both push the proposal branch.
+# One run at a time: a run started by hand waits for the one under way.
 concurrency:
   group: nexus-sync-pstack
   cancel-in-progress: false
@@ -43,8 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     steps:
       # A scheduled run is always on the default branch. A run started by hand
       # from another branch would run that branch's code with this job's token.
@@ -57,20 +56,16 @@ jobs:
           echo "::error title=Nexus sync refused::Start this workflow from $DEFAULT_BRANCH, not from $GITHUB_REF_NAME: it reports on the default branch and runs only that branch's code."
           exit 1
 
-      # The built-in token stays available to git for this job only, so the
-      # script can push the one proposal branch. No later step runs anything
-      # but that script.
       - name: Check out the default branch with its full history
         id: checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Detect and report
         id: sync
         env:
-          GH_TOKEN: ${{ github.token }}
           SYNC_UPSTREAM: pstack
         run: |
           escape() {
@@ -100,7 +95,7 @@ jobs:
           err=$RUNNER_TEMP/nexus-sync-$SYNC_UPSTREAM.err
           report=$RUNNER_TEMP/nexus-sync-$SYNC_UPSTREAM.report.md
           status=0
-          NEXUS_SYNC_REPORT=$report bash nexus/bin/nexus-sync.sh "$SYNC_UPSTREAM" >"$out" 2>"$err" || status=$?
+          NEXUS_SYNC_REPORT=$report bash nexus/bin/nexus-sync.sh "$SYNC_UPSTREAM" --report >"$out" 2>"$err" || status=$?
           # Indented, so no line of the script's output can read as a workflow command.
           sed 's/^/  /' "$out"
           sed 's/^/  /' "$err" >&2
@@ -120,14 +115,12 @@ jobs:
               echo '```'
               echo
               echo 'What each failure means and what to do about it: nexus/docs/workflows.md, "When a run fails".'
-              # A run that failed after computing its report, such as one whose
-              # pull request GitHub refused, still delivers the report here.
-              if [ -s "$report" ]; then
-                echo
-                echo 'The report the run computed before it failed:'
-                echo
-                cat "$report"
-              fi
+            fi
+            if [ -s "$report" ]; then
+              echo
+              echo "The report, which \`nexus sync $SYNC_UPSTREAM\` run by a person puts into the pull request it opens:"
+              echo
+              cat "$report"
             fi
           } >>"$GITHUB_STEP_SUMMARY"
 

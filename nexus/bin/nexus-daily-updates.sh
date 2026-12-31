@@ -278,7 +278,7 @@ du_firstmate() {
   P_SEEN=$head
   case $DU_CHECKS in
     green)
-      du_news "ready $head" "the original's update is ready: $url merges cleanly, keeps every integration point and its checks are green; merge it with: gh pr merge $url --merge --match-head-commit $head, then run updatenexus"
+      du_news "ready $head" "the original's update is ready: $url merges cleanly, keeps every integration point and its checks are green; merge it from the owner's sign-in with: gh pr merge $url --merge --admin --match-head-commit $head, then run updatenexus"
       ;;
     red) du_news "red $(printf '%s' "$DU_RUNS" | sed 's| https://[^,]*||g')" "checks failed on the original's update $url: $DU_RUNS; start a worker on nexus/docs/upstream-review.md" ;;
     held) du_news "held $head" "the checks of the original's update $url wait for approval: read its changes under .github/workflows/, then approve the runs: $DU_RUNS" ;;

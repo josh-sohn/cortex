@@ -242,7 +242,7 @@ pstack_record() {
         {path: "skills/tdd/SKILL.md", blob: $tdd, local: ["nexus/quality/standard.md"]}]}'
 }
 
-# run_sync <subcommand> [--fresh]: runs the clone's copy of the script; leaves its
+# run_sync <subcommand> [--fresh] [--report]: runs the clone's copy of the script; leaves its
 # output in $W/<subcommand>.out and .err and its exit status in STATUS.
 run_sync() {
   FAKE_GH_DIR=$W/gh bash "$W/clone/nexus/bin/nexus-sync.sh" "$@" >"$W/$1.out" 2>"$W/$1.err"
@@ -821,6 +821,43 @@ expect "pstack, unwritable report: exit 1" status_is 1
 expect "pstack, unwritable report: one line" one_error_line pstack
 expect "nothing asked, nothing pushed, nothing changed" equal "$(n_calls):$(state)" "0:$before"
 finish automated "no report for nothing new, and a report that cannot be written stops the run first"
+
+# With --report, as the two workflows run it: the same report as the pull
+# request would carry, and nothing asked, pushed or changed, whether something
+# is new, nothing is, or a proposal is already waiting.
+world report-only
+for sub in firstmate pstack; do
+  NEXUS_SYNC_REPORT=$W/none.md run_sync "$sub" --report
+  expect "$sub, nothing new: exit 0" status_is 0
+  expect "$sub, nothing new: says so" contains "$W/$sub.out" "nothing new"
+done
+expect "nothing new: no report" test ! -e "$W/none.md"
+firstmate_commits 1
+pstack_change "add skill" 'mkdir -p pstack/skills/new-one && echo "# new" >pstack/skills/new-one/SKILL.md'
+before=$(state)
+for sub in firstmate pstack; do
+  NEXUS_SYNC_REPORT=$W/$sub-only.md run_sync "$sub" --report
+  expect "$sub: exit 0" status_is 0
+  expect "$sub: its line says that it only reported" contains "$W/$sub.out" "; report only, no pull request opened or changed"
+done
+expect "the result is in the line as well" contains "$W/firstmate.out" "1 new upstream commit "
+expect "and pstack's" contains "$W/pstack.out" "skills and principles 1 added, 0 removed, 0 renamed, 0 changed"
+expect "nothing asked, nothing pushed, nothing changed" equal "$(n_calls):$(state)" "0:$before"
+run_sync firstmate
+run_sync pstack
+expect "firstmate: the report is what the pull request then holds" \
+  equal "$(cat "$W/firstmate-only.md")" "$(body_of example:main)"
+expect "pstack: the report is what the proposal then holds" \
+  equal "$(cat "$W/pstack-only.md")" "$(body_of example:sync/pstack)"
+before=$(state)
+asked=$(n_calls)
+NEXUS_SYNC_REPORT=$W/pstack-again.md run_sync pstack --report --fresh
+expect "a waiting proposal: exit 0" status_is 0
+expect "a waiting proposal: named, and only reported" \
+  grep -q 'nothing new since the proposal at .*; report only, no pull request opened or changed$' "$W/pstack.out"
+expect "a waiting proposal: the same report" equal "$(cat "$W/pstack-again.md")" "$(cat "$W/pstack-only.md")"
+expect "a waiting proposal: nothing asked, pushed or changed" equal "$(n_calls):$(state)" "$asked:$before"
+finish "automated git, simulated GitHub" "--report delivers the report a pull request would hold, asks GitHub nothing and pushes nothing"
 
 world usage
 bash "$W/clone/nexus/bin/nexus-sync.sh" >/dev/null 2>&1

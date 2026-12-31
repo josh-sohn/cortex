@@ -29,6 +29,7 @@ Outside this folder Nexus owns:
 - the [Protoss screen](docs/launcher.md#the-protoss-screen), a mod for Claude Code: its [manifest](../.agents/skills/nexus-protoss/.claude-plugin/plugin.json), its [module list](../.agents/skills/nexus-protoss/hooks/hooks.json), the [module](../.agents/skills/nexus-protoss/hooks/register.ts), its [texts and widths](../.agents/skills/nexus-protoss/lib/nexus-protoss-screen.ts) and its [tests](../.agents/skills/nexus-protoss/tests/protoss.test.ts);
 - the [sidebar's clock](docs/second-mates.md#the-sidebar), a mod for Claude Code: its [manifest](../.agents/skills/nexus-sidebar/.claude-plugin/plugin.json), its [module list](../.agents/skills/nexus-sidebar/hooks/hooks.json), the [module](../.agents/skills/nexus-sidebar/hooks/register.ts) and its [tests](../.agents/skills/nexus-sidebar/tests/sidebar.test.ts);
 - the three GitHub workflows [`.github/workflows/nexus-ci.yml`](../.github/workflows/nexus-ci.yml), [`.github/workflows/nexus-sync-firstmate.yml`](../.github/workflows/nexus-sync-firstmate.yml) and [`.github/workflows/nexus-sync-pstack.yml`](../.github/workflows/nexus-sync-pstack.yml), described in [workflows](docs/workflows.md);
+- [`.github/CODEOWNERS`](../.github/CODEOWNERS), the one line that names who approves a change; see [who may merge](docs/maintenance.md#who-may-merge);
 - [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), the license of the material Nexus adapts.
 
 ## Scripts
@@ -128,7 +129,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`docs/fleet.md`](docs/fleet.md): `nexus fleet status`, the read-only view of several machines, and the setup on each.
 - [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and how it is known.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor, the update command, the Protoss screen and the cards.
-- [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
+- [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, who may merge and how that rule is set, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
 - [`docs/pending.md`](docs/pending.md): the decisions, actions and checks that await publication, activation or approval, and the statements only a real run can confirm.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.

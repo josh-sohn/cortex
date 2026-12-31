@@ -595,20 +595,15 @@ if [ "$PS_PR_N" = 1 ]; then
   fi
 fi
 
-st_variable
 if [ "$ST_DAILY" = yes ]; then
-  # The pull request a workflow opens has its checks held for approval, so
-  # where this home checks, the workflows are meant to be off.
-  st_daily_twice=
-  [ "$VAR_ON" != yes ] ||
-    st_daily_twice="; GitHub's workflow is on as well, and a pull request it opens has its checks held for approval: gh variable delete NEXUS_SYNC --repo $NEXUS_SLUG"
   st_daily_part firstmate
-  FM_SCHEDULE=$DP_SCHEDULE$st_daily_twice
+  FM_SCHEDULE=$DP_SCHEDULE
   FM_WF_RUNS_LAST=$DP_LAST FM_WF_RUNS_FAILED=$DP_FAILED FM_WF_RUNS_REASON=
   st_daily_part pstack
-  PS_SCHEDULE=$DP_SCHEDULE$st_daily_twice
+  PS_SCHEDULE=$DP_SCHEDULE
   PS_WF_RUNS_LAST=$DP_LAST PS_WF_RUNS_FAILED=$DP_FAILED PS_WF_RUNS_REASON=
 else
+  st_variable
   st_workflow firstmate nexus-sync-firstmate.yml
   FM_SCHEDULE=$(st_schedule_line nexus-sync-firstmate.yml)
   FM_WF_RUNS_LAST=$RUNS_LAST FM_WF_RUNS_FAILED=$RUNS_FAILED FM_WF_RUNS_REASON=$RUNS_REASON

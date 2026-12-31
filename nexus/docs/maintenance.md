@@ -1,9 +1,9 @@
 # Maintenance
 
 **Not yet run on any real installation.**
-The command block on this page marked as rehearsed has only been run by the rehearsal, [`nexus/tests/cutover-rehearsal.test.sh`](../tests/cutover-rehearsal.test.sh), in a disposable copy of the repository; the block that asks the hosted repository is not rehearsed and says so.
+The command block on this page marked as rehearsed has only been run by the rehearsal, [`nexus/tests/cutover-rehearsal.test.sh`](../tests/cutover-rehearsal.test.sh), in a disposable copy of the repository; the blocks that ask the hosted repository are not rehearsed and say so.
 
-This page is the recurring work of keeping a Nexus installation and its repository in order: what to read, how to add a part so the registries stay complete, what to check again when a tool changes version, and when to run the rehearsal again.
+This page is the recurring work of keeping a Nexus installation and its repository in order: what to read, who may merge, how to add a part so the registries stay complete, what to check again when a tool changes version, and when to run the rehearsal again.
 [Upstream review](upstream-review.md) is the page for an update from either upstream.
 
 ## The routine reading
@@ -36,6 +36,43 @@ Not rehearsed: most lines ask the hosted repository.
 The evidence is `nexus/tests/status.test.sh`, which checks every line against stand-in answers (simulated); the offline form, `nexus status --offline`, is rehearsed as the check after each [activation](activation.md#step-2-the-cutover) step.
 
 The doctor is the other routine reading and needs no network; `updatenexus` runs it before every update and stops on a failure.
+
+## Who may merge
+
+Nothing reaches `main` of the Nexus repository without its owner.
+[`.github/CODEOWNERS`](../../.github/CODEOWNERS) names the owner for every file, and one rule on the hosted repository asks for that person's approval.
+A person who runs their own copy puts their own name in that file, on their `main`, and sets the rule there: GitHub copies no rule into a fork, and takes as code owner only someone who may write to the repository.
+
+The rule, in Settings, Rules, Rulesets, as a branch ruleset that is active for the branch `main` alone:
+
+| Setting | Value |
+| --- | --- |
+| Bypass list | "Repository admin", for pull requests only |
+| "Restrict deletions", "Block force pushes" | On |
+| "Require a pull request before merging" | On, with one required approval |
+| "Dismiss stale pull request approvals when new commits are pushed" | On |
+| "Require review from Code Owners" | On |
+
+Beside it, "Allow GitHub Actions to create and approve pull requests" is off, in Settings, Actions, General.
+
+What that means for a merge:
+
+- **A pull request from anyone else** needs the owner's approval, and again after each new commit.
+- **The owner's own pull request**, which includes every one that a home opens under the owner's sign-in, can have no such approval: "Pull request authors cannot approve their own pull requests."
+  The bypass list is for these: the owner merges with `gh pr merge <url> --merge --admin`, or on the page by choosing to bypass the rule.
+  Without `--admin`, `gh` answers that the rule prohibits the merge.
+- `--admin` passes over every requirement of the rule, so whoever uses it reads the checks first and names the commit they read with `--match-head-commit`.
+- Nobody can push to `main` directly, the owner included.
+
+The primary uses the owner's sign-in, so it merges on the owner's word or standing permission and never because the command would work.
+
+<!-- not rehearsed: github -->
+```sh
+gh api repos/<owner>/<repo>/rulesets
+```
+
+Not rehearsed: it asks the hosted repository, and lists the rule with its number, whose own address shows each setting.
+The settings above were read there on 2026-12-31 (live test); that `--admin` merges under them is what GitHub and its client document, and is untested here until the first such merge.
 
 ## Adding a part
 

@@ -336,10 +336,10 @@ Remove the name from the home's line in `flags` as well, or the next `--apply` c
 
 ## Step 7. Turn the two sync workflows on
 
-Skip this step where the primary home does the daily check itself, [step 9](#step-9-turn-the-daily-updates-on); [workflows](workflows.md#who-opens-the-pull-request) compares the two.
+The two workflows only report, into each run's own summary, so this step is optional where the primary home does the daily check itself, [step 9](#step-9-turn-the-daily-updates-on); [workflows](workflows.md#who-opens-the-pull-request) compares the two.
 
 These are settings on the hosted repository, done by its owner: [workflows](workflows.md#set-up-once-after-publication), steps 5 to 7, with each command.
-Before: its steps 1 to 4 are done, and [reviewing an upstream update](upstream-review.md) has been read, because the first run may open a pull request.
+Before: its steps 1 to 4 are done.
 
 After, read the two schedule lines:
 
@@ -442,13 +442,6 @@ Read who `gh` is signed in as:
 gh auth status
 ```
 
-If step 7 was done, switch the workflows off, so that the home opens the pull requests:
-
-<!-- not rehearsed: github -->
-```sh
-gh variable delete NEXUS_SYNC --repo <owner>/<repo>
-```
-
 Then switch the daily updates on:
 
 <!-- rehearsed: daily-updates-on -->
@@ -459,7 +452,7 @@ nexus/bin/nexus daily-updates on
 After: the watcher starts the first run at its next round of checks, some minutes later, or at the first turn's end of the next session.
 Then `nexus status` reads `on: this home checks it each day` on both `schedule` lines, and says on each `last check` line what was found.
 
-Not rehearsed: the two blocks that need the hosted repository.
+Not rehearsed: the block that asks the hosted repository.
 The evidence is [the tests that page names](daily-updates.md#tests), and what only the first real run shows is there as well.
 
 - Watch before relying on it: the first pull request the home opens, that its checks start without an approval, and the first line in `data/nexus-tool-updates.log`.

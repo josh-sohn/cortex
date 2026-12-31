@@ -596,9 +596,9 @@ github_online
 run
 expect "exit 0" status_is 0
 expect "the switch without its check" equal "$(line 'firstmate schedule')" \
-  "off: config/nexus-daily-updates is there, but the watcher's check is not: nexus daily-updates on; GitHub's workflow is on as well, and a pull request it opens has its checks held for approval: gh variable delete NEXUS_SYNC --repo example/nexus"
+  "off: config/nexus-daily-updates is there, but the watcher's check is not: nexus daily-updates on"
 expect "nothing checked yet" equal "$(line 'firstmate last check')" "none: this home has not checked it yet"
-expect "the workflows are not asked about" equal "$(grep -c actions/workflows "$W/gh/calls")" 0
+expect "the workflows and their switch are not asked about" equal "$(grep -cE 'actions/(workflows|variables)' "$W/gh/calls")" 0
 touch "$W/home/state/nexus-daily.check.sh" "$W/home/state/nexus-daily.check-trust"
 run --offline
 expect "registered, waiting for the first run" equal "$(line 'pstack schedule')" "on: this home checks it at the next round of its watcher"

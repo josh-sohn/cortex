@@ -71,7 +71,7 @@ In a home with the switch of the [daily updates](daily-updates.md), the home its
 | --- | --- | --- |
 | `firstmate last check`, `pstack last check` | `nothing to do`, `waiting` (for a pull request's checks), `needs attention` or `not checked`, with the time and what was found, in the words of the notification. | The home's `state/.nexus-daily.json`. |
 | `firstmate failed checks`, `pstack failed checks` | `none since the last success`, or since when every check failed. | The same record. |
-| `firstmate schedule`, `pstack schedule` | Whether this home checks each day; see [schedules](#schedules). | The record, the watcher's registered check, and the repository variable `NEXUS_SYNC`. |
+| `firstmate schedule`, `pstack schedule` | Whether this home checks each day; see [schedules](#schedules). | The record, and the watcher's registered check. |
 | `axi tools`, `plugins` | The same for the two parts that keep the axi tools and look at the Claude Code plugins. | The same record. |
 | `watched tools` | What Firstmate's check of the watched tools last reported, or `none has a newer version`. | `config/watched-tools.json` and `state/.tool-updates`. |
 
@@ -142,7 +142,6 @@ Without git or jq, or outside a git working tree, the report is one `broken:` li
 | `off: disabled by hand ...` | Someone disabled it. | The same command. |
 | `off: <owner>/<repo> has no workflow <file>` | The workflow is not on the Nexus repository's default branch. | Publish it. |
 | `on: this home checks it each day, last at <time>`, or `at the next round of its watcher` | The [daily updates](daily-updates.md) are on in this home. | Nothing. |
-| The same, then `GitHub's workflow is on as well` | Both check, and a pull request the workflow opens first has its checks held for approval. | The `gh variable delete` command the line gives. |
 | `late: this home checked it last at <time>` | No session has run its watcher for two days. | Nothing: the next session checks. In a session that runs, look at its supervision. |
 | `off: config/nexus-daily-updates is there, but the watcher's check is not` | The switch was created by hand. | The command the line gives. |
 

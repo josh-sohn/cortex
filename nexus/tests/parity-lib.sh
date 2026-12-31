@@ -38,6 +38,7 @@ PARITY_OUTSIDE='.agents/skills/nexus-protoss/.claude-plugin/plugin.json
 .agents/skills/nexus-sidebar/hooks/register.ts
 .agents/skills/nexus-sidebar/tests/sidebar.test.ts
 .agents/skills/updatenexus/SKILL.md
+.github/CODEOWNERS
 .github/README.md
 .github/workflows/nexus-ci.yml
 .github/workflows/nexus-sync-firstmate.yml

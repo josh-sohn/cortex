@@ -24,7 +24,7 @@ An item is closed by the owner's recorded answer or by the check's output, not b
 | Check | The whole test suite passes on the commit to publish, and the rehearsal with it. | [Maintenance](maintenance.md#running-the-rehearsal-again) |
 | Decision | Any standing rule of the installation that forbids a push or a pull request to this repository is narrowed by the owner, for the Nexus repository only. The original stays out of reach: no Nexus part pushes to it or opens a pull request on it. | - |
 | Action | The development copy gets its first remote, the Nexus repository, and the pre-push hook is installed there before the first push. | [Private layer](private-layer.md#installing-the-pre-push-hook) |
-| Action | The settings of the hosted repository: workflows may open pull requests, merge commits only, the rule on `main`, the label for upstream's full checks. | [Workflows](workflows.md#set-up-once-after-publication), steps 1 to 4 |
+| Action | The settings of the hosted repository: workflows may write nothing, merge commits only, the rule on `main` with the owner's name in `.github/CODEOWNERS`, the label for upstream's full checks. | [Workflows](workflows.md#set-up-once-after-publication), steps 1 to 4 |
 | Decision | Secret scanning and push protection on the hosted repository, which only its owner can enable. | [Private layer](private-layer.md#four-layers-that-keep-private-material-out-of-public-history) |
 | Action | The first push, by the owner or on the owner's word. | - |
 
@@ -58,7 +58,7 @@ These never become automatic; [responsibilities](responsibilities.md) lists what
 | --- | --- | --- |
 | Decision | Merging a sync pull request from the original, after its checks and the local merge. | [Upstream review](upstream-review.md) |
 | Decision | Classifying what a pstack proposal lists, and recording the review; the sync never marks anything reviewed or integrated. | [Provenance](provenance.md#recording-a-review) |
-| Decision | Merging any other change to Nexus. No workflow merges, and the validation pipeline stays the only reviewer. | [Workflows](workflows.md) |
+| Decision | Merging any other change to Nexus. No workflow merges, the validation pipeline stays the only reviewer, and nothing merges without the owner. | [Maintenance](maintenance.md#who-may-merge) |
 | Action | Updating the homes after a merge, with `updatenexus` in the primary. | [Cutover](cutover.md#after-the-cutover) |
 | Decision | Removing anything a step moved aside or kept, such as a branch that holds a home's own commits. | [Second-mate migration](second-mates.md#a-home-that-has-diverged) |
 | Decision | Leaving Nexus. | [Cutover](cutover.md#leave-nexus) |
@@ -74,8 +74,9 @@ The first real run is the test, so read the result then and correct the page if 
 | The updater restarts running second mates and each picks its work up again. | Upstream's own procedure; the rehearsal has no live session (untested here). | The first update with second mates running. | [Cutover](cutover.md#what-the-rehearsal-shows-and-what-it-cannot) |
 | Renaming the herdr workspaces of a running installation loses no session. | Real herdr and real launches in an isolated session, with disposable homes and a sleeping shell for the agent (live test). | The first home renamed on a real installation. | [Second-mate migration](second-mates.md#the-names-herdr-shows) |
 | A second-mate home on another machine follows an update. | Not rehearsed (untested). | The first such home. | [Second-mate migration](second-mates.md#a-home-on-another-machine) |
-| The hosted repository opens the two pull requests, and runs the checks at once for one a primary home opened and after one approval for one a workflow opened. | It accepts the workflows and their permissions, and refused the first request (live test); the corrected request is tested against stand-ins (simulated test). | The first run of a home's daily updates, or of the Firstmate workflow, when the original has something new. | [Workflows](workflows.md#what-the-first-runs-showed) |
+| The hosted repository takes the two pull requests a primary home opens, and runs their checks at once. | It refused the first request, from a workflow (live test); the corrected request is tested against stand-ins (simulated test). | The first run of a home's daily updates when the original has something new. | [Workflows](workflows.md#what-the-first-runs-showed) |
 | Every kind of Claude Code plugin is compared rightly. | The format of its lists, seen for a plugin with a version and one pinned to a commit (live test); the comparison, against such lists (simulated test). | The first newer version of an installed plugin. | [Daily updates](daily-updates.md) |
+| The owner's `gh pr merge --admin` passes the rule on `main`, and nothing else does. | The rule as read on the repository (live test), and GitHub's documentation (untested). | The first merge of a sync pull request. | [Maintenance](maintenance.md#who-may-merge) |
 | The rule on `main` stops a fork sync from moving it. | GitHub's documentation (untested). | Reading the rule on the repository. | [Workflows](workflows.md#set-up-once-after-publication) |
 | Every line of the status report reads GitHub's real answers. | Stand-in answers that follow GitHub's documentation (simulated test). | The first report after publication. | [Status](status.md#tests) |
 | The review instructions load in the pipeline's shared settings and stop the runs they should. | A trial in a separate instance of the pipeline, at one version (live test, on a throwaway repository). | The first real runs after step 8. | [Activation](activation.md#step-8-optional-review-instructions-for-the-validation-pipeline) |

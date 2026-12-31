@@ -309,7 +309,7 @@ run --due
 expect "then it is" is "$(calls sync-firstmate)" 2
 told
 expect "ready is said, with the command that merges exactly this commit" has "$OUT" \
-  "Nexus daily updates: firstmate: the original's update is ready: $URL merges cleanly, keeps every integration point and its checks are green; merge it with: gh pr merge $URL --merge --match-head-commit $A, then run updatenexus"
+  "Nexus daily updates: firstmate: the original's update is ready: $URL merges cleanly, keeps every integration point and its checks are green; merge it from the owner's sign-in with: gh pr merge $URL --merge --admin --match-head-commit $A, then run updatenexus"
 told
 expect "once" silent
 clock 90000
