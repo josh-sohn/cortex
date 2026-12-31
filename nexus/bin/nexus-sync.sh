@@ -204,9 +204,10 @@ cs_show_path() {  # <path>: relative to the clone when inside it
 }
 
 # Reads both repositories from the Firstmate provenance record and finds
-# Nexus's branch, in this clone or, with --fresh, in its repository. Sets CS_ORIG_URL, CS_ORIG_OWNER, CS_ORIG_ID,
-# CS_ORIG_BRANCH, CS_NEXUS_URL, CS_NEXUS_SLUG, CS_NEXUS_OWNER,
-# CS_NEXUS_ID, CS_NEXUS_BRANCH, CS_GH_HOSTNAME and CS_MAIN.
+# Nexus's branch, in this clone or, with --fresh, in its repository. Sets
+# CS_ORIG_URL, CS_ORIG_OWNER, CS_ORIG_ID, CS_ORIG_BRANCH, CS_NEXUS_URL,
+# CS_NEXUS_SLUG, CS_NEXUS_OWNER, CS_NEXUS_ID, CS_NEXUS_BRANCH,
+# CS_GH_HOSTNAME and CS_MAIN.
 cs_read_addresses() {
   local shown
   shown=$(cs_show_path "$CS_FIRSTMATE_RECORD")

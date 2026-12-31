@@ -78,7 +78,7 @@ The sections below say what upstream's adapter does on each harness; all of that
 | Point | What Nexus adds or changes | Claude Code | Pi | Codex CLI | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | `stop-hooks` | One opt-in line in the script Claude Code's Stop and StopFailure hooks run, and nothing in Pi's extensions or Codex's hook file | simulated test, enforced | static inspection, absent | static inspection, absent | [`tests/error-pause.test.sh`](../tests/error-pause.test.sh), [Stop hooks](#stop-hooks) |
-| `background-execution` | One job, in a home with the daily updates: the watcher's check starts it when a day has passed, it outlives the check and ends by itself, and it starts no session; the one other wait Nexus adds, the fleet view's read of a machine, is started by a person and ended at a bound | static inspection, absent | static inspection, absent | static inspection, absent | [Background polling](#background-polling) |
+| `background-execution` | Three things, each only in a home that switched it on: the daily updates' run, which the watcher's check starts when a day has passed and which ends by itself, and the timers of the sidebar and of the Protoss screen, which end with their windows; none starts a session, and the fleet view's read of a machine is started by a person and ended at a bound | static inspection, absent | static inspection, absent | static inspection, absent | [Background polling](#background-polling) |
 | `watcher-re-arming` | Nothing new re-arms the watcher, and on Claude Code the error pause lengthens a wait the hook already makes and still delivers what it held | simulated test, enforced | static inspection, absent | static inspection, absent | [`tests/error-pause.test.sh`](../tests/error-pause.test.sh), [Watcher re-arming](#watcher-re-arming) |
 | `native-event-delivery` | No new channel: the update notice and the daily updates arrive as upstream's own check notification | static inspection, absent | static inspection, absent | static inspection, absent | [Native event delivery](#native-event-delivery) |
 | `turn-completion` | Nothing: the lines Nexus adds to upstream's files touch no turn-end wiring | static inspection, absent | static inspection, absent | static inspection, absent | [Turn completion](#turn-completion) |
@@ -105,7 +105,7 @@ Nexus adds one line to the script behind Claude Code's auto-arm, described under
 - Codex CLI: by default nothing runs in the background, and the model runs a bounded foreground command again and again; the opt-in native park waits in a hook instead.
 - [`watcher-continuity.md`](../../docs/watcher-continuity.md#ownership) and the [Codex park setting](../../docs/configuration.md#codex-native-stop-park-configcodex-stop-park) own these.
 
-Nexus adds one, the daily updates' run, and only in a home that switched it on; [Background polling](#background-polling) says how the rest was checked.
+Nexus adds the daily updates' run and the timers of the sidebar and of the Protoss screen, each only in a home that switched it on; [Background polling](#background-polling) says what they do and how the rest was checked.
 
 ### Watcher re-arming
 
@@ -284,12 +284,15 @@ What changes with the primary beyond that is upstream's: its supervision protoco
 
 ## Background polling
 
-Nexus adds no background polling of its own on any harness.
+Nexus adds background work in three places, each only in a home that switched it on, and none that starts a session or asks a model.
 
-- One script puts a command in the background: the [daily updates](daily-updates.md), in a home that switched them on.
+- The [daily updates](daily-updates.md) put one command in the background.
   The watcher's round of checks, which upstream already makes, asks a local file whether a day has passed, and only then a run is started; every step of it has a bound, and it ends by itself.
-- No other script under `nexus/bin/` or `nexus/hooks/` calls a wait, repeats on a timer, puts a command in the background or installs a scheduled job; this commit was searched for each.
-  Every loop in them ends with its input: the lines of a file, the arguments, or a count.
+- The [sidebar](second-mates.md#the-sidebar) follows the homes: under Claude Code a clock in the primary's window runs `nexus sidebar sync` every 30 seconds, and the window of the Nexus looks once a second whether its local file changed.
+  Both end with the window they run in, and without the switch the clock starts no command.
+- The [Protoss screen](launcher.md#the-protoss-screen) reads its numbers again every 30 seconds and the list of what waits every 3, in the primary's Claude Code window alone, and runs no timer while it is off.
+- Nothing else under `nexus/bin/`, `nexus/hooks/` or the two mods repeats on a timer, puts a command in the background or installs a scheduled job; this commit was searched for each.
+  Two scripts wait for a moment, each up to a bound: `nexus cards` for its lock, and `nexus sidebar` for the program of a window it opened.
 - The update notice fix runs inside a sweep the watcher already makes.
 - The error pause changes the length of a wait that upstream's hook already makes, inside a hook run that already exists.
 - The fleet view reads each listed machine once when a person runs `nexus fleet status`, and nothing repeats it.
@@ -300,7 +303,7 @@ Nexus adds no background polling of its own on any harness.
 [`tests/responsibilities.test.sh`](../tests/responsibilities.test.sh) is evidence for a narrower thing, that Nexus starts no review, pipeline run, worker or model.
 It fails when a Nexus script, a line Nexus adds to an upstream script, or a Nexus workflow runs the pipeline, a harness, one of upstream's commands other than the three read-only views the fleet gate runs and the two that register a watcher check and take it away, a forge tool other than `gh api`, a `gh api` request that asks for a review or starts a run, or a program that reaches the network directly other than `ssh` in the fleet command.
 It does not look for a wait, a timed loop or a background job, and it cannot follow a command held in a variable.
-So the first bullet above is `static inspection`, not a test.
+So what the list above says of waits, timers and background jobs is `static inspection`, not a test.
 
 ## What can be claimed
 
