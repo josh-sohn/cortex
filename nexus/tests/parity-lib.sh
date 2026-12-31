@@ -28,7 +28,12 @@
 # the working tree to it and readme-index.test.sh holds nexus/README.md to it.
 # Adding to it is a deliberate change.
 # shellcheck disable=SC2034 # Read by the tests that source this file.
-PARITY_OUTSIDE='.agents/skills/updatenexus/SKILL.md
+PARITY_OUTSIDE='.agents/skills/nexus-protoss/.claude-plugin/plugin.json
+.agents/skills/nexus-protoss/hooks/hooks.json
+.agents/skills/nexus-protoss/hooks/register.ts
+.agents/skills/nexus-protoss/lib/nexus-protoss-screen.ts
+.agents/skills/nexus-protoss/tests/protoss.test.ts
+.agents/skills/updatenexus/SKILL.md
 .github/README.md
 .github/workflows/nexus-ci.yml
 .github/workflows/nexus-sync-firstmate.yml

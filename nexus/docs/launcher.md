@@ -1,6 +1,6 @@
-# Launcher, doctor and update command
+# Launcher, doctor, update command and screen
 
-Nexus adds three entry points on top of Firstmate's own scripts.
+Nexus adds three entry points on top of Firstmate's own scripts, and a screen of its own for the session the launcher starts.
 Each script's header and `--help` own its exact behavior; this page says what each piece is for and how they fit together.
 
 ## The launcher: `nexus`
@@ -67,3 +67,42 @@ Two things keep the launcher from being taken for that runtime under a link that
 
 - The launcher replaces itself with what it starts, so no process of that name stays above a session it started.
 - Started the way Firstmate starts that runtime, with `--dangerously-allow-all-tool-calls` or its alias `--bypass` first, it refuses with one line and starts nothing.
+
+## The Protoss screen
+
+In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's Claude Code window looks like this:
+
+```text
+✳ Consulting the Khala… (12s · ↓ 300 tokens)
+waiting on you 2   Drive sync tonight · 3 PRs to review
+────────────────────────────────────────────────────────
+❯
+────────────────────────────────────────────────────────
+  ◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%   archons 6   probes 4   observers 1
+```
+
+- The status line stands in for the one Claude Code's `statusLine` setting prints, and leaves that setting alone.
+  Energy is how much of the context window is left; under 20 percent it turns red, and before the first answer it is not known and not shown.
+  The counts are the second mates, workers and scouts in the middle of a turn on this machine, read every 30 seconds by [`nexus working`](../bin/nexus-working.sh); one that cannot be read is left out.
+  A narrow window loses the counts first, then the bar.
+- The working words replace Claude Code's own, one for each turn, and a turn closes with `Warped in 3s`.
+  What Claude Code says instead of a word, such as that it is compacting or retrying, stays as it is.
+  The full transcript (`ctrl+o`) keeps Claude Code's whole closing line.
+- The row above the prompt shows what waits for the owner, from the list the primary keeps with [`nexus waiting`](../bin/nexus-waiting.sh).
+  Without an item there is no row.
+
+```sh
+nexus waiting add drive "Drive sync tonight"
+nexus waiting done drive
+nexus waiting list
+```
+
+Switch it on with `echo protoss > config/nexus-theme` in the home, and off by deleting that file.
+A session that is running follows at `/reload-plugins`; a new one starts with it.
+
+The screen is a [mod for Claude Code](../../.agents/skills/nexus-protoss/hooks/register.ts), so another harness never shows it.
+It stays out of every other window: a worker's and a second mate's sessions carry the same files, and [the module](../../.agents/skills/nexus-protoss/hooks/register.ts) says how it tells them from the primary's.
+Its colors are for a dark window, and darker ones are used when Claude Code's `theme` is a light one.
+With the theme `auto` it can learn of a light window only from the terminal's `COLORFGBG`, so on a light terminal that does not set it, choose a light theme in `/config`.
+
+The tools that type into the primary's window read it first, and the screen does not change what they find: [`protoss-screen.test.sh`](../tests/protoss-screen.test.sh) runs their readers over the same screens with it on and off.
