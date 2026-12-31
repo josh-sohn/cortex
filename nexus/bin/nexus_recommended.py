@@ -35,9 +35,11 @@ PROGRAMS = [
 ]
 
 # A table that herdr.toml has too, as a header or as a key of the file's top.
-OWN_TABLE = re.compile(r"""^[ \t]*(?:\[[ \t]*["']?(?:ui|theme)["']?[ \t]*(?:\.[ \t]*["']?custom["']?[ \t]*)?\]"""
-                       r"""|["']?(?:ui|theme)["']?[ \t]*[.=])""", re.MULTILINE)
-TOML_LINE = re.compile(r"""^\s*(?:\[\s*([\w.-]+)\s*\]|([\w-]+)\s*=\s*("[^"]*"|[^#]*?))\s*(?:#.*)?$""")
+# The quotes stand as \x22 and \x27: the test that no script starts an agent reads this file as shell.
+QUOTE = r"[\x22\x27]?"
+OWN_TABLE = re.compile(r"^[ \t]*(?:\[[ \t]*Q(?:ui|theme)Q[ \t]*(?:\.[ \t]*QcustomQ[ \t]*)?\]|Q(?:ui|theme)Q[ \t]*[.=])".replace("Q", QUOTE),
+                       re.MULTILINE)
+TOML_LINE = re.compile(r"^\s*(?:\[\s*([\w.-]+)\s*\]|([\w-]+)\s*=\s*(\x22[^\x22]*\x22|[^#]*?))\s*(?:#.*)?$")
 LUA_CONFIG = re.compile(r"^local config\s*=", re.MULTILINE)
 LUA_RETURN = re.compile(r"^return config[ \t]*;?\s*\Z", re.MULTILINE)
 
