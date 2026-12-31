@@ -2179,6 +2179,7 @@ fm_backend_herdr_container_ensure() {  # <cwd-for-a-fresh-workspace> [<launcher-
     echo "error: failed to ensure herdr workspace '$label' in session '$session'" >&2
     return 1
   fi
+  [ -z "${NEXUS_HERDR_LABELS:-}" ] || [ "$relationship" != launcher-home ] || nexus_herdr_labels_probes "$session" # nexus:IP8
   printf '%s:%s\t%s' "$session" "$FM_BACKEND_HERDR_WS_ID" "$FM_BACKEND_HERDR_WS_SEEDED_TAB_ID"
 }
 

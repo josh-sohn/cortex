@@ -1,0 +1,9 @@
+{
+  "name": "nexus-sidebar",
+  "version": "1.0.0",
+  "description": "Keeps herdr's sidebar up to date from a Nexus home's primary Claude Code session. It draws nothing itself, and starts nothing in a home without config/nexus-sidebar.",
+  "author": {
+    "name": "Nexus",
+    "url": "https://github.com/josh-sohn/nexus"
+  }
+}
