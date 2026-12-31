@@ -168,10 +168,14 @@ ship~Needs help~blocked [at=1]: no access~~~working=  Needs help~2|Needs help|st
 ship~Asks the primary~needs-decision [at=1]: a or b~~~working=  Asks the primary~2|Asks the primary|has a question|search
 ship~Checks run~paused [wait=job] [at=1]: $PR/5 waits for its checks~~~merge=  Checks run~3|Checks run|checks running|search
 ship~In review~paused [at=1]: $PR/6 waits for a review~~~merge=  In review~
+ship~Held back~paused [at=1]: holding PR $PR/4 for the other half~~~merge=  Held back~
 ship~Finished~done [at=1]: checks green~pr=$PR/7~~merge=  Finished~
+ship~Finished too~done [at=1]: pushed, $PR/10 is green~~~merge=  Finished too~
+ship~After another~paused [at=1]: it is built; $PR/3 has to land first~~~next=  After another~
+ship~Tested meanwhile~paused [wait=job] [at=1]: the suite runs; $PR/3 has to land first~~~working=  Tested meanwhile~2|Tested meanwhile|being checked|search
 ship~Fixing the review~working [at=1]: a comment~pr=$PR/8~~working=  Fixing the review~2|Fixing the review|building|search
 ship~Waits its turn~paused [at=1]: after the other one~~~next=  Waits its turn~
-scout~Report is there~done [at=1]: findings~~~next=  Report is there~
+scout~Report is there~done [at=1]: findings on $PR/3~~~next=  Report is there~
 ship~Worker gone~working [at=1]: on it~~no-agent~next=  Worker gone~
 ship~Put off (hold: later)~paused [at=1]: $PR/9 stays~~~parked=  Put off~
 EOF

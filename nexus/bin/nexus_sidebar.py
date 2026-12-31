@@ -9,8 +9,10 @@
 # A task's state, from the first of these that holds:
 #   needs     an open card of its home carries the task as its key or its hold
 #   parked    the backlog holds its item
-#   merge     its worker is done or waits, and there is a pull request: the one
-#             in the task's record, or one its current status line names
+#   merge     its worker is done or waits, and it has a pull request: the one in
+#             the task's record or, for a ship, the one that its current status
+#             line names when it is done, or starts with when it waits. One
+#             named further on may be another task's that it waits for
 #   next      its worker is done, waits for something other than a job of its
 #             own, or is no longer there
 #   working   everything else
@@ -87,6 +89,7 @@ TASK_MARK = "└ "
 TASK_TOKEN = re.compile(r" · p:[A-Za-z0-9_-]{22}$")
 
 PULL_REQUEST = re.compile(r"https://[^\s\"<>)]+/(?:pull|merge_requests)/[0-9]+")
+STARTS_WITH_PULL_REQUEST = re.compile(r"(?:holding )?(?:PR )?" + PULL_REQUEST.pattern)
 TICKET = re.compile(r"^[A-Z][A-Z0-9]*-[0-9]+\s*(?:[:-]\s*)?(?=\S)")
 BACKLOG_ITEM = re.compile(r"^- \[ \] (\S+) - (.*)$")
 # Where the title of a backlog item ends and its fields begin.
@@ -174,9 +177,10 @@ class Home:
 class Task:
     def __init__(self, home, fields):
         self.home = home
-        self.id, self.kind, self.workspace, self.pane, pull_request, self.verb, job, line = fields
+        self.id, self.kind, self.workspace, self.pane, pull_request, self.verb, job, note = fields
         self.waits_for_job = job == "job"
-        self.has_pull_request = bool(pull_request or PULL_REQUEST.search(line))
+        names_its_own = PULL_REQUEST.search(note) if self.verb == "done" else STARTS_WITH_PULL_REQUEST.match(note)
+        self.has_pull_request = bool(pull_request or (self.kind == "ship" and names_its_own))
         self.name = home.name_of(self.id)
 
     def state(self, is_live):

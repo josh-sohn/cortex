@@ -65,12 +65,12 @@ engine() {
 # facts_home <id> <home>: the home's line, then one line per ship or scout that
 # herdr runs in this session, with 0x1f between the fields:
 #   home <id> <home> read|unread
-#   task <task> <kind> <workspace> <pane> <pull request> <verb> job|- <status line>
-# The verb is empty for a task without a status yet. The status line is the one
-# bin/fm-classify-lib.sh takes for the current one.
+#   task <task> <kind> <workspace> <pane> <pull request> <verb> job|- <note>
+# <verb> and <note> are the two halves of the status line that
+# bin/fm-classify-lib.sh takes for the current one, empty without a status yet.
 SEP=$'\037'
 facts_home() {
-  local id=$1 home=$2 meta line task kind backend session workspace pane pr current verb job
+  local id=$1 home=$2 meta line task kind backend session workspace pane pr current verb note job
   if [ ! -r "$home/state" ] || [ ! -x "$home/state" ]; then
     printf 'home%s%s%s%s%sunread\n' "$SEP" "$id" "$SEP" "$home" "$SEP"
     return 0
@@ -95,10 +95,11 @@ facts_home() {
     [ "$backend" = herdr ] && [ "$session" = "$SESSION" ] || continue
     current=$(status_current_line "$home/state/$task.status" "$kind" 2>/dev/null)
     verb=$(status_line_verb "$current")
+    note=$(status_line_note "$current")
     job=-
     ! status_is_job_wait "$current" || job=job
     printf 'task%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n' "$SEP" "$task" "$SEP" "$kind" "$SEP" "$workspace" "$SEP" "$pane" \
-      "$SEP" "$pr" "$SEP" "$verb" "$SEP" "$job" "$SEP" "$current"
+      "$SEP" "$pr" "$SEP" "$verb" "$SEP" "$job" "$SEP" "$note"
   done
 }
 
