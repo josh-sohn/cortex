@@ -151,7 +151,7 @@ function statusWith(parts: ReadonlySet<(typeof PARTS)[number]>, status: Status, 
     { text: `  ${status.model}`, paint: "plain" },
   ];
   if (board !== undefined && parts.has("board")) {
-    runs.push(GAP, { text: "War Council", paint: "gold", isBold: true }, { text: ` ${board}`, paint: "plain" });
+    runs.push(GAP, { text: "Observatory", paint: "gold", isBold: true }, { text: ` ${board}`, paint: "plain" });
   }
   if (parts.has("energy")) {
     const steps = Math.floor(energy / BAR_STEPS);

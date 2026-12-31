@@ -332,13 +332,13 @@ describe("the status line", () => {
     const reload = { command: "reload-plugins", args: "", origin: { kind: "composer" as const }, presentation: { isFullscreen: false, columns: 80 } };
     const line = async () => textOf(await $.ui.render(statusLine(140)));
     await $.session.start(START);
-    expect(await line()).not.toContain("War Council");
+    expect(await line()).not.toContain("Observatory");
     files.set(BOARD, "");
     await $.command.run(reload);
-    expect(await line()).toBe(FULL_ROW.replace(NAME, `${NAME}   War Council ctrl+s a`));
+    expect(await line()).toBe(FULL_ROW.replace(NAME, `${NAME}   Observatory ctrl+s a`));
     files.delete(HERDR);
     await $.command.run(reload);
-    expect(await line()).not.toContain("War Council");
+    expect(await line()).not.toContain("Observatory");
   });
 
   test("takes the colors of the ground", async ($, on) => {
@@ -610,7 +610,7 @@ describe("the texts", () => {
         ENERGY,
         "   energy 50%",
         "",
-      ].map((rest) => `${NAME}   War Council ctrl+b a${rest}`),
+      ].map((rest) => `${NAME}   Observatory ctrl+b a${rest}`),
       "◈ NEXUS  Opus 5.6",
     ]);
   });
