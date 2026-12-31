@@ -65,16 +65,20 @@ What herdr shows for its workspace is the one that changes, and only as the next
 
 ## The names herdr shows
 
-On herdr each home's sessions stand in a workspace of their own, and Nexus gives it its own name:
+On herdr each home's sessions stand in a workspace of their own, a task's own workspace stands under its home's, and Nexus gives them its own names:
 
-| Home | Label in herdr | Upstream's label |
+| Workspace of | Label in herdr | Upstream's label |
 | --- | --- | --- |
 | The primary | `nexus` | `firstmate` |
 | A second mate | `archon-<id>` | `2ndmate-<id>` |
+| A ship task | `└ probe-<task> · p:<token>` | `└ <task> · p:<token>` |
+| A scout | `└ observer-<task> · p:<token>` | `└ <task> · p:<token>` |
 
 A workspace made for a home that runs this code gets the Nexus label.
-One that exists keeps the label it has until the command below renames it: no update, launch or session start does.
-Launches and recovery find a workspace under either name, so a home never gets a second one because the name differs; cleanup goes by each task's own record and never by the home's label.
+A home's workspace that exists keeps the label it has until the command below renames it: no update, launch or session start does.
+A task's workspace keeps the label it was made with, also when a scout is promoted to a ship, and no command renames it.
+Launches, recovery and cleanup find a workspace under either name, so a home never gets a second one because the name differs.
+The tab in a task's workspace stays `fm-<task>`.
 
 The changeover of a running installation has two parts, in this order:
 
@@ -105,6 +109,7 @@ The workspace, its tabs and its panes keep their ids, which is what every task's
 A task's own workspace keeps its label and its place under the home.
 
 - Give the workspaces their old labels back before a home goes back to code without these names, with each `way back:` command: that code finds upstream's label alone.
+  A task launched under a new name is then relaunched in its home's workspace instead of its own, and cleanup leaves its own workspace open; `herdr workspace rename <id> <label>` with upstream's label from the table prevents both.
 - When it finds no workspace for a home that is running, that one carries another label; `herdr workspace rename <id> <label>` gives it the home's.
 - Name no other workspace `nexus` or `archon-<id>`, nor `firstmate` or `2ndmate-<id>`.
   herdr labels a workspace opened without a name after its folder, so one opened in a folder called `nexus` counts too.

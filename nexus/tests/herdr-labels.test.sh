@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # nexus/tests/herdr-labels.test.sh - integration point IP8: the names Nexus
-# gives the herdr workspaces of its homes, and the command that renames one.
+# gives the herdr workspaces of its homes and tasks, and the command that
+# renames a home's.
 #
 # Run from the repository root: bash nexus/tests/herdr-labels.test.sh
 # Offline. Prints one line per case and stops at the first that fails.
@@ -8,12 +9,13 @@
 # What these cases protect is a running installation: a home's workspace is
 # found by its label, so a home that looked for the new name alone would make a
 # second workspace and lose sight of its sessions. They run the real adapter,
-# bin/backends/herdr.sh, and the real command against the stand-in for herdr of
-# nexus/tests/herdr-lib.sh. No herdr runs, and every home is temporary.
+# bin/backends/herdr.sh, the real launch and cleanup scripts and the real
+# command against the stand-in for herdr of nexus/tests/herdr-lib.sh. No herdr
+# and no agent runs, and every home is temporary.
 set -u
 
-# shellcheck source=tests/lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/../../tests/lib.sh"
+# shellcheck source=tests/fixtures.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../../tests/fixtures.sh"
 # shellcheck source=nexus/tests/herdr-lib.sh
 . "$ROOT/nexus/tests/herdr-lib.sh"
 
@@ -62,6 +64,16 @@ container() {
   printf '%s' "${answer#*:}"
 }
 
+# task_workspace <home> <id> <kind>: the workspace a launch of that task asks
+# for, by the two names bin/fm-spawn.sh knows it under.
+task_workspace() {
+  # shellcheck disable=SC2016 # expanded by the shell the adapter runs in
+  adapter "$1" 'ID=$1 KIND=$2; fm_backend_herdr_cli default workspace create --cwd /tmp --label "$(fm_backend_herdr_projection_workspace_label "$ID" "$3")" --no-focus' "$2" "$3" "$TOKEN" >/dev/null
+}
+
+# record <home> <task>: the record of a task that has a workspace.
+record() { printf 'version=1\ntask_id=%s\nprojection_id=%s\n' "$2" "$TOKEN" > "$1/state/$2.herdr-presentation"; }
+
 relabel() { in_world "$BASH" "$COMMAND" "$@" 2>&1; }
 
 test_a_fresh_home_gets_the_new_name() {
@@ -108,23 +120,81 @@ test_every_order_of_the_changeover_is_safe() {
   pass "in any order, and after every step, each home finds its own workspace and tasks under either name, and only the command renames, once"
 }
 
-# A task's own workspace is tied to its parent by the parent's label, which
-# the task's record keeps in upstream's form.
+# A task's own workspace is tied to its parent by the parent's label, and to
+# its record by its own, and the record keeps both in upstream's form.
 test_a_task_workspace_keeps_its_parent() {
-  local name
+  local name task
   # shellcheck disable=SC2016 # expanded by the shell the adapter runs in
   local bound='parent=$(fm_backend_herdr_projection_parent_workspace_exact default "$(fm_backend_herdr_workspace_label)") &&
     fm_backend_herdr_projection_live_binding_matches default "$1" w2 w2:t1 w2:p1 "$parent" firstmate "└ job · p:$1" fm-job'
   for name in firstmate nexus; do
-    world "parent-$name"
-    home main
-    seed w1 "$name"
-    seed w2 "└ job · p:$TOKEN"
-    seed w3 archon-alpha
-    adapter "$HOME_DIR" "$bound" "$TOKEN" || fail "under $name the task workspace lost its parent"
-    assert_equals "firstmate └ job · p:$TOKEN 2ndmate-alpha" "$(adapter "$HOME_DIR" 'fm_backend_herdr_cli default workspace list' | jq -r '[.result.workspaces[].label] | join(" ")')" "the names upstream's code reads under $name"
+    for task in job probe-job observer-job; do
+      world "parent-$name-$task"
+      home main
+      seed w1 "$name"
+      seed w2 "└ $task · p:$TOKEN"
+      seed w3 archon-alpha
+      adapter "$HOME_DIR" "$bound" "$TOKEN" || fail "under $name the workspace named $task lost its parent or its record"
+      assert_equals "firstmate └ job · p:$TOKEN 2ndmate-alpha" "$(adapter "$HOME_DIR" 'fm_backend_herdr_cli default workspace list' | jq -r '[.result.workspaces[].label] | join(" ")')" "the names upstream's code reads under $name"
+    done
   done
-  pass "a task workspace made under the old name still belongs to its parent under the new one, and its own label passes through unchanged"
+  pass "a task workspace belongs to its parent under the old and the new name of either, and upstream's code reads both in upstream's form"
+}
+
+# launch <id> [<argument>...]: the real launch of a task from HOME_DIR.
+launch() {
+  local id=$1 out
+  shift
+  fm_test_spawn_brief "$HOME_DIR" "$id"
+  out=$(in_world env -u FM_ROOT_OVERRIDE FM_HOME="$HOME_DIR" HOME="$WORLD/user-home" FM_SPAWN_NO_GUARD=1 FM_FAKE_SLOT="$WORLD/slot-$id" \
+    "$ROOT/bin/fm-spawn.sh" "$id" "$WORLD/project" 'sleep 60' --backend herdr "$@" 2>&1) || fail "the launch of $id: $out"
+}
+
+test_a_task_is_named_by_its_kind_and_cleaned_up_under_any_name() {
+  local id token kind
+  world kinds
+  home main
+  fm_test_spawn_home "$HOME_DIR"
+  mkdir -p "$WORLD/user-home"
+  echo manual > "$HOME_DIR/config/backlog-backend"
+  echo on > "$HOME_DIR/config/herdr-presentation-spaces"
+  fm_git_init_commit "$WORLD/project"
+  # shellcheck disable=SC2016 # expanded by the stand-in
+  printf '#!/usr/bin/env bash\n[ "${1:-}" != --root ] || shift 2\n[ "${1:-}" != get ] || { [ -d "$FM_FAKE_SLOT" ] || git clone -q "$PWD" "$FM_FAKE_SLOT"; echo "$FM_FAKE_SLOT"; }\n' > "$WORLD/bin/treehouse"
+  chmod +x "$WORLD/bin/treehouse"
+  seed w1 nexus
+  herdr_focus "$WORLD" w1
+  launch fix --mode no-mistakes --yolo off
+  launch look --scout
+  assert_equals "w1=nexus new-ws-1=└ probe-fix new-ws-3=└ observer-look" "$(shown | sed -E 's/ · p:[A-Za-z0-9_-]{22}//g')" "the workspaces of a ship and of a scout"
+  assert_equals "fm-fix fm-look" "$(jq -r '[.tabs[] | select(.workspace_id != "w1") | .label] | join(" ")' "$WORLD/model.json")" "their tabs"
+  for id in fix look; do
+    token=$(sed -n 's/^projection_id=//p' "$HOME_DIR/state/$id.herdr-presentation")
+    assert_equals "└ $id · p:$token" "$(sed -n 's/^workspace_label=//p' "$HOME_DIR/state/$id.herdr-presentation")" "the label in the record of $id"
+    rm "$HOME_DIR/state/$id.meta"
+  done
+
+  # Two made by upstream's code; the second one's own id starts like a new name.
+  seed w5 "└ old · p:${TOKEN%v}w"
+  seed w6 "└ probe-lamp · p:$TOKEN"
+  record "$HOME_DIR" probe-lamp
+  record "$HOME_DIR" old
+  sed -i.bak "s/$TOKEN/${TOKEN%v}w/" "$HOME_DIR/state/old.herdr-presentation" && rm "$HOME_DIR/state/old.herdr-presentation.bak"
+  jq '.agents = []' "$WORLD/model.json" > "$WORLD/model.new" && mv "$WORLD/model.new" "$WORLD/model.json"
+  in_world env FM_HOME="$HOME_DIR" FM_HERDR_PS_BIN="$WORLD/ps" "$BASH" "$ROOT/bin/fm-herdr-session-cleanup.sh" > "$WORLD/cleanup" 2>&1
+  assert_equals w1:p1 "$(jq -r '[.panes[].pane_id] | join(" ")' "$WORLD/model.json")" "the panes after the cleanup, which said: $(cat "$WORLD/cleanup")"
+  assert_equals "" "$(find "$HOME_DIR/state" -name '*.herdr-presentation')" "the records after the cleanup"
+
+  for kind in '' secondmate ship; do
+    world "kind-${kind:-none}"
+    home main
+    [ "$kind" != ship ] || rm "$HOME_DIR/nexus/bin/nexus-herdr-labels-lib.sh"
+    task_workspace "$HOME_DIR" fix "$kind"
+    # shellcheck disable=SC2016 # expanded by the shell the adapter runs in
+    ID=other KIND=ship adapter "$HOME_DIR" 'fm_backend_herdr_cli default workspace create --cwd /tmp --label "$1"' "└ fix · p:$TOKEN" >/dev/null
+    assert_equals "new-ws-1=└ fix · p:$TOKEN new-ws-2=└ fix · p:$TOKEN" "$(shown)" "a workspace of the kind '$kind' and one of another task"
+  done
+  pass "a ship's workspace is made as probe-<task> and a scout's as observer-<task>, one of an unknown kind or of a home on older code keeps the original's label, and the cleanup closes each, old ones included"
 }
 
 test_two_candidates_are_refused() {
@@ -222,10 +292,12 @@ test_without_the_layer_every_name_is_upstreams() {
   container "$HOME_DIR" >/dev/null || fail "no container for the primary"
   home mate bugs-b2
   container "$HOME_DIR" >/dev/null || fail "no container for the second mate"
+  task_workspace "$HOME_DIR" fix ship
   seed w9 nexus
+  seed w8 "└ probe-fix · p:$TOKEN"
   assert_equals "$(in_world herdr workspace list)" "$(adapter "$HOME_DIR" 'fm_backend_herdr_cli default workspace list')" "herdr's answer"
   CODE=$ROOT
-  assert_equals "new-ws-1=firstmate new-ws-2=2ndmate-bugs-b2 w9=nexus" "$(shown)" "the workspaces made"
+  assert_equals "new-ws-1=firstmate new-ws-2=2ndmate-bugs-b2 new-ws-3=└ fix · p:$TOKEN w9=nexus w8=└ probe-fix · p:$TOKEN" "$(shown)" "the workspaces made"
   pass "with nexus/ absent the adapter names, finds and lists workspaces exactly as upstream's"
 }
 
@@ -254,6 +326,7 @@ test_the_command_says_what_it_cannot_do() {
 test_a_fresh_home_gets_the_new_name
 test_every_order_of_the_changeover_is_safe
 test_a_task_workspace_keeps_its_parent
+test_a_task_is_named_by_its_kind_and_cleaned_up_under_any_name
 test_two_candidates_are_refused
 test_a_home_on_older_code_keeps_the_old_name
 test_a_call_that_names_no_home_keeps_the_old_name
