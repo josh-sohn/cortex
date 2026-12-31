@@ -5,7 +5,8 @@
 # homes' records on standard input, in the form its facts functions describe,
 # and in the environment the names herdr shows for the homes,
 # NEXUS_SIDEBAR_PRIMARY and NEXUS_SIDEBAR_MATE, the file the window reads,
-# NEXUS_SIDEBAR_VIEW, and Claude Code's own folder, NEXUS_SIDEBAR_CLAUDE.
+# NEXUS_SIDEBAR_VIEW, Claude Code's own folder, NEXUS_SIDEBAR_CLAUDE, and the
+# name of the window of the probes, NEXUS_SIDEBAR_PROBES.
 #
 # The primary, a second mate and a task each have one state, from the first of
 # these that holds:
@@ -26,8 +27,8 @@
 #   our own window       nexus_1a to nexus_12a, the picture, a line of it each,
 #                        with a b and a c where a line has more than one color
 #   a home's workspace   nexus_working, nexus_idle or nexus_stuck, holding its
-#                        name, because a token has one color; and nexus_counts,
-#                        its open probes and observers
+#                        name, because a token has one color; and nexus_probes and
+#                        nexus_observers, how many of its tasks are open
 #   a task's pane        one of the same three, holding the task's name;
 #                        nexus_home, whose it is; nexus_order, its place; and
 #                        nexus_own_1 to nexus_own_4, the agents it runs itself
@@ -37,19 +38,26 @@
 #                        or of the primary when that one has no agent either
 #   the agents view      the panes that have a nexus_order, in that order
 #   the order            our own window, the primary, the second mates, any
-#                        other workspace, and last the workspaces of tasks
+#                        other workspace, the window of the probes, and last
+#                        the workspaces of tasks
 #
 # herdr can hide a value by what the value is, and never by whether a token is
 # there. So the rows hide a workspace's own name when it is a home's, a task's
 # or our window's, and a home gets it back as a token. Any other workspace
 # shows its own name and is told nothing. A task's workspace leaves an empty
-# line, which is why it goes last; a task in a tab of its home's workspace,
-# config/herdr-presentation-spaces off, has none.
+# line, which is why it goes last; a task in a tab has none.
 #
 # Our own window is a workspace named nexus-base. A sync makes it, starts
 # nexus_base.py in it, puts it first and, when any of that is no longer so,
 # does it again. It holds no agent and no record names it, which is what keeps
 # it out of every count, cleanup and list of tasks.
+#
+# The window of the probes is a workspace named probes, kept in the same way
+# where tasks open in tabs, NEXUS_SIDEBAR_TABS. nexus-herdr-labels-lib.sh has
+# the tasks of all homes open there, so that a home's own workspace has one tab
+# and herdr shows no row of tabs for it. Only a sync makes it, under its lock.
+# Its first tab is ours and draws the Nexus too: it keeps the workspace, which
+# herdr closes with its last tab.
 import datetime
 import fcntl
 import json
@@ -77,6 +85,7 @@ LINE_COLUMNS = 40
 SEPARATOR = "\x1f"
 
 BASE_LABEL = "nexus-base"
+PROBES_TAB = "nexus"
 START_LOOKS, START_WAIT_SECONDS = 12, 0.4
 BASE_PROGRAM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nexus_base.py")
 
@@ -125,7 +134,8 @@ def picture_tokens():
 
 
 STATE_TOKENS = ["nexus_" + state for state in COLORS]
-WORKSPACE_TOKENS = [name for line in picture_tokens() for name, _, _ in line] + STATE_TOKENS + ["nexus_counts"]
+COUNT_TOKENS = ["nexus_probes", "nexus_observers"]
+WORKSPACE_TOKENS = [name for line in picture_tokens() for name, _, _ in line] + STATE_TOKENS + COUNT_TOKENS
 # A line for a task without an agent: its name when stuck, when idle, its home.
 GONE_TOKENS = [["nexus_gone_%d%s" % (number, part) for part in "abc"] for number in range(1, GONE_LINES + 1)]
 OWN_TOKENS = ["nexus_own_%d" % number for number in range(1, OWN_LINES + 1)]
@@ -364,6 +374,14 @@ def is_running(pid):
 # --- what is to be shown -------------------------------------------------------
 
 
+class Names(typing.NamedTuple):
+    """The names of the workspaces that are not a task's."""
+
+    primary: str
+    mate: str
+    probes: str
+
+
 class Shown:
     """What is to be shown: tokens by workspace and by pane, the order of the workspaces, and what our own window draws."""
 
@@ -372,7 +390,8 @@ class Shown:
         self.view = {"homes": []}
 
 
-def plan(homes, workspaces, agents, primary, mate, sessions=None):
+def plan(homes, workspaces, agents, names, sessions=None):
+    primary, mate, probes = names.primary, names.mate, names.probes
     shown = Shown()
     shown.view["primary"] = primary
     by_label = {}
@@ -405,7 +424,7 @@ def plan(homes, workspaces, agents, primary, mate, sessions=None):
         observers = sum(task.kind == "scout" for task in home.tasks)
         shown.order.append(workspace)
         shown.workspaces[workspace] = {
-            "nexus_" + state: fitted(label, max(map(len, labels))), "nexus_counts": "probes %d, observers %d" % (len(tasks) - observers, observers)}
+            "nexus_" + state: label, "nexus_probes": "- Probes %d" % (len(tasks) - observers), "nexus_observers": "- Observers %d" % observers}
         shown.view["homes"].append({
             "name": home.id or primary, "state": state, "workspace": workspace,
             "tasks": [{"name": name, "state": state} for _, name, state in tasks]})
@@ -419,12 +438,12 @@ def plan(homes, workspaces, agents, primary, mate, sessions=None):
             gone.append((place, number, name, state))
             continue
         shown.panes[task.pane] = {
-            "nexus_order": "%04d" % place, "nexus_" + state: fitted(name, columns), "nexus_home": short[number]}
+            "nexus_order": "%04d" % place, "nexus_" + state: BLANK * 2 + fitted(name, columns - 2), "nexus_home": short[number]}
         own = ["- " + name for name in sessions.agents_of(agents[task.pane].session)] if sessions else []
         if len(own) > OWN_LINES:
             own[OWN_LINES - 1:] = ["+%d more" % (len(own) - OWN_LINES + 1)]
         shown.panes[task.pane].update(
-            (token, fitted(name, LINE_COLUMNS - 2).rstrip(BLANK)) for token, name in zip(OWN_TOKENS, own))
+            (token, BLANK * 2 + fitted(name, LINE_COLUMNS - 4).rstrip(BLANK)) for token, name in zip(OWN_TOKENS, own))
     first = next((pane for pane, agent in agents.items() if agent.workspace == by_label.get(primary) and pane not in shown.panes), None)
     carried, stuck_at = {}, set()
     for place, number, name, state in gone:
@@ -447,8 +466,8 @@ def plan(homes, workspaces, agents, primary, mate, sessions=None):
             tokens[whose] = home
 
     rest = [workspace["workspace_id"] for workspace in workspaces if workspace["workspace_id"] not in shown.order]
-    names = {workspace["workspace_id"]: workspace["label"] for workspace in workspaces}
-    shown.order += sorted(rest, key=lambda workspace: names[workspace].startswith(TASK_MARK))
+    label_of = {workspace["workspace_id"]: workspace["label"] for workspace in workspaces}
+    shown.order += sorted(rest, key=lambda workspace: (label_of[workspace].startswith(TASK_MARK), label_of[workspace] == probes))
     return shown
 
 
@@ -490,6 +509,15 @@ class Agent(typing.NamedTuple):
     session: typing.Optional[str]
 
 
+class Found(typing.NamedTuple):
+    """herdr's snapshot."""
+
+    workspaces: list
+    tabs: list
+    panes: list
+    agents: dict
+
+
 class Herdr:
     def __init__(self, session):
         self.session = session
@@ -524,7 +552,7 @@ class Herdr:
         return answer
 
     def snapshot(self):
-        """The workspaces, the panes, and by pane the agents."""
+        """What herdr has: workspaces, tabs, panes, and by pane the agents."""
         try:
             found = self.call("api", "snapshot")["result"]["snapshot"]
             tabs = {tab["tab_id"]: tab["label"] for tab in found["tabs"]}
@@ -535,7 +563,7 @@ class Herdr:
                     agent["workspace_id"], agent["agent_status"], tabs.get(agent["tab_id"], ""),
                     session.get("value") if session.get("agent") == "claude" else None)
             workspaces = [dict(entry, workspace_id=entry["workspace_id"], label=entry["label"]) for entry in found["workspaces"]]
-            return workspaces, found["panes"], agents
+            return Found(workspaces, found["tabs"], found["panes"], agents)
         except (KeyError, TypeError):
             raise SidebarError("herdr's snapshot of session %s does not have the expected form" % self.session)
 
@@ -558,23 +586,25 @@ class Herdr:
             raise SidebarError("herdr refused %s: %s" % (method, one_line(json.dumps(answer))[:200]))
 
 
-def keep_base(herdr, workspaces, panes, view_file, home):
-    """Makes sure our own window is there and drawn in. Returns the workspaces as they then are."""
-    ours = [entry for entry in workspaces if entry["label"] == BASE_LABEL]
-    if ours:
-        base = ours[0]
-        pane = next((pane["pane_id"] for pane in panes if pane["workspace_id"] == base["workspace_id"]), None)
+def keep_window(herdr, found, label, tab, command, folder):
+    """Makes sure one of our windows is there and drawn in, and adds one that it makes to `found`.
+
+    `tab` is the name of the tab that is drawn in, or None for the only one."""
+    window = next((entry for entry in found.workspaces if entry["label"] == label), None)
+    if window:
+        tabs = [entry["tab_id"] for entry in found.tabs if entry["workspace_id"] == window["workspace_id"] and tab in (None, entry["label"])]
+        pane = next((entry["pane_id"] for entry in found.panes if entry["tab_id"] in tabs), None)
     else:
-        made = (herdr.call("workspace", "create", "--label", BASE_LABEL, "--cwd", home, "--no-focus") or {}).get("result") or {}
+        made = (herdr.call("workspace", "create", "--label", label, "--cwd", folder, "--no-focus") or {}).get("result") or {}
         try:
-            base, pane = dict(made["workspace"], label=BASE_LABEL), made["root_pane"]["pane_id"]
+            entry, pane = dict(made["workspace"], label=label), made["root_pane"]["pane_id"]
+            if tab:
+                herdr.call("tab", "rename", made["root_pane"]["tab_id"], tab)
         except (KeyError, TypeError):
             raise SidebarError("herdr did not name the window it made")
-        workspaces = workspaces + [base]
+        found.workspaces.append(entry)
     if pane:
-        command = [sys.executable, "-B", BASE_PROGRAM, view_file, herdr.program, herdr.session]
-        start_program(herdr, pane, "exec " + " ".join(map(shlex.quote, command)), not ours)
-    return workspaces
+        start_program(herdr, pane, command, window is None)
 
 
 def start_program(herdr, pane, command, is_new):
@@ -618,23 +648,27 @@ def write_view(path, view):
         raise SidebarError("cannot write %s: %s" % (path, error.strerror))
 
 
-def sync(session, primary, mate, view_file, claude_folder):
+def sync(session, names, view_file, claude_folder, in_tabs):
     homes = read_homes(sys.stdin)
     herdr = Herdr(session)
-    # Two syncs at once would each make a window.
+    # Two syncs at once would each make the windows.
     with open(view_file + ".lock", "w", encoding="utf-8") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             return
-        workspaces, panes, agents = herdr.snapshot()
-        write_view(view_file, plan(homes, workspaces, agents, primary, mate).view)
-        workspaces = keep_base(herdr, workspaces, panes, view_file, homes[0].path)
-        shown = plan(homes, workspaces, agents, primary, mate, ClaudeSessions(claude_folder))
-        if [entry["workspace_id"] for entry in workspaces] != shown.order:
+        found = herdr.snapshot()
+        write_view(view_file, plan(homes, found.workspaces, found.agents, names).view)
+        program = "exec " + " ".join(map(shlex.quote, (
+            sys.executable, "-B", BASE_PROGRAM, view_file, herdr.program, herdr.session)))
+        keep_window(herdr, found, BASE_LABEL, None, program, homes[0].path)
+        if in_tabs:
+            keep_window(herdr, found, names.probes, PROBES_TAB, program, homes[0].path)
+        shown = plan(homes, found.workspaces, found.agents, names, ClaudeSessions(claude_folder))
+        if [entry["workspace_id"] for entry in found.workspaces] != shown.order:
             herdr.ask("workspace.move_block", {"workspace_ids": shown.order, "before_workspace_id": None})
-        reports = (changes(workspaces, "workspace", WORKSPACE_TOKENS, shown.workspaces)
-                   + changes(panes, "pane", PANE_TOKENS, shown.panes))
+        reports = (changes(found.workspaces, "workspace", WORKSPACE_TOKENS, shown.workspaces)
+                   + changes(found.panes, "pane", PANE_TOKENS, shown.panes))
         if not reports:
             return
         # A herdr that restarted has forgotten the view together with the tokens.
@@ -645,17 +679,28 @@ def sync(session, primary, mate, view_file, claude_folder):
         report_all(herdr, reports)
 
 
-def clear(session, view_file):
+def clear(session, names, view_file):
     herdr = Herdr(session)
-    workspaces, panes, _ = herdr.snapshot()
+    found = herdr.snapshot()
     herdr.ask("agent.view.clear", {"source": SOURCE})
+    kept = []
+    for entry in found.workspaces:
+        tabs = [tab for tab in found.tabs if tab["workspace_id"] == entry["workspace_id"]]
+        if entry["label"] == BASE_LABEL or (entry["label"] == names.probes and [tab["label"] for tab in tabs] == [PROBES_TAB]):
+            herdr.call("workspace", "close", entry["workspace_id"])
+            continue
+        kept.append(entry)
+        if entry["label"] == names.probes:
+            # Its probes go on. Under another name no launch adds one.
+            herdr.call("workspace", "rename", entry["workspace_id"], "old " + names.probes)
+            for tab in tabs:
+                if tab["label"] == PROBES_TAB:
+                    herdr.call("tab", "close", tab["tab_id"])
     for path in (view_file, view_file + ".lock"):
         if os.path.exists(path):
             os.remove(path)
-    for entry in workspaces:
-        if entry["label"] == BASE_LABEL:
-            herdr.call("workspace", "close", entry["workspace_id"])
-    kept = [entry for entry in workspaces if entry["label"] != BASE_LABEL]
+    gone = {entry["workspace_id"] for entry in found.workspaces} - {entry["workspace_id"] for entry in kept}
+    panes = [pane for pane in found.panes if pane["workspace_id"] not in gone]
     report_all(herdr, changes(kept, "workspace", WORKSPACE_TOKENS, {}) + changes(panes, "pane", PANE_TOKENS, {}))
 
 
@@ -674,19 +719,21 @@ def report_all(herdr, reports):
 # --- the rows in herdr's settings file -------------------------------------------
 
 
-def settings_rows(primary, mate):
+def settings_rows(names):
     def token(name, *styles):
         return "{ %s }" % ", ".join(["token = " + json.dumps(name), *styles])
 
     def color(value):
         return "fg = " + json.dumps(value)
 
-    hidden = ["{ %s = %s, hide = true }" % (how, json.dumps(text, ensure_ascii=False)) for how, text in (
-        ("equals", BASE_LABEL), ("equals", primary), ("starts_with", mate), ("starts_with", TASK_MARK))]
-    own_name = token("workspace", "rules = [%s]" % ", ".join(hidden))
+    rules = ["{ %s = %s, hide = true }" % (how, json.dumps(text, ensure_ascii=False)) for how, text in (
+        ("equals", BASE_LABEL), ("equals", names.primary), ("starts_with", names.mate), ("starts_with", TASK_MARK))]
+    rules.append("{ equals = %s, %s }" % (json.dumps(names.probes), color(DIM)))
+    own_name = token("workspace", "rules = [%s]" % ", ".join(rules))
     states = [token("$" + name, color(value)) for name, value in zip(STATE_TOKENS, COLORS.values())]
     spaces = [[token("$" + name, color(value)) for name, value, _ in line] for line in picture_tokens()]
-    spaces.append([own_name, *states, token("$nexus_counts", color(DIM))])
+    spaces.append([own_name, *states])
+    spaces += [[token("$" + name, color(DIM))] for name in COUNT_TOKENS]
     agents = [[token("$" + stuck, color(COLORS["stuck"])), token("$" + idle, color(COLORS["idle"])), token("$" + whose, color(DIM))]
               for stuck, idle, whose in GONE_TOKENS]
     agents.append([*states, token("$nexus_home", color(DIM))])
@@ -704,17 +751,17 @@ def warn(text):
 
 def main(arguments):
     command, *rest = arguments
-    primary, mate = os.environ["NEXUS_SIDEBAR_PRIMARY"], os.environ["NEXUS_SIDEBAR_MATE"]
+    names = Names(*(os.environ["NEXUS_SIDEBAR_" + name] for name in ("PRIMARY", "MATE", "PROBES")))
     view_file = os.environ["NEXUS_SIDEBAR_VIEW"]
     try:
         if command == "sync":
-            sync(rest[0], primary, mate, view_file, os.environ["NEXUS_SIDEBAR_CLAUDE"])
+            sync(rest[0], names, view_file, os.environ["NEXUS_SIDEBAR_CLAUDE"], bool(os.environ["NEXUS_SIDEBAR_TABS"]))
         elif command == "clear":
-            clear(rest[0], view_file)
+            clear(rest[0], names, view_file)
         elif command == "rows":
-            sys.stdout.write(SETTINGS.lines(settings_rows(primary, mate)))
+            sys.stdout.write(SETTINGS.lines(settings_rows(names)))
         elif command == "apply":
-            SETTINGS.apply(rest[0], settings_rows(primary, mate), SIDEBAR_TABLE, "defines rows for the sidebar already")
+            SETTINGS.apply(rest[0], settings_rows(names), SIDEBAR_TABLE, "defines rows for the sidebar already")
         elif command == "remove":
             SETTINGS.remove(rest[0])
     except (SidebarError, SettingsError) as error:

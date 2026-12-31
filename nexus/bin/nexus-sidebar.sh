@@ -9,10 +9,13 @@
 #   sync      reads the homes' records and herdr once, keeps the window of the
 #             Nexus and the order of the workspaces, and reports to herdr only
 #             what changed. Without config/nexus-sidebar in the home it does
-#             nothing and calls nothing
-#   clear     closes that window and takes everything sync reported away again,
-#             with or without the switch. While the switch is there, the next
-#             sync puts it back
+#             nothing and calls nothing.
+#             Where tasks open in tabs, config/herdr-presentation-spaces off,
+#             it keeps the window of the probes as well
+#   clear     closes those windows and takes everything sync reported away
+#             again, with or without the switch. While the switch is there, the
+#             next sync puts it back. A window of the probes that still has a
+#             task stays, renamed to `old probes`
 #   settings  prints the sidebar rows for herdr's own settings file. --apply
 #             adds them to <file> after copying it to <file>.bak-<epoch>, and
 #             refuses a file that defines the sidebar's rows already. --remove
@@ -26,8 +29,8 @@
 # herdr session is HERDR_SESSION, or `default`. The agents a task runs itself
 # are read from the files of Claude Code, in CLAUDE_CONFIG_DIR or ~/.claude.
 #
-# Nothing here changes a record, renames a workspace, sends anything to an
-# agent or starts a model. The one file written is state/nexus-sidebar.json in
+# Nothing here changes a record, renames a workspace of anybody else, sends
+# anything to an agent or starts a model. The one file written is state/nexus-sidebar.json in
 # the home, for the window, with a lock beside it. nexus/bin/nexus_sidebar.py
 # owns what a state is, the tokens, the picture and the rows, and
 # nexus/bin/nexus_base.py what the window draws. nexus/docs/second-mates.md
@@ -62,7 +65,11 @@ engine() {
   }
   # shellcheck source=nexus/bin/nexus-herdr-labels-lib.sh
   . "$SCRIPT_DIR/nexus-herdr-labels-lib.sh"
+  local in_tabs=
+  # Firstmate's setting: with it off, tasks open in tabs.
+  [ "$(tr -d '[:space:]' 2>/dev/null < "$FM_HOME/config/herdr-presentation-spaces")" != off ] || in_tabs=1
   NEXUS_SIDEBAR_PRIMARY=$NEXUS_HERDR_LABELS_PRIMARY NEXUS_SIDEBAR_MATE=$NEXUS_HERDR_LABELS_MATE \
+    NEXUS_SIDEBAR_PROBES=$NEXUS_HERDR_LABELS_PROBES NEXUS_SIDEBAR_TABS=$in_tabs \
     NEXUS_SIDEBAR_VIEW=$FM_HOME/state/nexus-sidebar.json NEXUS_SIDEBAR_CLAUDE=${CLAUDE_CONFIG_DIR:-$HOME/.claude} \
     "$python" -B "$SCRIPT_DIR/nexus_sidebar.py" "$@"
 }

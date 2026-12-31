@@ -125,25 +125,29 @@ With `config/nexus-sidebar` in the primary's home, herdr's sidebar shows the hom
 
      spaces
        (the Nexus, over twelve lines)
-     nexus         · probes 1, observers 0
-     archon-search · probes 2, observers 1
-     archon-guides · probes 0, observers 0
+     nexus
+       - Probes 1
+       - Observers 0
+     archon-search
+       - Probes 2
+       - Observers 1
+     probes
      ───────────────────────────────────────
      agents                           probes
-     Live tickets in the demo       · nexus
-     Search past 10,000 rows        · search
-       - Read the paging code
-       - Try the fix on a copy
-     Why the search is slow         · search
-     Footer on messages             · search
+       Live tickets in the demo     · nexus
+       Search past 10,000 rows      · search
+         - Read the paging code
+         - Try the fix on a copy
+       Why the search is slow       · search
+       Footer on messages           · search
 
-- The upper list has the picture, the primary and every second mate, with the number of their open probes and observers.
+- The upper list has the picture, the primary and every second mate, with the number of their open probes and observers, and the window of the probes.
 - The lower list has those probes and observers, each with its home: the stuck ones first, then the working ones, then the idle ones.
 - Under a task stand the agents it is running itself right now, by the description each was started with; of more than four, three and a number.
   They come from the files Claude Code keeps beside its transcripts, so a task under another harness has none, and neither has one whose Claude Code uses another folder than the primary's.
 - A click on the picture opens a window that shows the Nexus large, with every second mate and its tasks around it.
   A click on one of them there opens its window.
-- A click on `nexus` or a second mate opens its window at the tab last looked at, a click on a task that task's.
+- A click on `nexus` or a second mate opens its window, a click on a task its tab in the window of the probes.
 - The color of a name is its state, for the primary, the second mates and the tasks alike:
 
 | Color | State | When |
@@ -154,13 +158,18 @@ With `config/nexus-sidebar` in the primary's home, herdr's sidebar shows the hom
 
 - A task's name is the text in `state/nexus-names/<task>` of its home, or else the title of its backlog item without the ticket id.
 - herdr lists only panes with an agent below.
-  A task whose agent is gone therefore stands there indented, and a click on it opens its second mate, or the primary.
-- Any other workspace keeps its own name and stands after the second mates.
-  No workspace is renamed, and [the header](../bin/nexus_sidebar.py) says which record decides what.
+  A click on a task whose agent is gone therefore opens its second mate, or the primary.
+- Any other workspace keeps its own name and stands after the second mates, before the window of the probes.
+  A sync renames no workspace, and [the header](../bin/nexus_sidebar.py) says which record decides what.
 
 The window of the Nexus is a workspace named `nexus-base`, so give no other that name.
 It holds no agent and belongs to no task, so no cleanup, count or list of tasks takes it for one.
 Closed by hand, it is back within 30 seconds.
+
+The window of the probes is a workspace named `probes`, and new tasks of every home open there, each in a tab.
+So `nexus` and every second mate have one tab, and herdr shows no row of tabs for them.
+Its first tab draws the Nexus too and keeps the window open when no task is left.
+A task opens in its home's own window instead when that window is not there, or when another home has a task of the same id in it.
 
 Switch it on in the primary's home, with `HERDR_SETTINGS` set to herdr's settings file, usually `~/.config/herdr/config.toml`:
 
@@ -173,17 +182,17 @@ nexus/bin/nexus sidebar sync
 herdr server reload-config
 ```
 
-In the settings file, set `sidebar_width` and `sidebar_max_width` under `[ui]` to 44, so that no line of the upper list is cut.
+In the settings file, under `[ui]`, set `sidebar_width` and `sidebar_max_width` to 44, so that no line is cut, and `hide_tab_bar_when_single_tab` to `true`.
 
 The first command copies the file before it adds the rows, and refuses a file that has rows for the sidebar already.
 From then on a [mod for Claude Code](../../.agents/skills/nexus-sidebar/hooks/register.ts) in the primary's window syncs every 30 seconds, which also fills the sidebar again after a restart of the primary or of herdr.
 A session that was running before the mod arrived loads it at `/reload-plugins`.
 With another harness as the primary, run `nexus sidebar sync` when the sidebar should change.
 
-The second line has new tasks open in a tab of their home's window.
-A task with a window of its own leaves an empty line at the end of the upper list, and opening it scrolls the picture away.
+The second line has new tasks open in tabs, in the primary and in the second mates, which get that file from it; without it there is no window of the probes.
+A task that has a window of its own leaves an empty line at the end of the upper list, and opening it scrolls the picture away.
 
-Then drag the line above herdr's lower list, `agents`, up to the last second mate, once.
+Then drag the line above herdr's lower list, `agents`, up to `probes`, once.
 herdr keeps the place after a restart.
 
 Switch it off in the same home:
@@ -196,6 +205,7 @@ herdr server reload-config
 nexus/bin/nexus sidebar clear
 ```
 
+Tasks that still run stay in the window of the probes, which is then named `old probes` and gets no new ones.
 `config/herdr-presentation-spaces` is [Firstmate's setting](../../docs/configuration.md); without the file, new tasks get windows of their own again.
 
 - herdr puts a dim dot between two colors in one line, so the picture has some around the crystal.
