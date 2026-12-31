@@ -411,10 +411,10 @@ def plan(homes, workspaces, agents, primary, mate, sessions=None):
     lines.sort(key=lambda line: line[:2])
     short = [home.id or primary for home in homes]
     columns = LINE_COLUMNS - len(" · ") - max(map(len, short), default=0)
-    gone = {}
+    gone = []
     for place, (_, number, task, name, state) in enumerate(lines):
         if seen(task) is None:
-            gone.setdefault(number, []).append((place, name, state))
+            gone.append((place, number, name, state))
             continue
         shown.panes[task.pane] = {
             "nexus_order": "%04d" % place, "nexus_" + state: fitted(name, columns), "nexus_home": short[number]}
@@ -424,14 +424,18 @@ def plan(homes, workspaces, agents, primary, mate, sessions=None):
         shown.panes[task.pane].update(
             (token, fitted(name, LINE_COLUMNS - 2).rstrip(BLANK)) for token, name in zip(OWN_TOKENS, own))
     first = next((pane for pane, agent in agents.items() if agent.workspace == by_label.get(primary) and pane not in shown.panes), None)
-    carried = {}
-    for number, tasks in gone.items():
-        pane = homes[number].worker.pane if seen(homes[number].worker) else first
-        carried.setdefault(pane, []).extend((*task, short[number]) for task in tasks)
+    carried, stuck_at = {}, set()
+    for place, number, name, state in gone:
+        own = homes[number].worker.pane if seen(homes[number].worker) else first
+        if state == "stuck":
+            stuck_at.add(own)
+        # A pane has one place in the list. Idle tasks at one that stands with
+        # the stuck would come before those at work.
+        pane = first if state != "stuck" and own in stuck_at and first not in stuck_at else own
+        carried.setdefault(pane, []).append((place, name, state, short[number]))
     for pane, tasks in carried.items():
         if pane is None:
             continue
-        tasks.sort()
         tokens = shown.panes[pane] = {"nexus_order": "%04d" % tasks[0][0]}
         for row, ((stuck, idle, whose), (_, name, state, home)) in enumerate(zip(GONE_TOKENS, tasks)):
             if row == GONE_LINES - 1 and len(tasks) > GONE_LINES:

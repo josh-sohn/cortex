@@ -6,12 +6,11 @@
 #
 # The real command runs against a stand-in for herdr that keeps the tokens it
 # is told, as herdr does, and forgets them when a case says so. Its socket,
-# which alone moves a workspace and takes the agents view, is a small server of
+# which alone moves workspaces and takes the agents view, is a small server of
 # this test. The window's program runs for real, in a terminal of the test's.
-# Every home is temporary, every name is made up, and no herdr and no agent
-# runs. The
-# mod's own suite needs Claude Code itself, submits no turn, and is skipped
-# where it is not installed.
+# Every home is temporary, every name is made up, the files of Claude Code are
+# too, and no herdr and no agent runs. The mod's own suite needs Claude Code
+# itself, submits no turn, and is skipped where it is not installed.
 set -u
 
 # shellcheck source=tests/lib.sh
@@ -38,12 +37,12 @@ class Answer(socketserver.StreamRequestHandler):
         if not refused:
             with open(sys.argv[1] + ".log", "a") as log:
                 log.write(json.dumps([method, params], sort_keys=True) + "\n")
-        if method == "workspace.move":
+        if method == "workspace.move_block":
             path = open(sys.argv[1] + ".world").read() + "/model.json"
             model = json.load(open(path))
-            moved = next(w for w in model["workspaces"] if w["workspace_id"] == params["workspace_id"])
-            model["workspaces"].remove(moved)
-            model["workspaces"].insert(params["insert_index"], moved)
+            order = params["workspace_ids"]
+            assert params["before_workspace_id"] is None and len(order) == len(model["workspaces"])
+            model["workspaces"].sort(key=lambda w: order.index(w["workspace_id"]))
             json.dump(model, open(path, "w"))
         answer = {"error": {"code": "no"}} if refused else {"result": {"type": "ok"}}
         self.wfile.write((json.dumps(dict(answer, id=request["id"])) + "\n").encode())
@@ -93,8 +92,8 @@ elif words[:2] == ["pane", "process-info"]:
     # `exec` puts the program in the shell's place.
     front = {"pid": 7, "argv": argv[1:]} if argv[0] == "exec" else {"pid": 8, "argv": argv}
     print(json.dumps({"result": {"process_info": {"shell_pid": 7, "foreground_processes": [front]}}}))
-elif words[:2] == ["workspace", "report-metadata"] and words[3:5] == ["--source", "nexus"]:
-    entry = next(e for e in model["workspaces"] if e["workspace_id"] == words[2])
+elif words[1] == "report-metadata" and words[3:5] == ["--source", "nexus"]:
+    entry = next(e for e in model[words[0] + "s"] if e[words[0] + "_id"] == words[2])
     pairs = list(zip(words[5:-2:2], words[6:-2:2]))
     if len(pairs) > 16:
         sys.exit("too many tokens")
@@ -104,6 +103,8 @@ elif words[:2] == ["workspace", "report-metadata"] and words[3:5] == ["--source"
             entry.setdefault("tokens", {})[name] = text
         else:
             del entry["tokens"][value]
+    if len(entry["tokens"]) > 32:
+        sys.exit("too many tokens for one " + words[0])
     save()
 else:
     sys.exit("unexpected call")
@@ -120,7 +121,7 @@ world() {
   mkdir -p "$HOME_DIR/config"
   : > "$HOME_DIR/config/nexus-sidebar"
   : > "$HOME_DIR/data/secondmates.md"
-  printf '{"workspaces":[],"panes":[],"agents":[]}' > "$WORLD/model.json"
+  printf '{"workspaces":[],"tabs":[],"panes":[],"agents":[]}' > "$WORLD/model.json"
   : > "$WORLD/calls"
   : > "$FAKE_SOCKET.log"
   printf '%s' "$WORLD" > "$FAKE_SOCKET.world"
@@ -137,37 +138,74 @@ mate() {
   workspace "archon-$1" "${2:-idle}"
   record main "$1" secondmate
 }
-# record <home> <id> <kind>: the record of the agent in workspace ID.
-record() { printf 'kind=%s\nbackend=herdr\nherdr_session=default\nherdr_workspace_id=%s\nherdr_pane_id=%s:p1\n' "$3" "$ID" "$ID" > "$WORLD/$1/state/$2.meta"; }
+# record <home> <id> <kind>: the record of the agent in PANE of ID.
+record() { printf 'kind=%s\nbackend=herdr\nherdr_session=default\nherdr_workspace_id=%s\nherdr_pane_id=%s\n' "$3" "$ID" "$PANE" > "$WORLD/$1/state/$2.meta"; }
 model() { jq "$@" "$WORLD/model.json" > "$WORLD/model.new" && mv "$WORLD/model.new" "$WORLD/model.json"; }
-# workspace <label> [<agent>]: sets ID. <agent> is herdr's word for the agent
-# in it, or none.
+# workspace <label> [<agent>]: sets ID and PANE. <agent> is herdr's word for the
+# agent in it, or none.
 workspace() {
   ID=w$NEXT
+  # shellcheck disable=SC2016 # The program is jq's.
+  model --arg id "$ID" --arg label "$1" '.workspaces += [{workspace_id: $id, label: $label}]'
+  tab 1 "${2:-none}"
+}
+# tab <label> <agent>: a tab with a pane in the workspace ID; sets PANE.
+tab() {
+  PANE=$ID:p$NEXT
   NEXT=$((NEXT + 1))
   # shellcheck disable=SC2016 # The program is jq's.
-  model --arg id "$ID" --arg label "$1" --arg agent "${2:-none}" '
-    .workspaces += [{workspace_id: $id, label: $label}]
-    | .panes += [{pane_id: ($id + ":p1"), workspace_id: $id}]
-    | if $agent == "none" then . else .agents += [{pane_id: ($id + ":p1"), workspace_id: $id, agent_status: $agent}] end'
+  model --arg id "$ID" --arg pane "$PANE" --arg tab "$PANE-tab" --arg label "$1" --arg agent "$2" '
+    .tabs += [{tab_id: $tab, workspace_id: $id, label: $label}]
+    | .panes += [{pane_id: $pane, workspace_id: $id, tab_id: $tab}]
+    | if $agent == "none" then . else .agents += [{pane_id: $pane, workspace_id: $id, tab_id: $tab, agent_status: $agent}] end'
 }
-# task <home> <id> <title and fields> <status line> [<agent>]
+# task <home> <id> <title and fields> <status line> [<agent>] [<kind>]: in a tab
+# of its home's workspace, or, with OWN_WINDOW set, in a workspace of its own.
 task() {
-  workspace "└ probe-$2 · p:$MARK" "${5:-idle}"
-  record "$1" "$2" ship
+  local label=nexus
+  [ "$1" = main ] || label=archon-$1
+  if [ -n "${OWN_WINDOW:-}" ]; then
+    workspace "└ probe-$2 · p:$MARK" "${5:-idle}"
+  else
+    ID=$(jq -r --arg label "$label" '.workspaces[] | select(.label == $label) | .workspace_id' "$WORLD/model.json")
+    tab "fm-$2" "${5:-idle}"
+  fi
+  record "$1" "$2" "${6:-ship}"
   [ -z "$3" ] || printf -- '- [ ] %s - %s (repo: app) (kind: ship)\n' "$2" "$3" >> "$WORLD/$1/data/backlog.md"
   [ -z "$4" ] || printf '%s\n' "$4" > "$WORLD/$1/state/$2.status"
 }
-sidebar() { env FM_HOME="$HOME_DIR" FAKE_WORLD="$WORLD" PATH="$TMP_ROOT/bin:$PATH" "$BASH" "$COMMAND" "$@" 2>&1; }
+sidebar() { env FM_HOME="$HOME_DIR" CLAUDE_CONFIG_DIR="$WORLD/claude" FAKE_WORLD="$WORLD" PATH="$TMP_ROOT/bin:$PATH" "$BASH" "$COMMAND" "$@" 2>&1; }
 sync_well() { local said; said=$(sidebar sync) || fail "$1: the sync failed: $said"; [ -z "$said" ] || fail "$1: the sync said: $said"; }
 reports() { grep -c 'report-metadata' "$WORLD/calls" || true; }
 
-# line <workspace>: "<state>=<text>" of what its line says.
-line() {
-  # shellcheck disable=SC2016 # The program is jq's.
-  jq -r --arg id "$1" '.workspaces[] | select(.workspace_id == $id) | .tokens // {} | to_entries
-    | map(select(.key | test("^nexus_(working|idle|stuck)$")) | "\(.key | ltrimstr("nexus_"))=\(.value)") | join(" ")' "$WORLD/model.json"
-}
+cat > "$TMP_ROOT/lists.py" <<'PY'
+import json, sys
+model, which = json.load(open(sys.argv[1])), sys.argv[2]
+def named(tokens):
+    return next(("%s=%s" % (state, tokens["nexus_" + state].strip("\u2800")) for state in ("working", "idle", "stuck") if "nexus_" + state in tokens), None)
+if which == "upper":
+    for entry in model["workspaces"]:
+        tokens = entry.get("tokens") or {}
+        if named(tokens):
+            print("%s, %s" % (named(tokens), tokens["nexus_counts"]))
+else:
+    listed = [pane for pane in model["panes"] if "nexus_order" in pane.get("tokens", {})]
+    for pane in sorted(listed, key=lambda pane: pane["tokens"]["nexus_order"]):
+        tokens = pane["tokens"]
+        for number in range(1, 9):
+            for part, state in (("a", "stuck"), ("b", "idle")):
+                name = tokens.get("nexus_gone_%d%s" % (number, part))
+                if name:
+                    print("%s=%s, %s, at %s" % (state, name.strip("\u2800"), tokens["nexus_gone_%dc" % number], pane["pane_id"]))
+        if named(tokens):
+            print("%s, %s" % (named(tokens), tokens["nexus_home"]))
+        for number in range(1, 5):
+            if "nexus_own_%d" % number in tokens:
+                print("  " + tokens["nexus_own_%d" % number])
+PY
+# upper and lower: what the two lists say, a line each, as "<state>=<name>, <rest>".
+upper() { python3 "$TMP_ROOT/lists.py" "$WORLD/model.json" upper; }
+lower() { python3 "$TMP_ROOT/lists.py" "$WORLD/model.json" lower; }
 labels() { jq -r '[.workspaces[].label] | join("|")' "$WORLD/model.json"; }
 
 test_off_means_nothing() {
@@ -184,16 +222,17 @@ test_off_means_nothing() {
 }
 
 test_each_state() {
-  local want title status agent
+  local want title status agent said
   world states
+  workspace nexus idle
   mate search
   # Each row: the state wanted, what the case is, the status, herdr's word.
   while IFS='~' read -r want title status agent; do
     task search "job-$NEXT" "$title" "$status" "$agent"
-    printf '%s~%s=- %s\n' "$ID" "$want" "$title" >> "$WORLD/want"
+    printf '%s=%s, search\n' "$want" "$title" >> "$WORLD/want"
   done <<EOF
 working~In a turn~~working
-working~In a turn on an open pull request~paused [at=1]: $PR/9 waits for a review~working
+working~In a turn with an open request~paused [at=1]: $PR/9 waits for a review~working
 working~In a turn after it was blocked~blocked [at=1]: no access~working
 working~Waits for its own job~paused [wait=job] [at=1]: the suite~idle
 idle~Between two turns~working [at=1]: on it~idle
@@ -209,51 +248,50 @@ stuck~Gone~working [at=1]: on it~none
 stuck~Gone while its job ran~paused [wait=job] [at=1]: the suite~none
 EOF
   sync_well "every state"
-  while IFS='~' read -r ID want; do
-    assert_equals "$want" "$(line "$ID")" "the line of $ID"
-  done < "$WORLD/want"
-  pass "a task's state follows from its records and herdr's word for its agent ($(wc -l < "$WORLD/want" | tr -d ' ') cases)"
+  said=$(lower | sed 's/, at .*//')
+  assert_equals "$(sort "$WORLD/want")" "$(sort <<< "$said")" "the lines of the lower list"
+  assert_equals "stuck working idle" "$(cut -d= -f1 <<< "$said" | uniq | paste -s -d ' ' -)" "the order of the states"
+  pass "a task's state follows from its records and herdr's word for its agent ($(wc -l < "$WORLD/want" | tr -d ' ') cases), and the stuck ones stand first"
 }
 
-test_homes_have_the_same_states() {
-  local nexus turn form gone card
+test_homes_and_their_counts() {
   world homes
   workspace nexus working
-  nexus=$ID
-  mate turn working; turn=$ID
-  mate form blocked; form=$ID
-  mate gone none; gone=$ID
-  mate card; card=$ID
+  task main mine "My own" ''
+  mate turn working
+  task turn one "One" ''
+  task turn two "Two" '' none
+  task turn look "Look" '' idle scout
+  mate form blocked
+  mate gone none
+  mate card
   task card job "A job" "working [at=1]: on it"
   mkdir "$WORLD/card/state/nexus-cards"
   echo '{"key": "a-question", "hold": ""}' > "$WORLD/card/state/nexus-cards/a-question.json"
   sync_well "the homes"
-  assert_equals "working=nexus" "$(line "$nexus")" "the primary in a turn"
-  assert_equals "working=archon-turn" "$(line "$turn")" "a second mate in a turn"
-  assert_equals "stuck=archon-form" "$(line "$form")" "a second mate that shows a form"
-  assert_equals "stuck=archon-gone" "$(line "$gone")" "a second mate whose agent is gone"
-  assert_equals "stuck=archon-card" "$(line "$card")" "a second mate whose card names no task"
-  assert_equals "idle=- A job" "$(line "$ID")" "a task that the card does not name"
-  assert_equals 1 "$(jq '[.workspaces[] | select(.tokens.nexus_line)] | length' "$WORLD/model.json")" "the dividing lines"
-  pass "the primary and the second mates have the same states, and the dividing line stands under the primary alone"
+  assert_equals "working=nexus, probes 1, observers 0
+working=archon-turn, probes 2, observers 1
+stuck=archon-form, probes 0, observers 0
+stuck=archon-gone, probes 0, observers 0
+stuck=archon-card, probes 1, observers 0" "$(upper)" "the upper list"
+  assert_contains "$(lower)" "idle=A job, card" "a task that the card does not name"
+  pass "the upper list holds the primary and the second mates, each with its state and its open probes and observers"
 }
 
 test_a_card_needs_the_owner() {
-  local a b
   world cards
-  task main job-a "Live tickets" "done [at=1]: $PR/1"; a=$ID
-  task main job-b "Watch the channel" ''; b=$ID
+  workspace nexus idle
+  task main job-a "Live tickets" "done [at=1]: $PR/1"
+  task main job-b "Watch the channel" ''
   mkdir "$HOME_DIR/state/nexus-cards"
   echo '{"key": "which-tickets", "hold": "job-a"}' > "$HOME_DIR/state/nexus-cards/which-tickets.json"
   echo '{"key": "job-b", "hold": "", "again_at": "2999-01-01T00:00:00Z"}' > "$HOME_DIR/state/nexus-cards/job-b.json"
   sync_well "with cards"
-  assert_equals "stuck=- Live tickets" "$(line "$a")" "a task whose hold has a card"
-  assert_equals "idle=- Watch the channel" "$(line "$b")" "a task whose card is put off"
+  assert_equals $'stuck=Live tickets, nexus\nidle=Watch the channel, nexus' "$(lower)" "a task whose hold has a card, and one whose card is put off"
   echo '{"key": "job-b", "hold": "", "again_at": "2000-01-01T00:00:00Z"}' > "$HOME_DIR/state/nexus-cards/job-b.json"
   rm "$HOME_DIR/state/nexus-cards/which-tickets.json"
   sync_well "with one closed and one due"
-  assert_equals "idle=- Live tickets" "$(line "$a")" "a task whose card was closed"
-  assert_equals "stuck=- Watch the channel" "$(line "$b")" "a task whose card is due again"
+  assert_equals $'stuck=Watch the channel, nexus\nidle=Live tickets, nexus' "$(lower)" "a task whose card is due again, and one whose card was closed"
   echo '{"key"' > "$HOME_DIR/state/nexus-cards/half.json"
   assert_contains "$(sidebar sync)" "half.json cannot be read" "a card that is not JSON"
   pass "an open card makes its task red, one put off or closed does not"
@@ -262,56 +300,154 @@ test_a_card_needs_the_owner() {
 test_names() {
   world names
   mkdir "$HOME_DIR/state/nexus-names"
+  workspace nexus idle
   task main given "APP-3: The backlog's title" ''
   echo "The given name" > "$HOME_DIR/state/nexus-names/given"
-  local given=$ID
   task main long "APP-4: A title that goes on for a good while longer than that https://example.com/x" ''
-  local long=$ID
   task main no-title-here '' ''
   sync_well "the names"
-  assert_equals "idle=- The given name" "$(line "$given")" "a task with a given name"
-  assert_equals "idle=- A title that goes on for a good while lo" "$(line "$long")" "a long title"
-  assert_equals "idle=- no title here" "$(line "$ID")" "a task without a title"
-  pass "a task is named by its given name, else by its title without the ticket id, cut at 40"
+  assert_equals "idle=The given name, nexus
+idle=A title that goes on for a good…, nexus
+idle=no title here, nexus" "$(lower)" "the names"
+  assert_equals 32 "$(jq '[.panes[].tokens.nexus_idle // empty | length] | unique | .[]' "$WORLD/model.json")" "the width of every name, so that the homes stand in one column"
+  pass "a task is named by its given name, else by its title without the ticket id, and the names fill one column"
+}
+
+# At the end of each line of a task without an agent stands the pane it is shown at.
+test_a_task_without_an_agent_is_still_shown() {
+  local nexus search number
+  world without-agents
+  workspace nexus idle; nexus=$PANE
+  task main mine "Mine" "working [at=1]: on it" none
+  mate search; search=$PANE
+  task search works "Works" '' working
+  for number in 1 2 3 4 5 6 7 8 9; do task search "shelved-$number" "Shelved $number" "paused [at=1]: later" none; done
+  mate away none
+  task away lost "Lost" "working [at=1]: on it" none
+  # The tab of a task that is gone, whose place another task's agent has now.
+  task search reused "Reused" "working [at=1]: on it"
+  # shellcheck disable=SC2016 # The program is jq's.
+  model --arg tab "$PANE-tab" '(.tabs[] | select(.tab_id == $tab) | .label) = "fm-another"'
+  sync_well "without agents"
+  assert_equals "stuck=Mine, nexus, at $nexus
+stuck=Lost, away, at $nexus
+stuck=Reused, search, at $search
+idle=Shelved 1, search, at $search
+idle=Shelved 2, search, at $search
+idle=Shelved 3, search, at $search
+idle=Shelved 4, search, at $search
+idle=Shelved 5, search, at $search
+idle=Shelved 6, search, at $search
+idle=+3 more, no agent, at $search
+working=Works, search" "$(lower)" "the lower list"
+  pass "a task whose agent is gone is shown at its second mate's pane, or at the primary's, and more than eight as a number"
+}
+
+# own_agent <session> <id> <description> [<fields>]: the two files of an agent
+# that a session started, a minute after the one before.
+own_agent() {
+  local folder=$WORLD/claude/projects/${FOLDER:--app}/$1/subagents more=${4:-}
+  [ -n "$more" ] || more='{}'
+  mkdir -p "$folder"
+  : > "$folder/../../$1.jsonl"
+  jq -n --arg name "$3" --argjson more "$more" '{description: $name, spawnDepth: 1} + $more' > "$folder/agent-$2.meta.json"
+  echo '{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}' > "$folder/agent-$2.jsonl"
+  MINUTE=$((MINUTE + 1))
+  touch -t "20300101$(printf '%02d%02d' $((MINUTE / 60)) $((MINUTE % 60)))" "$folder/agent-$2.meta.json"
+}
+# session <id> <process>: PANE runs Claude Code with that session.
+session() {
+  mkdir -p "$WORLD/claude/sessions"
+  jq -n --arg id "$1" --argjson pid "$2" --argjson began "$(($(date +%s) * 1000 - 60000))" '{sessionId: $id, pid: $pid, startedAt: $began, cwd: "/app"}' > "$WORLD/claude/sessions/$1.json"
+  # shellcheck disable=SC2016 # The program is jq's.
+  model --arg pane "$PANE" --arg id "$1" '(.agents[] | select(.pane_id == $pane)) += {agent_session: {agent: "claude", value: $id}}'
+}
+
+test_the_agents_a_task_runs_itself() {
+  local folder dead MINUTE=0
+  world own-agents
+  folder=$WORLD/claude/projects/-app
+  sleep 0 & dead=$!
+  wait "$dead"
+  workspace nexus idle
+  task main few "Few" '' working; session few "$$"
+  own_agent few b "Second"
+  own_agent few a "Third, with a name far longer than the line it has"
+  own_agent few c "Ended" '{"finished": true}'
+  own_agent few d "Of another agent" '{"spawnDepth": 2}'
+  own_agent few e "Stopped"
+  echo '{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}' >> "$folder/few/subagents/agent-e.jsonl"
+  own_agent few f "From before a restart"
+  touch -t 202001010000 "$folder/few/subagents/agent-f.jsonl"
+  own_agent few g "Unreadable"
+  echo '{"descr' > "$folder/few/subagents/agent-g.meta.json"
+  task main four "Four" '' working; session four "$$"
+  task main many "Many" '' working; session many "$$"
+  for MINUTE in 11 12 13 14; do own_agent four "$MINUTE" "Part $MINUTE"; done
+  # A session that was started in another folder than it is in now.
+  for MINUTE in 21 22 23 24 25; do FOLDER=-elsewhere own_agent many "$MINUTE" "Part $MINUTE"; done
+  task main died "Died" '' working; session died "$dead"
+  own_agent died a "Died with it"
+  task main none "None" '' working; session none "$$"
+  sync_well "with agents of their own"
+  assert_equals "working=Died, nexus
+working=Few, nexus
+  - Second
+  - Third, with a name far longer than…
+working=Four, nexus
+  - Part 11
+  - Part 12
+  - Part 13
+  - Part 14
+working=Many, nexus
+  - Part 21
+  - Part 22
+  - Part 23
+  +2 more
+working=None, nexus" "$(lower)" "the lines under the tasks"
+  jq '.finished = true' "$folder/few/subagents/agent-b.meta.json" > "$WORLD/meta" && mv "$WORLD/meta" "$folder/few/subagents/agent-b.meta.json"
+  sync_well "after one ended"
+  assert_not_contains "$(lower)" Second "an agent that ended"
+  pass "under a task stand the agents it runs itself, by their description, and none that ended, was stopped or died"
 }
 
 test_every_workspace_keeps_a_name() {
-  local unknown reused own
+  local own
   world others
-  workspace "└ probe-left-over · p:$MARK"; unknown=$ID
-  task main job "The job" ''; reused=$ID
-  # shellcheck disable=SC2016 # The program is jq's.
-  model --arg id "$reused" --arg label "└ probe-another · p:$MARK" '(.workspaces[] | select(.workspace_id == $id) | .label) = $label'
-  workspace "my notes"; own=$ID
+  OWN_WINDOW=1 workspace "└ probe-left-over · p:$MARK"
+  workspace "my notes" idle; own=$ID
+  workspace nexus idle
+  OWN_WINDOW=1 task main job "The job" ''
   mate gone
   rm -r "$WORLD/gone"
   assert_contains "$(sidebar sync; echo "exit $?")" "$WORLD/gone cannot be read"$'\n'"exit 0" "a home that is not there"
-  assert_equals "idle=- probe-left-over" "$(line "$unknown")" "a task's workspace without a record"
-  assert_equals "idle=- probe-another" "$(line "$reused")" "a workspace that has the id of another task's"
-  assert_equals "idle=archon-gone" "$(line "$ID")" "the second mate whose home is not there"
-  assert_no_grep "report-metadata $own " "$WORLD/calls" "somebody's own workspace was told something"
-  pass "a workspace that no record accounts for gets its own name back, and somebody's own is left alone"
+  assert_equals "nexus-base|nexus|archon-gone|my notes|└ probe-left-over · p:$MARK|└ probe-job · p:$MARK" "$(labels)" "the order of the workspaces"
+  assert_equals $'idle=nexus, probes 1, observers 0\nidle=archon-gone, probes 0, observers 0' "$(upper)" "the upper list"
+  assert_equals "idle=The job, nexus" "$(lower)" "a task in a workspace of its own"
+  assert_no_grep "report-metadata $own" "$WORLD/calls" "somebody's own workspace was told something"
+  pass "the homes stand first, somebody's own workspace next and is left alone, and the workspaces of tasks last"
 }
 
 test_the_window_is_kept() {
   world window
   workspace nexus idle
   task main job "First" ''
+  workspace "my notes"
   sync_well "the first sync"
-  assert_equals "nexus-base|nexus|└ probe-job · p:$MARK" "$(labels)" "the workspaces after the first sync"
-  assert_equals 9 "$(jq '[.workspaces[0].tokens | keys[] | select(test("[0-9]$"))] | length' "$WORLD/model.json")" "the lines of the picture"
+  assert_equals "nexus-base|nexus|my notes" "$(labels)" "the workspaces after the first sync"
+  assert_equals 12 "$(jq '[.workspaces[0].tokens | keys[] | select(endswith("a"))] | length' "$WORLD/model.json")" "the lines of the picture"
   assert_contains "$(jq -r .runs "$WORLD/model.json")" "nexus_base.py $HOME_DIR/state/nexus-sidebar.json $TMP_ROOT/bin/herdr default" "what runs in the window"
   assert_equals '[{"name":"nexus","state":"idle","workspace":"w1","tasks":[{"name":"First","state":"idle"}]}]' "$(jq -c .homes "$HOME_DIR/state/nexus-sidebar.json")" "what the window draws"
   # herdr restarts: the window is there, with a shell in it. Somebody put
   # another first.
   model 'del(.runs) | .workspaces |= [.[1], .[0], .[2]]'
   sync_well "after a restart"
-  assert_equals "nexus-base|nexus|└ probe-job · p:$MARK" "$(labels)" "the workspaces after a restart"
+  assert_equals "nexus-base|nexus|my notes" "$(labels)" "the workspaces after a restart"
   assert_contains "$(jq -r .runs "$WORLD/model.json")" nexus_base.py "what runs in the window after a restart"
   # Somebody closes it.
-  model 'del(.runs, .workspaces[0], .panes[-1])'
+  model 'del(.runs, .workspaces[0]) | .panes |= map(select(.workspace_id != "base"))'
   sync_well "after it was closed"
-  assert_equals "nexus-base|nexus|└ probe-job · p:$MARK" "$(labels)" "the workspaces after the window was closed"
+  assert_equals "nexus-base|nexus|my notes" "$(labels)" "the workspaces after the window was closed"
   # Something of somebody's runs in it.
   model '.runs = "vi notes"'
   : > "$WORLD/calls"
@@ -327,8 +463,9 @@ test_only_changes_are_reported() {
   task main job-a "First" ''
   task main job-b "Second" ''
   sync_well "the first sync"
-  assert_equals 4 "$(reports)" "the reports of the first sync"
-  view='"agent.view.set", {"filter": {"field": {"token": "nexus_nobody"}, "op": "exists"}, "label": "\u2800", "source": "nexus"}'
+  # Two for the picture, which has more tokens than one report takes.
+  assert_equals 5 "$(reports)" "the reports of the first sync"
+  view='"agent.view.set", {"filter": {"field": {"token": "nexus_order"}, "op": "exists"}, "label": "probes", "sort": [{"field": {"token": "nexus_order"}}], "source": "nexus"}'
   assert_contains "$(cat "$FAKE_SOCKET.log")" "$view" "the agents view"
   : > "$WORLD/calls"
   sync_well "the second sync"
@@ -337,7 +474,7 @@ test_only_changes_are_reported() {
   sync_well "after one change"
   assert_equals 1 "$(reports)" "the reports after one task changed"
   # herdr restarts: every token and the view are gone.
-  model 'del(.workspaces[].tokens)'
+  model 'del(.workspaces[].tokens, .panes[].tokens)'
   : > "$WORLD/calls"
   : > "$FAKE_SOCKET.log"
   : > "$FAKE_SOCKET.refuse"
@@ -345,7 +482,7 @@ test_only_changes_are_reported() {
   assert_equals 0 "$(reports)" "the reports after a refused view"
   rm "$FAKE_SOCKET.refuse"
   sync_well "after the restart"
-  assert_equals 4 "$(reports)" "the reports after a restart"
+  assert_equals 5 "$(reports)" "the reports after a restart"
   assert_contains "$(cat "$FAKE_SOCKET.log")" "$view" "the agents view after a restart"
   pass "a sync reports only what changed, and everything again to a herdr that has forgotten it"
 }
@@ -402,17 +539,57 @@ PY
   pass "the window fills its size with the homes in their colors, follows a change, answers a click on an archon, and ends with its file"
 }
 
+test_the_window_holds_any_number_of_homes() {
+  local said
+  cat > "$TMP_ROOT/layouts.py" <<'PY'
+import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[1])
+import nexus_base
+wrong, pictures = set(), 0
+class Canvas(nexus_base.Canvas):
+    def text(self, column, row, text, color, bold=False):
+        for x in range(column, column + len(text)):
+            if not (0 <= x < self.columns and 0 <= row < self.rows):
+                wrong.add("%s: %r runs off the window" % (case, text))
+            elif (x, row) in self.cells or self.points[2 * row][x] or self.points[2 * row + 1][x]:
+                wrong.add("%s: %r lies on something" % (case, text))
+        super().text(column, row, text, color, bold)
+nexus_base.Canvas = Canvas
+def home(name, tasks):
+    return {"name": name, "state": "idle", "workspace": name, "tasks": [{"name": "Task %d with a name of some length" % n, "state": "stuck" if n == 9 else "idle"} for n in range(tasks)]}
+for columns, rows in ((176, 59), (220, 70), (120, 40), (100, 56), (80, 24)):
+    for archons in range(13):
+        for tasks in (0, 3, 10):
+            case = "%d by %d, %d archons, one with %d tasks" % (columns, rows, archons, tasks)
+            homes = [home("nexus", 3)] + [home("a%d" % n, tasks if n == 1 else n % 3) for n in range(archons)]
+            canvas, places = nexus_base.draw({"homes": homes}, columns, rows, "nexus")
+            pictures += 1
+            if sorted(place[-1] for place in places) != sorted(h["name"] for h in homes):
+                wrong.add(case + ": not every home can be clicked")
+            shown = "".join(canvas.cells.get((x, y), " ")[0] for y in range(rows) for x in range(columns))
+            if any(h["name"] not in shown for h in homes):
+                wrong.add(case + ": a home is missing")
+lines = nexus_base.lines_of(home("a", 10), 3, 20)
+print([line[0] for line in lines][-1], lines[-1][1], max(len(line[0]) for line in lines))
+print(pictures, "pictures", *sorted(wrong)[:5], sep="\n")
+PY
+  said=$(python3 "$TMP_ROOT/layouts.py" "$ROOT/nexus/bin" 2>&1)
+  assert_equals $'+7 more stuck 20\n195\npictures' "$said" "the pictures"
+  pass "with 0 to 12 archons and up to ten tasks, in windows of five sizes, nothing lies on anything or runs off, and a long list ends in a number"
+}
+
 test_clear() {
   world clear
   workspace nexus idle
   task main job "First" ''
   sync_well "before clear"
-  model '.workspaces[1].tokens.theirs = "kept"'
+  model '.workspaces[1].tokens.theirs = "kept" | .panes[1].tokens.theirs = "kept"'
   rm "$HOME_DIR/config/nexus-sidebar"
   : > "$FAKE_SOCKET.log"
   sidebar clear || fail "clear failed"
-  assert_equals "nexus|└ probe-job · p:$MARK" "$(labels)" "the workspaces after clear"
-  assert_equals '[{"theirs":"kept"},{}]' "$(jq -c '[.workspaces[].tokens]' "$WORLD/model.json")" "the tokens after clear"
+  assert_equals nexus "$(labels)" "the workspaces after clear"
+  assert_equals '[{"theirs":"kept"},{"theirs":"kept"}]' "$(jq -c '[.workspaces[].tokens, .panes[1].tokens]' "$WORLD/model.json")" "the tokens after clear"
   assert_equals '["agent.view.clear", {"source": "nexus"}]' "$(cat "$FAKE_SOCKET.log")" "the view after clear"
   assert_equals '' "$(find "$HOME_DIR/state" -name 'nexus-sidebar*')" "the files in the home after clear"
   pass "clear closes the window and takes back every token and the view, with the switch gone, and leaves another tool's token"
@@ -421,7 +598,8 @@ test_clear() {
 test_settings() {
   local file=$TMP_ROOT/herdr.toml text said
   world settings
-  assert_contains "$(sidebar settings)" '[ui.sidebar.spaces]' "the printed rows"
+  assert_contains "$(sidebar settings)" '[ui.sidebar.spaces]' "the rows of the upper list"
+  assert_contains "$(sidebar settings)" '[ui.sidebar.agents]' "the rows of the lower list"
   for text in $'[ui]\nsidebar_width = 30\n' $'[ui]\n# [ui.sidebar.spaces]\nsidebar_width = 30' ''; do
     rm -f "$file" "$file".bak-*
     printf '%s' "$text" > "$file"
@@ -464,13 +642,16 @@ test_the_mod_passes_claude_code() {
 
 test_off_means_nothing
 test_each_state
-test_homes_have_the_same_states
+test_homes_and_their_counts
 test_a_card_needs_the_owner
 test_names
+test_a_task_without_an_agent_is_still_shown
+test_the_agents_a_task_runs_itself
 test_every_workspace_keeps_a_name
 test_the_window_is_kept
 test_only_changes_are_reported
 test_the_window_draws_and_answers_clicks
+test_the_window_holds_any_number_of_homes
 test_clear
 test_settings
 test_the_mod_passes_claude_code
