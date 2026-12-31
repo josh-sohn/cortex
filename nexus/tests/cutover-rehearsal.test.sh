@@ -53,7 +53,8 @@
 # The two steps that name the homes' herdr workspaces run against the stand-in
 # for herdr of nexus/tests/herdr-lib.sh, put on the PATH for them alone. The two
 # that switch the sidebar on and off run against the one of
-# nexus/tests/sidebar-lib.sh in the same way.
+# nexus/tests/sidebar-lib.sh in the same way. The two of the new laptop's page
+# run with a folder of the rehearsal's as the person's own, HOME.
 #
 # Not rehearsed: restarting live second mates (the installations have none, so
 # no terminal session is involved), a second-mate home on another machine, and
@@ -68,7 +69,7 @@ set -u
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 # The runbook pages, by file name under nexus/docs/. A step is read from the
 # page on_page chose last.
-PAGES='cutover activation second-mates maintenance upstream-review'
+PAGES='cutover activation new-laptop second-mates maintenance upstream-review'
 PAGE=cutover
 RUNBOOK=$ROOT/nexus/docs/cutover.md
 
@@ -1103,6 +1104,37 @@ test_the_sidebar_is_switched_on_and_off() {
   finish "the page's two blocks switch the sidebar on and off again: its windows come and go, and herdr's settings are as they were"
 }
 
+test_a_new_laptop_gets_the_recommended_settings() {
+  local person=$WORLD/person home back outside
+  on_page new-laptop
+  home=$(primary_of main)
+  mkdir -p "$person"
+  step main look "HOME=$person"
+  expect "the look: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "the look makes no file" [ -z "$(find "$person" -type f)" ]
+  expect "nor a switch" absent "$home/config/nexus-theme"
+  # The change is made only when every file it would write is the rehearsal's.
+  outside=$(printf '%s\n' "$OUT" | sed -n 's/^would [a-z]*: //p' | grep -v "^$WORLD/")
+  if [ -n "$outside" ] || ! has "$OUT" "would make: $person/"; then
+    expect "the look names only files of the rehearsal, so the change was not made: $OUT" false
+    RAN="$RAN$PAGE/apply "
+    finish "the page's two blocks show and make the recommended settings of a new laptop"
+    return 0
+  fi
+  step main apply "HOME=$person"
+  expect "the change: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "WezTerm's file has no transparency" grep -q '^config.window_background_opacity = 1.0$' "$person/.config/wezterm/wezterm.lua"
+  expect "herdr's file has the colors" grep -q '^\[theme.custom\]' "$person/.config/herdr/config.toml"
+  expect "and the rows of the sidebar" grep -q '^\[ui.sidebar.spaces\]' "$person/.config/herdr/config.toml"
+  expect "the home has the theme" [ "$(cat "$home/config/nexus-theme" 2>/dev/null)" = protoss ]
+  back=$(printf '%s\n' "$OUT" | sed -n '/^to go back:$/,/^$/s/^  //p')
+  typed "$home" bash -euc "$back"
+  expect "the way back: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "it leaves no file" [ -z "$(find "$person" -type f)" ]
+  expect "and no switch" absent "$home/config/nexus-theme"
+  finish "the page's two blocks show and make the recommended settings of a new laptop, and the printed way back removes them"
+}
+
 # --- maintenance and an upstream update, in a development copy ----------------
 # (nexus/docs/maintenance.md and nexus/docs/upstream-review.md)
 
@@ -1817,6 +1849,7 @@ test_second_mate_home_that_diverged_keeps_its_commits
 test_second_mate_home_with_an_uncommitted_edit_is_left_alone
 test_the_homes_workspaces_get_the_names_herdr_shows
 test_the_sidebar_is_switched_on_and_off
+test_a_new_laptop_gets_the_recommended_settings
 rehearsal_build_review
 test_a_new_part_is_held_to_its_lines_by_the_registry_tests
 test_a_clean_update_from_the_original_is_merged_locally_and_tested
