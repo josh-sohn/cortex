@@ -75,6 +75,8 @@ let isReading = false;
 /** The cards that opened since the last turn began, and those of them the corner has not said yet. */
 let newIds = new Set<string>();
 let unsaid = new Set<string>();
+/** Whether the prompt holds typed text. */
+let hasDraft = false;
 /** Where the chat compacts, for the model and window it was asked for. */
 let compaction: { of: string; at: Promise<number | undefined> } | undefined;
 /** Whether this session has a terminal of its own to draw in. */
@@ -332,11 +334,23 @@ export const register: Register = (on) => {
     return Text({ dimColor: true, wrap: "truncate-end", children: `✻ Warped in ${durationText(e.props.durationMs)}${done}` });
   });
 
+  // The hint line under the prompt is drawn anew when a draft begins or ends, and at no other key.
+  on("ui.render", { component: "PromptHint" }, async ($, e, next) => {
+    if ((await isOn($)) && e.props.isDraft !== hasDraft) {
+      hasDraft = e.props.isDraft;
+      $.ui.invalidate("ui.render");
+    }
+    return next(e);
+  });
+
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     if (!(await isOn($)) || e.surface !== "terminal" || e.props.hasSurvey) return next(e);
     if (cards.length === 0) return next(e);
     const room = e.props.bodyColumns - PYLON_COLUMNS - PICTURE_GAP;
-    if (room < PYLON_WORDS || e.props.maxRows < PYLON_ROWS) return row($, e, needsRow(cards, e.props.bodyColumns));
+    // While a turn runs behind a draft, the working word is the only sign of it, and the tools
+    // that read this window look for it in the last twelve rows. The pylon would push it out.
+    const isTight = e.props.isWorking && hasDraft;
+    if (isTight || room < PYLON_WORDS || e.props.maxRows < PYLON_ROWS) return row($, e, needsRow(cards, e.props.bodyColumns));
     const energy = await energyNow($);
     const lines = needsLines(cards, newIds, room, e.props.maxRows);
     return beside($, e, pylonPicture(energy, isLowEnergy(energy)), lines);
