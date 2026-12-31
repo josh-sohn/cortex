@@ -1124,6 +1124,30 @@ test_the_sidebar_is_switched_on_and_off() {
   finish "the page's two blocks switch the sidebar on and off again: its windows come and go, and herdr's settings are as they were"
 }
 
+test_the_board_is_switched_on_and_off() {
+  local stand_in=$WORLD/board home settings with
+  on_page second-mates
+  home=$(primary_of main)
+  settings=$stand_in/config.toml
+  mkdir -p "$stand_in/bin"
+  printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$stand_in" > "$stand_in/bin/herdr"
+  chmod +x "$stand_in/bin/herdr"
+  printf '[ui]\nsidebar_width = 44\n' > "$settings"
+  cp "$settings" "$settings.before"
+  with=("HERDR_SETTINGS=$settings" "PATH=$stand_in/bin:$PATH")
+  step main board-on "${with[@]}"
+  expect "on: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "herdr's settings have the keys, for this home" grep -q "^command = .*FM_HOME=$home .*nexus-board.sh" "$settings"
+  expect "the switch is there" [ -e "$home/config/nexus-board" ]
+  step main board-off "${with[@]}"
+  expect "off: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "the switch is gone" absent "$home/config/nexus-board"
+  expect "herdr's settings are as they were" cmp -s "$settings.before" "$settings"
+  expect "herdr read its settings each time and was asked nothing else" \
+    [ "$(cat "$stand_in/calls")" = "$(printf 'server reload-config\nserver reload-config')" ]
+  finish "the page's two blocks switch the Observatory on and off again, and herdr's settings are as they were"
+}
+
 # --- maintenance and an upstream update, in a development copy ----------------
 # (nexus/docs/maintenance.md and nexus/docs/upstream-review.md)
 
@@ -1845,6 +1869,7 @@ test_second_mate_home_that_diverged_keeps_its_commits
 test_second_mate_home_with_an_uncommitted_edit_is_left_alone
 test_the_homes_workspaces_get_the_names_herdr_shows
 test_the_sidebar_is_switched_on_and_off
+test_the_board_is_switched_on_and_off
 rehearsal_build_review
 test_a_new_part_is_held_to_its_lines_by_the_registry_tests
 test_a_clean_update_from_the_original_is_merged_locally_and_tested

@@ -27,11 +27,14 @@
 #     (DIRECT below).
 #   - a program that opens a session on another machine or copies to one
 #     (REMOTE below).
-# Two files, the two halves of the fleet view, are each admitted one thing
-# beyond that, by their own path and nothing wider (FLEET_GATE and
+# Three files are admitted more. The two halves of the fleet view get one thing
+# each, by their own path and nothing wider (FLEET_GATE and
 # FLEET_CALLER below): the gate may run three of upstream's read-only views,
 # each with exactly the one argument listed for it, and the caller may run
-# ssh. Both stay held to every other rule, and so does every other file.
+# ssh. A third, the library that closes finished workers' windows (CLOSER
+# below), may run three of upstream's commands, one of which starts a worker
+# again that Firstmate had launched. All three stay held to every other rule,
+# and so does every other file.
 # A command is found wherever the shell would run one: in a substitution, a
 # pipeline, a subshell, a condition, a loop, a case branch, a function body,
 # by path, as the default of ${NAME:-default}, and behind a command that runs
@@ -107,6 +110,11 @@ FLEET_GATE='nexus/bin/nexus-fleet-gate.sh'
 FLEET_GATE_READS='fm-inbox.sh:status fm-inbox.sh:ready fm-fleet-snapshot.sh:--contribution-input'
 FLEET_CALLER='nexus/bin/nexus-fleet.sh'
 FLEET_CALLER_REMOTE='ssh'
+# The windows of finished workers, as the same page states it: the stopped
+# lane's own action, the look at one backlog item, and the record of a merged
+# pull request, which takes only a task and an address.
+CLOSER='nexus/bin/nexus-close-finished-lib.sh'
+CLOSER_COMMANDS='fm-park.sh:run fm-tasks-axi.sh:show fm-pr-check.sh'
 
 FAILURES=0
 ok() { printf 'ok - %s\n' "$1"; }
@@ -632,6 +640,7 @@ findings() {
     DIRECT="$DIRECT $program"
   done
   [ "$shown" != "$FLEET_GATE" ] || allowed="$allowed $FLEET_GATE_READS"
+  [ "$shown" != "$CLOSER" ] || allowed="$allowed $CLOSER_COMMANDS"
   while IFS=$'\t' read -r kind line what; do
     case $kind in
       flag)
@@ -1229,6 +1238,28 @@ gate_fixture_flagged | marks_as "what the fleet gate may run is flagged in any o
 gate_fixture_flagged | marks_as "and in the fleet view's caller" "$FLEET_CALLER"
 caller_fixture_flagged | marks_as "what the fleet view's caller may run is flagged in any other script" nexus/bin/nexus-status.sh
 caller_fixture_flagged | marks_as "and in the fleet gate" "$FLEET_GATE"
+
+closer_fixture() {
+  cat << 'FIXTURE'
+#!/usr/bin/env bash
+FM_HOME=$FM_HOME nohup "$BIN/fm-park.sh" run "$id" resume --trigger "$why" </dev/null >/dev/null 2>&1 &
+fm_run_timed 15 "$BIN/fm-tasks-axi.sh" show "$id" --full
+fm_run_timed 30 "$BIN/fm-pr-check.sh" "$id" "$pr"
+FIXTURE
+}
+closer_fixture | marks_as "the closing of finished workers' windows may run its three upstream commands" "$CLOSER"
+closer_fixture | sed '/BIN/s/$/ # flag/' | marks_as "which are flagged in any other script" nexus/bin/nexus-status.sh
+marks_as "and it is still flagged for anything else: another argument, a launch, a stop, a steer, a cleanup, a harness, the pipeline" "$CLOSER" << 'FIXTURE'
+#!/usr/bin/env bash
+"$BIN/fm-park.sh" land "$id" # flag
+"$BIN/fm-tasks-axi.sh" add job # flag
+"$BIN/fm-spawn.sh" "$id" # flag
+"$BIN/fm-control.sh" "$id" exit # flag
+"$BIN/fm-send.sh" "$id" hello # flag
+"$BIN/fm-teardown.sh" "$id" --force # flag
+claude -p x # flag
+no-mistakes axi run # flag
+FIXTURE
 
 marks_as "a bounded runner's arguments are read as a command in every file" nexus/bin/nexus-status.sh << 'FIXTURE'
 #!/usr/bin/env bash

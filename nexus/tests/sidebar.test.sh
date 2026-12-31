@@ -278,6 +278,27 @@ session() {
   model --arg pane "$PANE" --arg id "$1" '(.agents[] | select(.pane_id == $pane)) += {agent_session: {agent: "claude", value: $id}}'
 }
 
+test_a_task_whose_window_was_closed() {
+  local closed="paused [at=1]: PR $PR/9 is held as a draft; window closed, it opens again when there is something to do"
+  world closed-window
+  workspace nexus idle
+  task main mine "Mine" "$closed" none
+  mate search
+  printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' "$HOME_DIR" > "$WORLD/search/.fm-secondmate-parent"
+  echo search > "$WORLD/search/.fm-secondmate-home"
+  task search theirs "Theirs" "$closed" none
+  task search open "Open" ''
+  touch "$HOME_DIR/config/nexus-close-finished" "$HOME_DIR/state/mine.review-park" "$WORLD/search/state/theirs.review-park"
+  sync_well "with two closed"
+  assert_equals $'idle=nexus - Probes 0 - Observers 0\nidle=archon-search - Probes 1 - Observers 0' "$(upper)" "the counts without the closed ones"
+  assert_equals "idle=Open, search" "$(lower)" "the list without the closed ones"
+  rm "$WORLD/search/state/theirs.review-park"
+  sync_well "with one opened again"
+  assert_contains "$(upper)" "idle=archon-search - Probes 2 - Observers 0" "the count with the one that is back"
+  assert_contains "$(lower)" "idle=Theirs, search" "the one that is back"
+  pass "a task whose window was closed on purpose is in no list and no count until it is open again"
+}
+
 test_the_agents_a_task_runs_itself() {
   local folder dead MINUTE=0
   world own-agents
@@ -598,6 +619,7 @@ test_homes_and_their_counts
 test_a_card_needs_the_owner
 test_names
 test_a_task_without_an_agent_is_still_shown
+test_a_task_whose_window_was_closed
 test_the_agents_a_task_runs_itself
 test_every_workspace_keeps_a_name
 test_the_window_is_kept
