@@ -1,12 +1,54 @@
 # The launch hook
 
-`nexus/bin/nexus-spawn-hook.sh` adds the quality section to a ship worker's instructions when the worker is first launched.
-`bin/fm-spawn.sh` runs it through one line, integration point IP1, so the section is delivered by the launch itself and not by anyone remembering to add it.
-In a home that has not turned the quality layer on it does nothing at all.
-In a home that has, every ship task's instructions must say which level the task is, in one line with a reason, and a launch without that line stops.
+`nexus/bin/nexus-spawn-hook.sh` does two things when a worker is launched: it stops a launch on a tool the project's work may not go to, and it adds the quality section to a ship worker's instructions.
+`bin/fm-spawn.sh` runs it through one line, integration point IP1, so both are done by the launch itself and not by anyone remembering them.
+In a home that has neither a list of allowed tools nor the quality layer it does nothing at all.
+[Which work may go to which tool](#which-work-may-go-to-which-tool) describes the first; the rest of this page is about the second.
+
+In a home that has turned the quality layer on, every ship task's instructions must say which level the task is, in one line with a reason, and a launch without that line stops.
 
 [`quality-script.md`](quality-script.md) owns the modes, the levels, the settings file and how a section is rendered.
 The hook's own header, printed by `nexus/bin/nexus-spawn-hook.sh --help`, owns its arguments, its output lines and the format of the record it writes.
+
+## Which work may go to which tool
+
+A home's `config/nexus-allowed-tools` says, project by project, which tools and model providers a worker may start on besides Claude Code:
+
+```
+# <project> <tool>[/<provider>] ...
+notes    pi/some-provider grok
+website  claude
+```
+
+- `notes` may go to Pi with the models of `some-provider`, to Grok, and to Claude Code.
+- `website` stays on Claude Code, and so does every project the list does not name; the line only says so.
+- The project is named by its folder.
+- The provider is what stands before the first slash of the launch's `--model`, as in `--model some-provider/some-model`.
+  A tool listed with a provider is allowed with that one only, and a launch that names none is refused.
+  A tool listed without a provider is allowed with any model.
+- Claude Code is always allowed, and a launch on it never reads the list.
+
+The check runs at every launch of a ship or a scout, a relaunch included, because a relaunch can change the tool.
+A refused launch starts nothing and prints one line that names the project, the tool and the file:
+
+```text
+error: nexus-spawn-hook: launch of fix-menu stopped: project website may not go to grok with no model provider named; <home>/config/nexus-allowed-tools keeps it on Claude Code
+```
+
+A list with a line that cannot be read stops every launch on another tool until the line is fixed, and `nexus doctor` names it.
+Without the file there is no rule, and every launch is Firstmate's.
+Creating the file switches the rule on, removing it switches the rule off, and it is read at each launch.
+
+A second mate's home without a list of its own follows its primary's, so one file covers the homes on this machine.
+A second mate's home on another machine cannot read that file and needs a copy.
+
+What the rule does not cover:
+
+- the tool the main session or a second mate runs on, which `config/nexus-primary` and Firstmate's `config/secondmate-harness` decide;
+- what a worker does once it runs, such as changing its model inside the tool or starting another program;
+- a provider named only inside a launch command written out by hand: it counts as not named, so such a launch needs a tool listed without a provider.
+
+[`nexus-allowed-tools-lib.sh`](../bin/nexus-allowed-tools-lib.sh) owns the list's exact format and which list a home follows.
 
 ## What it does
 
@@ -68,7 +110,7 @@ Scaffold the task for `no-mistakes`, or, when the line overstates the risk, corr
 
 Under `auto` the same task is launched, and the hook adds one `notice:` line saying that high-risk work is skipping the pipeline.
 
-## When it does nothing
+## When it adds nothing
 
 - The home has no private layer, or its private layer has no `quality.conf`.
 - The mode that applies is `off`.
@@ -85,6 +127,7 @@ For the same reason, a task that was launched before the layer was turned on sta
 
 ## When it stops the launch
 
+- A tool or provider [the project may not go to](#which-work-may-go-to-which-tool), or a list that cannot be read.
 - A malformed line in `quality.conf` or in a rule file, a pointer that does not name a folder, or a level text the quality script refuses.
 - A rule of kind `word` in a rule file: that form is no longer read, and the line names the file and the rule's line to remove.
 - A task text with no `Quality:` line, or with one that gives no reason.
@@ -106,7 +149,7 @@ The section is then already in the instruction file, so the next attempt leaves 
 When the task text changed in between and the level should be decided again, delete the `# Quality:` section from the instruction file before launching; the copies are then written again.
 The line is read at every attempt, so it has to be there whether or not a section already is.
 
-## Turning it off
+## Turning the quality section off
 
 Add or change a line in `quality.conf` in the private layer.
 

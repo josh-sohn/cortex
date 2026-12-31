@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
-# nexus-spawn-hook.sh - adds the quality section to a ship worker's instructions when the worker is first launched.
+# nexus-spawn-hook.sh - stops a worker's launch on a tool its project may not go to, and adds the quality section to a ship worker's instructions.
 #
 # Owns: integration point IP1, the one line in bin/fm-spawn.sh that runs this
-# script before the launch file is rendered; which launches get a quality
+# script before the launch file is rendered; the refusal of a launch that
+# config/nexus-allowed-tools does not allow; which launches get a quality
 # section; the launch refusal under the strict mode; and the record
 # <task-data>/quality.record. nexus/bin/nexus-quality.sh owns the mode, the
 # level and the section text, and is called only through its documented
-# commands; nexus/bin/nexus-private-lib.sh owns the home's id.
+# commands; nexus/bin/nexus-private-lib.sh owns the home's id, and
+# nexus/bin/nexus-allowed-tools-lib.sh the list's format and which list a home
+# follows.
 # nexus/docs/spawn-hook.md describes the behavior and how to turn it off;
 # this header owns the arguments, the output and the record format.
 #
 # Usage: nexus-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id>
 #          --instructions <file> --task-data <dir> --mode <delivery-mode>
-#          --project <dir>
+#          --project <dir> --harness <name> --model <model>
+#          --raw-launch <0|1>
 #        nexus-spawn-hook.sh -h | --help
 #
 #   --kind          the launch kind: ship, scout or secondmate
@@ -25,12 +29,23 @@
 #   --mode          the task's delivery mode (may be empty); only no-mistakes
 #                   runs the validation pipeline
 #   --project       the project folder; its last component is the project
-#                   name that quality.conf uses
+#                   name that quality.conf and nexus-allowed-tools use
+#   --harness       the harness the worker is about to start on
+#   --model         the model the launch names (may be empty); what stands
+#                   before its first slash is the provider
+#   --raw-launch    1 when the launch is a command written out by the caller;
+#                   --model is not part of such a command, so its provider is
+#                   taken as unknown
 #
 # Every option is required. What a run does, in order:
 #
-#   1. Any kind but ship, and every relaunch: exits 0, having read no setting
-#      and written nothing. A relaunch reuses the instruction file as the
+#   1. Any kind but ship and scout: exits 0. For a ship or a scout, a first
+#      launch and a relaunch alike, on any harness but claude: when this home
+#      follows a nexus-allowed-tools list, the launch is stopped unless the
+#      list allows that harness, with that provider, for the project, and also
+#      when the list cannot be read. A launch on claude reads no list.
+#      Then a scout, and every relaunch: exits 0, having read no quality
+#      setting and written nothing. A relaunch reuses the instruction file as the
 #      first launch left it, so a section added then is still there.
 #   2. `nexus-quality.sh resolve` for this home and project. Mode off, which
 #      includes a home with no private layer: exits 0, silent, nothing written.
@@ -74,8 +89,9 @@
 #
 # Exit status:
 #   0  nothing to do, or the section is in place
-#   1  the launch must stop: a task text without a reasoned `Quality:` line,
-#      a refusal, a malformed setting, rule or level text, or a failed write;
+#   1  the launch must stop: a tool or provider the project may not go to, an
+#      unusable list, a task text without a reasoned `Quality:` line, a
+#      refusal, a malformed setting, rule or level text, or a failed write;
 #      one `error:` line on standard error says why
 #   2  usage error
 #
@@ -99,7 +115,7 @@ usage() {
 
 die_usage() {  # <message>
   echo "$PROG: $1" >&2
-  echo "usage: nexus-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id> --instructions <file> --task-data <dir> --mode <delivery-mode> --project <dir> (see --help)" >&2
+  echo "usage: nexus-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id> --instructions <file> --task-data <dir> --mode <delivery-mode> --project <dir> --harness <name> --model <model> --raw-launch <0|1> (see --help)" >&2
   exit 2
 }
 
@@ -116,11 +132,12 @@ stop() {  # <message>
 }
 
 KIND='' RELAUNCH='' TASK='' INSTRUCTIONS='' TASK_DATA='' MODE='' PROJECT=''
+HARNESS='' MODEL='' RAW_LAUNCH=''
 SEEN=' '
 while [ "$#" -gt 0 ]; do
   case $1 in
     -h|--help) usage; exit 0 ;;
-    --kind|--relaunch|--task|--instructions|--task-data|--mode|--project)
+    --kind|--relaunch|--task|--instructions|--task-data|--mode|--project|--harness|--model|--raw-launch)
       [ "$#" -ge 2 ] || die_usage "$1 requires a value"
       case $SEEN in
         *" $1 "*) die_usage "$1 was given twice" ;;
@@ -134,12 +151,15 @@ while [ "$#" -gt 0 ]; do
         --task-data) TASK_DATA=$2 ;;
         --mode) MODE=$2 ;;
         --project) PROJECT=$2 ;;
+        --harness) HARNESS=$2 ;;
+        --model) MODEL=$2 ;;
+        --raw-launch) RAW_LAUNCH=$2 ;;
       esac
       shift 2 ;;
     *) die_usage "unexpected argument '$1'" ;;
   esac
 done
-for opt in --kind --relaunch --task --instructions --task-data --mode --project; do
+for opt in --kind --relaunch --task --instructions --task-data --mode --project --harness --model --raw-launch; do
   case $SEEN in
     *" $opt "*) ;;
     *) die_usage "$opt is required" ;;
@@ -150,33 +170,78 @@ case $RELAUNCH in
   0|1) ;;
   *) die_usage "--relaunch must be 0 or 1, found '$RELAUNCH'" ;;
 esac
+case $RAW_LAUNCH in
+  0|1) ;;
+  *) die_usage "--raw-launch must be 0 or 1, found '$RAW_LAUNCH'" ;;
+esac
 
-# Only the first launch of a ship worker is this script's business. Nothing
-# below this line runs for a scout, a secondmate or a relaunch.
+# Nothing below this line runs for a secondmate, which works in a home and not
+# on one project.
+case $KIND in
+  ship|scout) ;;
+  *) exit 0 ;;
+esac
+
+[ -n "$TASK" ] || die_usage "--task requires a value"
+[ -n "$PROJECT" ] || die_usage "--project requires a value"
+[ -n "$HARNESS" ] || die_usage "--harness requires a value"
+
+HOOK_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+CODE_ROOT=$(cd "$HOOK_DIR/../.." && pwd)
+# The quality script finds the private layer through the home, so both must
+# see the same one.
+FM_HOME=${FM_HOME:-$CODE_ROOT}
+export FM_HOME
+PROJECT_NAME=$(basename "$PROJECT")
+
+# --- 1. the tool ------------------------------------------------------------
+
+check_tool() {
+  local lib=$HOOK_DIR/nexus-allowed-tools-lib.sh provider='' going entry others=''
+  [ "$HARNESS" != claude ] || return 0
+  [ -f "$lib" ] || stop "missing $lib, which reads the list of allowed tools"
+  # shellcheck source=nexus/bin/nexus-allowed-tools-lib.sh
+  . "$lib"
+  nexus_allowed_tools_find "$FM_HOME" "${FM_CONFIG_OVERRIDE:-}"
+  [ -n "$NEXUS_ALLOWED_TOOLS_FILE" ] || return 0
+  nexus_allowed_tools_read "$NEXUS_ALLOWED_TOOLS_FILE" "$PROJECT_NAME" \
+    || stop "$NEXUS_ALLOWED_TOOLS_REASON, so project $PROJECT_NAME cannot go to $HARNESS until it is fixed"
+  if [ "$RAW_LAUNCH" = 0 ]; then
+    case $MODEL in ?*/*) provider=${MODEL%%/*} ;; esac
+  fi
+  for entry in $NEXUS_ALLOWED_TOOLS_ENTRIES; do
+    [ "$entry" != "$HARNESS" ] || return 0
+    [ -z "$provider" ] || [ "$entry" != "$HARNESS/$provider" ] || return 0
+    [ "$entry" = claude ] || others="$others $entry"
+  done
+  going="$HARNESS with no model provider named"
+  [ -z "$provider" ] || going="$HARNESS with provider $provider"
+  if [ -n "$others" ]; then
+    stop "project $PROJECT_NAME may not go to $going; $NEXUS_ALLOWED_TOOLS_FILE allows it Claude Code and$others"
+  elif [ -n "$NEXUS_ALLOWED_TOOLS_ENTRIES" ]; then
+    stop "project $PROJECT_NAME may not go to $going; $NEXUS_ALLOWED_TOOLS_FILE keeps it on Claude Code"
+  fi
+  stop "project $PROJECT_NAME may not go to $going; $NEXUS_ALLOWED_TOOLS_FILE does not name it, so it stays on Claude Code"
+}
+check_tool
+
+# The rest is the first launch of a ship worker's business. Nothing below this
+# line runs for a scout or a relaunch.
 [ "$KIND" = ship ] || exit 0
 [ "$RELAUNCH" = 0 ] || exit 0
 
-[ -n "$TASK" ] || die_usage "--task requires a value"
 [ -n "$INSTRUCTIONS" ] || die_usage "--instructions requires a value"
-[ -n "$PROJECT" ] || die_usage "--project requires a value"
 case $TASK_DATA in
   /*) ;;
   *) die_usage "--task-data must be an absolute path, found '$TASK_DATA'" ;;
 esac
 
-HOOK_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-CODE_ROOT=$(cd "$HOOK_DIR/../.." && pwd)
 QUALITY=$HOOK_DIR/nexus-quality.sh
 [ -f "$QUALITY" ] || stop "missing $QUALITY, which decides the quality mode and level"
 PRIVATE_LIB=$HOOK_DIR/nexus-private-lib.sh
 [ -f "$PRIVATE_LIB" ] || stop "missing $PRIVATE_LIB, which reads this home's id"
 # shellcheck source=nexus/bin/nexus-private-lib.sh
 . "$PRIVATE_LIB"
-
-# The quality script finds the private layer through the home, so both must
-# see the same one.
-FM_HOME=${FM_HOME:-$CODE_ROOT}
-export FM_HOME
 
 HOOK_TMP=$(mktemp -d "${TMPDIR:-/tmp}/nexus-spawn-hook.XXXXXX") \
   || stop "cannot create a temporary folder"
@@ -215,7 +280,6 @@ strict_gate() {  # <level> <why>
 
 # --- 2. the mode ------------------------------------------------------------
 
-PROJECT_NAME=$(basename "$PROJECT")
 # HOME_ID is empty, with HOME_ID_ERROR set, when the home's marker cannot be
 # trusted. That stops the launch only once a quality.conf is known to exist.
 HOME_ID_ERROR=''

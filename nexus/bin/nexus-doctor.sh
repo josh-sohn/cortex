@@ -6,7 +6,9 @@
 # It only reads: no fetch, no network, no git config write, no file write.
 # Each check prints one line, `pass <check>: <detail>`, `fail <check>: <detail>`
 # or `skip <check>: <detail>` for a check that cannot run from here, then one
-# `summary:` line.
+# `summary:` line. A `warn <subject>: <detail>` line is about how the home
+# starts its tools and not about its updates, so it never changes the exit
+# status; the summary counts such lines only when there are any.
 #
 # Root and home resolve as in bin/fm-update.sh, so the doctor inspects exactly
 # what the updater acts on: the code root is the repository two levels above
@@ -70,6 +72,23 @@
 #                 and a list that cannot be read are each a skip that says so:
 #                 none of them stands in the way of an update.
 #
+# Before the checks, one `starts:` line shows the command `nexus` starts in
+# this home, from config/nexus-primary and config/nexus-primary-args, whose
+# format nexus-primary-lib.sh owns. When either cannot be used the line is a
+# `warn primary:` with the reason, because `nexus` then starts nothing.
+#
+# After the checks come the lines about the tools the home's workers start on:
+#   warn workers        nexus starts another tool than claude, and
+#                       config/crew-harness names none, so a worker launched
+#                       without a tool of its own copies the main one.
+#   pass allowed-tools  config/nexus-allowed-tools can be read, with the number
+#                       of projects it names; a warn when it cannot, because
+#                       workers then start on Claude Code only. Without the
+#                       file there is no line.
+#                       nexus-allowed-tools-lib.sh owns the format.
+#   warn secondmate     the list does not reach a registered local home: it has
+#                       no list of its own and no parent record leading here.
+#
 # A remote's address is read as git uses it (url.<base>.insteadOf applied)
 # and compared with a recorded repository in bin/fm-role-lib.sh's normalized
 # form: lowercase host/owner/repo without .git, or for a local path the
@@ -115,6 +134,10 @@ esac
 . "$CODE_ROOT/bin/fm-role-lib.sh"
 # shellcheck source=nexus/bin/nexus-provenance-lib.sh
 . "$SCRIPT_DIR/nexus-provenance-lib.sh"
+# shellcheck source=nexus/bin/nexus-primary-lib.sh
+. "$SCRIPT_DIR/nexus-primary-lib.sh"
+# shellcheck source=nexus/bin/nexus-allowed-tools-lib.sh
+. "$SCRIPT_DIR/nexus-allowed-tools-lib.sh"
 
 SOURCE_FILE=$FM_HOME/config/self-update-source
 PROVENANCE_FILE=$FM_ROOT/$NEXUS_PROVENANCE_FIRSTMATE
@@ -124,13 +147,15 @@ REGISTRY=$FM_HOME/data/secondmates.md
 PASSED=0
 FAILED=0
 SKIPPED=0
+WARNED=0
 
-report() {  # <pass|fail|skip> <check> <detail>
+report() {  # <pass|fail|skip|warn> <check> <detail>
   printf '%s %s: %s\n' "$1" "$2" "$3"
   case "$1" in
     pass) PASSED=$((PASSED + 1)) ;;
     fail) FAILED=$((FAILED + 1)) ;;
     skip) SKIPPED=$((SKIPPED + 1)) ;;
+    warn) WARNED=$((WARNED + 1)) ;;
   esac
 }
 
@@ -516,8 +541,56 @@ check_tools() {
   fi
 }
 
+# --- what nexus starts -----------------------------------------------------
+
+show_start() {
+  if nexus_primary_read_harness "$FM_HOME/config" && nexus_primary_read_args "$FM_HOME/config"; then
+    echo "starts: $NEXUS_PRIMARY_HARNESS${NEXUS_PRIMARY_ARGS[*]+ ${NEXUS_PRIMARY_ARGS[*]}}"
+  else
+    report warn primary "nexus starts nothing in this home: $NEXUS_PRIMARY_REASON"
+  fi
+}
+
+# --- the workers' tools ----------------------------------------------------
+
+check_crew_harness() {
+  local crew=''
+  nexus_primary_read_harness "$FM_HOME/config" || return 0
+  [ "$NEXUS_PRIMARY_HARNESS" != claude ] || return 0
+  # Read as bin/fm-harness.sh reads it, where an empty file and the word
+  # default also mean the main session's own tool.
+  [ ! -f "$FM_HOME/config/crew-harness" ] || crew=$(tr -d '[:space:]' < "$FM_HOME/config/crew-harness") || crew=''
+  case $crew in
+    '' | default)
+      report warn workers "nexus starts $NEXUS_PRIMARY_HARNESS and config/crew-harness names no tool, so a worker launched without one copies the main tool; write claude into config/crew-harness to keep workers on Claude Code"
+      ;;
+  esac
+}
+
+check_allowed_tools() {
+  local list=$FM_HOME/config/nexus-allowed-tools line home
+  [ -e "$list" ] || [ -L "$list" ] || return 0
+  if nexus_allowed_tools_read "$list"; then
+    report pass allowed-tools "config/nexus-allowed-tools names $NEXUS_ALLOWED_TOOLS_COUNT project(s); every other one stays on Claude Code"
+  else
+    report warn allowed-tools "$NEXUS_ALLOWED_TOOLS_REASON, so workers start on Claude Code only"
+  fi
+  [ -f "$REGISTRY" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in "- "*) ;; *) continue ;; esac
+    # check_secondmates has already named a malformed entry and a missing home.
+    secondmate_registry_parse_line "$line" || continue
+    home=$SECONDMATE_REGISTRY_HOME
+    [ "$SECONDMATE_REGISTRY_REMOTE" -eq 0 ] && [ -d "$home" ] || continue
+    nexus_allowed_tools_find "$home"
+    [ -n "$NEXUS_ALLOWED_TOOLS_FILE" ] \
+      || report warn "secondmate $SECONDMATE_REGISTRY_ID" "config/nexus-allowed-tools does not reach this home, so its workers may start on any tool; copy the list into its config folder"
+  done < "$REGISTRY"
+}
+
 read_provenance
 choose_layout
+show_start
 check_provenance
 check_source
 check_address
@@ -527,6 +600,10 @@ check_git_settings
 check_secondmates
 check_integration_points
 check_tools
+check_crew_harness
+check_allowed_tools
 
-echo "summary: $PASSED passed, $FAILED failed, $SKIPPED skipped"
+SUMMARY="summary: $PASSED passed, $FAILED failed, $SKIPPED skipped"
+[ "$WARNED" -eq 0 ] || SUMMARY="$SUMMARY, $WARNED warned"
+echo "$SUMMARY"
 [ "$FAILED" -eq 0 ]

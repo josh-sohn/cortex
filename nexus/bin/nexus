@@ -14,12 +14,14 @@
 # start (also the default with no argument). Changes to the home and replaces
 # itself with the primary harness, passing every remaining argument through
 # unchanged: the same as typing `cd <home> && <harness> <args>`. The harness is
-# the command named in the home's config/nexus-primary, one line holding one
-# command name such as claude, codex or pi (letters, digits, dot, underscore,
-# dash; no path, no arguments). When that file is absent the harness is claude.
-# A present file that is unreadable, empty, longer than one line or not a plain
-# command name stops the launch; it never falls back to the default. The
-# environment is passed through untouched, except that an FM_HOME naming a
+# the command named in the home's config/nexus-primary, or claude when that
+# file is absent. The arguments kept in the home's config/nexus-primary-args,
+# when that file is there, go between the harness and the ones typed here. An
+# option typed here replaces the same option there, together with the words
+# after it up to the next option, so a tool that takes an option once is never
+# given it twice. nexus-primary-lib.sh owns both files' format; one that is
+# present and unusable stops the launch and never falls back to the default.
+# The environment is passed through untouched, except that an FM_HOME naming a
 # different home stops the launch, because the session would then run in one
 # home while its scripts act on another. The name pi-signed is refused unless
 # FM_PI_HARNESS=pi-signed is in the environment: upstream tells the signed Pi
@@ -127,31 +129,24 @@ EOF
   echo "Run 'nexus <name> --help' for a subcommand's own help."
 }
 
-# The primary harness command for this home, or a refusal.
-primary_harness() {
-  local file=$HOME_DIR/config/nexus-primary content
-  if [ ! -e "$file" ] && [ ! -L "$file" ]; then
-    printf 'claude\n'
-    return 0
-  fi
-  if [ ! -f "$file" ] || [ ! -r "$file" ]; then
-    echo "nexus: $file is not a readable regular file; fix it or remove it to start claude" >&2
-    return 1
-  fi
-  content=$(cat -- "$file") || {
-    echo "nexus: cannot read $file" >&2
-    return 1
-  }
-  # Command substitution drops trailing newlines, so one line leaves no
-  # newline at all; a second non-empty line, a space or any other character
-  # is refused.
-  case "$content" in
-    '' | *[!A-Za-z0-9._-]* | [!A-Za-z0-9]*)
-      echo "nexus: $file must hold exactly one line with one command name, such as claude" >&2
-      return 1
-      ;;
-  esac
-  printf '%s\n' "$content"
+# Set KEPT to the stored arguments, less each option that is typed on the
+# command line as well. An option goes with the words that follow it up to the
+# next one, which are its value.
+keep_stored_args() {  # <typed-arg>...
+  local word typed keep=1
+  KEPT=()
+  for word in ${NEXUS_PRIMARY_ARGS[@]+"${NEXUS_PRIMARY_ARGS[@]}"}; do
+    case "$word" in
+      -*)
+        keep=1
+        for typed in "$@"; do
+          [ "$typed" != -- ] || break
+          [ "${typed%%=*}" != "${word%%=*}" ] || keep=0
+        done
+        ;;
+    esac
+    [ "$keep" -eq 0 ] || KEPT+=("$word")
+  done
 }
 
 start() {
@@ -164,7 +159,13 @@ start() {
       exit 1
     fi
   fi
-  harness=$(primary_harness) || exit 1
+  # shellcheck source=nexus/bin/nexus-primary-lib.sh
+  . "$BIN_DIR/nexus-primary-lib.sh"
+  if ! nexus_primary_read_harness "$HOME_DIR/config" || ! nexus_primary_read_args "$HOME_DIR/config"; then
+    echo "nexus: $NEXUS_PRIMARY_REASON" >&2
+    exit 1
+  fi
+  harness=$NEXUS_PRIMARY_HARNESS
   # bin/fm-harness.sh reports a Pi session as pi-signed only when this
   # variable says so. Without it a session started from the signed wrapper
   # would be supervised as plain Pi.
@@ -176,8 +177,9 @@ start() {
     echo "nexus: the primary harness '$harness' is not on the PATH" >&2
     exit 127
   fi
+  keep_stored_args "$@"
   cd -- "$HOME_DIR"
-  exec "$harness" "$@"
+  exec "$harness" ${KEPT[@]+"${KEPT[@]}"} "$@"
 }
 
 case "${1:-}" in

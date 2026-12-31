@@ -18,9 +18,11 @@
 # root, with stdin closed and a fresh empty TMPDIR. Before the start it removes
 # every variable that could point a test at a real home, terminal session or
 # git repository: the families FM_, NEXUS_, GIT_, HERDR_, TMUX, ZELLIJ, REX_,
-# TREEHOUSE_, TASKS_AXI_, TERM_PROGRAM, CMUX_, HC_, PASEO_ and TERN_. Only
-# NEXUS_TEST_ settings, which are meant for the tests, pass through. Run it
-# with /bin/bash to run every test under the stock macOS bash 3.2.
+# TREEHOUSE_, TASKS_AXI_, TERM_PROGRAM, CMUX_, HC_, PASEO_ and TERN_; and those
+# that name a person's real settings, WEZTERM_, which WezTerm sets in every
+# shell it opens, and XDG_CONFIG_HOME. Only NEXUS_TEST_ settings, which are
+# meant for the tests, pass through. Run it with /bin/bash to run every test
+# under the stock macOS bash 3.2.
 #
 # A test file passes when it exits 0, prints at least one "ok" case line and
 # prints no "not ok" line. An "ok" line that carries the directive "# SKIP"
@@ -133,7 +135,7 @@ clean_environment() {
     case $name in
       NEXUS_TEST_*) ;;
       FM_* | NEXUS_* | GIT_* | HERDR_* | TMUX* | ZELLIJ* | REX_* | TREEHOUSE_* | TASKS_AXI_* | \
-        TERM_PROGRAM* | CMUX_* | HC_* | PASEO_* | TERN_*)
+        TERM_PROGRAM* | CMUX_* | HC_* | PASEO_* | TERN_* | WEZTERM_* | XDG_CONFIG_HOME)
         unset "$name" 2>/dev/null || true
         ;;
     esac

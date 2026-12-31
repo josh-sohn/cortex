@@ -215,6 +215,8 @@ test_adopted_world_passes_every_check() {
   expect "remote mate skipped" has "$OUT" "skip secondmate far: remote home on build-box"
   expect "integration point" has "$OUT" "pass integration IPT: AGENTS.md carries its marker"
   expect "no failure" lacks "$OUT" "fail "
+  expect "what nexus starts" has "$OUT" $'\nstarts: claude\n'
+  expect "no warning" lacks "$OUT" "warn"
   expect "no list of watched tools" has "$OUT" "skip tools: there is no config/watched-tools.json"
   expect "summary" has "$OUT" "summary: 10 passed, 0 failed, 2 skipped"
   finish "an adopted home passes every doctor check, skipping only a remote second-mate home and the list of watched tools it does not have"
@@ -452,6 +454,71 @@ test_integration_check_fails() {
   finish "an integration point whose marker or file is gone, or whose line is malformed, fails; none recorded passes"
 }
 
+test_what_nexus_starts_is_shown() {
+  local w
+  w=$(new_world starts)
+  printf 'grok\n' > "$w/home/config/nexus-primary"
+  printf 'claude\n' > "$w/home/config/crew-harness"
+  printf '%s\n' '--trust  --model some-model' > "$w/home/config/nexus-primary-args"
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "the tool and its stored arguments" has "$OUT" $'\nstarts: grok --trust --model some-model\n'
+  expect "no warning" lacks "$OUT" "warn"
+  printf '%s\n' '--model "some model"' > "$w/home/config/nexus-primary-args"
+  doctor "$w"
+  expect "unusable: it stands in the way of no update, exit $RC" [ "$RC" -eq 0 ]
+  expect "unusable: named with the reason" line_has "$OUT" "warn primary: nexus starts nothing in this home: " "config/nexus-primary-args must hold"
+  expect "unusable: nothing is shown as started" lacks "$OUT" "starts: "
+  expect "unusable: counted" has "$OUT" " skipped, 1 warned"
+  finish "the doctor shows the tool nexus starts with its stored arguments, and warns when a settings file stops it"
+}
+
+test_workers_that_copy_the_main_tool_are_warned_about() {
+  local w crew
+  w=$(new_world crew)
+  printf 'pi\n' > "$w/home/config/nexus-primary"
+  for crew in absent '' default; do
+    [ "$crew" = absent ] || printf '%s\n' "$crew" > "$w/home/config/crew-harness"
+    doctor "$w"
+    expect "'$crew': exit $RC" [ "$RC" -eq 0 ]
+    expect "'$crew': warned about" line_has "$OUT" "warn workers: nexus starts pi " "write claude into config/crew-harness"
+  done
+  printf 'claude\n' > "$w/home/config/crew-harness"
+  doctor "$w"
+  expect "a tool is named: no warning" lacks "$OUT" "warn"
+  rm "$w/home/config/crew-harness" "$w/home/config/nexus-primary"
+  doctor "$w"
+  expect "the main tool is Claude Code: no warning" lacks "$OUT" "warn"
+  finish "a main tool other than Claude Code with no tool named for the workers is warned about, and nothing else is"
+}
+
+test_allowed_tools_list_is_read_and_reaches_the_homes() {
+  local w list id
+  w=$(new_world allowed)
+  list=$w/home/config/nexus-allowed-tools
+  for id in follows own cut; do
+    git -C "$w/main" worktree add -q --detach "$w/$id" main
+    mkdir -p "$w/$id/config"
+    register_local "$w" "$id" "$w/$id"
+  done
+  printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' "$w/home" > "$w/follows/.fm-secondmate-parent"
+  printf 'notes claude\n' > "$w/own/config/nexus-allowed-tools"
+  doctor "$w"
+  expect "no list: no line about it" lacks "$OUT" "allowed-tools"
+  printf '# our own\nnotes pi/some-provider grok\nwebsite claude\n' > "$list"
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "the list is read" has "$OUT" "pass allowed-tools: config/nexus-allowed-tools names 2 project(s)"
+  expect "a home it does not reach is named" has "$OUT" "warn secondmate cut: config/nexus-allowed-tools does not reach this home"
+  expect "a home that follows this one is not" lacks "$OUT" "warn secondmate follows"
+  expect "a home with a list of its own is not" lacks "$OUT" "warn secondmate own"
+  printf 'notes\n' > "$list"
+  doctor "$w"
+  expect "unusable: exit $RC" [ "$RC" -eq 0 ]
+  expect "unusable: named with its line" line_has "$OUT" "warn allowed-tools: " "config/nexus-allowed-tools line 1 names no tool for project notes"
+  finish "the doctor reads the list of allowed tools, and names a list it cannot use and a second-mate home the list does not reach"
+}
+
 test_watched_tools_without_a_source_are_named() {
   local w list
   w=$(new_world tools)
@@ -659,6 +726,9 @@ test_not_original_check_fails
 test_git_settings_fail
 test_secondmate_check_fails
 test_integration_check_fails
+test_what_nexus_starts_is_shown
+test_workers_that_copy_the_main_tool_are_warned_about
+test_allowed_tools_list_is_read_and_reaches_the_homes
 test_watched_tools_without_a_source_are_named
 test_provenance_check_fails
 test_lineage_fetched_ahead_passes

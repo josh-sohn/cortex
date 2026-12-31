@@ -19,6 +19,7 @@ This page is the index of what this copy holds; a part appears here once it is i
 | [`integration-points/`](integration-points/) | One file per upstream edit, holding one tab-separated line: the upstream file, its marker text, the purpose and the test that owns it |
 | [`provenance/`](provenance/) | The records of each upstream repository and of the material adapted from it |
 | [`quality/`](quality/) | The quality texts and the default risk rules |
+| [`settings/`](settings/) | The recommended settings: [WezTerm](settings/wezterm.lua), [herdr](settings/herdr.toml) and [the home's switches](settings/home.tsv) |
 | [`tests/`](tests/) | One standalone test per topic, `tests/<topic>.test.sh` |
 
 Outside this folder Nexus owns:
@@ -53,8 +54,9 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-private.sh`](bin/nexus-private.sh) | `nexus private` |
 | [`bin/nexus-publish-check.sh`](bin/nexus-publish-check.sh) | `nexus publish-check` |
 | [`bin/nexus-quality.sh`](bin/nexus-quality.sh) | `nexus quality` |
+| [`bin/nexus-settings.sh`](bin/nexus-settings.sh) | `nexus settings` |
 | [`bin/nexus-sidebar.sh`](bin/nexus-sidebar.sh) | `nexus sidebar`; run by the sidebar's clock |
-| [`bin/nexus-spawn-hook.sh`](bin/nexus-spawn-hook.sh) | `nexus spawn-hook`; run by `bin/fm-spawn.sh` at a ship worker's first launch |
+| [`bin/nexus-spawn-hook.sh`](bin/nexus-spawn-hook.sh) | `nexus spawn-hook`; run by `bin/fm-spawn.sh` at a worker's launch |
 | [`bin/nexus-status.sh`](bin/nexus-status.sh) | `nexus status` |
 | [`bin/nexus-sync.sh`](bin/nexus-sync.sh) | `nexus sync` |
 | [`bin/nexus-waiting.sh`](bin/nexus-waiting.sh) | `nexus waiting` |
@@ -66,6 +68,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-cards-lib.sh`](bin/nexus-cards-lib.sh) | sourced by the cards and waiting commands, and asked by their Python modules |
 | [`bin/nexus_cards.py`](bin/nexus_cards.py) | run by the cards and waiting commands: the cards and what is done with them |
 | [`bin/nexus_columns.py`](bin/nexus_columns.py) | imported by `bin/nexus_cards.py` and `bin/nexus_board.py`: what is next, working and awaiting merge, over every home |
+| [`bin/nexus-allowed-tools-lib.sh`](bin/nexus-allowed-tools-lib.sh) | sourced by the launch hook and the doctor, which read which project's work may go to which tool |
 | [`bin/nexus-close-finished-lib.sh`](bin/nexus-close-finished-lib.sh) | sourced by `bin/fm-park.sh`, `bin/fm-send.sh`, `bin/fm-session-start.sh`, `bin/fm-fleet-snapshot.sh` and by the sidebar command |
 | [`bin/nexus-daily-updates-lib.sh`](bin/nexus-daily-updates-lib.sh) | sourced by the daily updates, the axi update, the status command and the update notice fix |
 | [`bin/nexus_messages.py`](bin/nexus_messages.py) | run by `nexus messages`: when a source is read, and what becomes a card, a line under a topic or nothing |
@@ -76,9 +79,11 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-error-pause-lib.sh`](bin/nexus-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
 | [`bin/nexus-fleet-lib.sh`](bin/nexus-fleet-lib.sh) | sourced by the fleet and status commands, which read the machine list |
 | [`bin/nexus-herdr-labels-lib.sh`](bin/nexus-herdr-labels-lib.sh) | sourced by `bin/backends/herdr.sh` and the command that renames a workspace |
+| [`bin/nexus-primary-lib.sh`](bin/nexus-primary-lib.sh) | sourced by the launcher and the doctor, which read what the home starts |
 | [`bin/nexus-private-lib.sh`](bin/nexus-private-lib.sh) | sourced by the scripts that read `config/nexus-private` or a home's id |
 | [`bin/nexus-provenance-lib.sh`](bin/nexus-provenance-lib.sh) | sourced by the doctor, the status command and the sync, which read the provenance records |
 | [`bin/nexus-update-notice-lib.sh`](bin/nexus-update-notice-lib.sh) | sourced by `bin/fm-tool-update-check.sh` |
+| [`bin/nexus_recommended.py`](bin/nexus_recommended.py) | run by `nexus settings`: compares this computer with the recommended settings and changes it |
 | [`bin/nexus_sidebar.py`](bin/nexus_sidebar.py) | run by `nexus sidebar`: what the sidebar shows, and how herdr is told |
 | [`bin/nexus_base.py`](bin/nexus_base.py) | run by `nexus sidebar` in a window of its own: the Nexus with the second mates and tasks around it; `bin/nexus_board.py` draws the Nexus with it |
 | [`bin/nexus_settings.py`](bin/nexus_settings.py) | imported by `bin/nexus_board.py` and `bin/nexus_sidebar.py`: adds their lines to herdr's settings file and takes them out |
@@ -99,6 +104,7 @@ The pages a person works from.
 A runbook gives each step with the check before, the exact command, what to read back and the way back; the last two pages are references, one for every setting and one for every decision that is still a person's.
 
 - Installation and activation: [`docs/activation.md`](docs/activation.md), which starts from the [cutover](docs/cutover.md) or, with no Firstmate to convert, from [a clone of Nexus](docs/activation.md#a-machine-or-folder-with-no-firstmate-to-convert).
+- A new laptop with the recommended look: [`docs/new-laptop.md`](docs/new-laptop.md).
 - Second-mate migration: [`docs/second-mates.md`](docs/second-mates.md).
 - Rollback: [each step's own way back](docs/activation.md#rollback), [one Nexus change](docs/cutover.md#roll-back-a-nexus-change) and [Nexus as a whole](docs/cutover.md#leave-nexus).
 - Maintenance: [`docs/maintenance.md`](docs/maintenance.md).
@@ -121,6 +127,7 @@ Without any of them a Nexus home behaves as a Firstmate home does, but for one l
 - [`IP8`](integration-points/IP8): the hook in `bin/backends/herdr.sh` that gives the homes' and tasks' herdr workspaces their Nexus names, and has tasks open in the window of the probes; see [the names herdr shows](docs/second-mates.md#the-names-herdr-shows) and [the sidebar](docs/second-mates.md#the-sidebar).
 - [`IP9`](integration-points/IP9), [`IP10`](integration-points/IP10), [`IP11`](integration-points/IP11) and [`IP12`](integration-points/IP12): the hooks in `bin/fm-park.sh`, `bin/fm-send.sh`, `bin/fm-session-start.sh` and `bin/fm-fleet-snapshot.sh` that close a finished worker's window, open it again, and keep a closed one from being reported as lost; see [the windows of finished workers](docs/second-mates.md#the-windows-of-finished-workers).
 - [`IP13`](integration-points/IP13): the hook in `bin/fm-startup-network.sh`, the deferred part of a session start, that looks which message sources the Claude account has; see [the messages](docs/launcher.md#how-often-and-which-connections).
+- [`IP14`](integration-points/IP14): two stand-ins for herdr in `tests/fm-backend-herdr.test.sh`: one writes each call to its log in one write, so two calls made at once cannot split a line, and the other really waits for a server that is starting.
 
 ## Quality texts and rules
 
@@ -148,6 +155,7 @@ Without any of them a Nexus home behaves as a Firstmate home does, but for one l
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor, the update command, the Protoss screen, the cards and the messages.
 - [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, who may merge and how that rule is set, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
 - [`docs/messages-page.example.md`](docs/messages-page.example.md): the empty page on which a person says what matters in their messages.
+- [`docs/new-laptop.md`](docs/new-laptop.md): a new laptop from nothing to the recommended look of the terminal, herdr and the primary's window.
 - [`docs/pending.md`](docs/pending.md): the decisions, actions and checks that await publication, activation or approval, and the statements only a real run can confirm.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.
@@ -155,7 +163,7 @@ Without any of them a Nexus home behaves as a Firstmate home does, but for one l
 - [`docs/quality-texts.md`](docs/quality-texts.md): the quality texts a worker reads.
 - [`docs/responsibilities.md`](docs/responsibilities.md): what Firstmate, Nexus, the quality practices and the validation pipeline each own, and which guarantees are enforced by code.
 - [`docs/second-mates.md`](docs/second-mates.md): what moves a second-mate home, what is done in each home, what never changes, when a finished worker's window closes, the names herdr shows for the homes, herdr's sidebar, the Observatory, and what to do with a home that lags, has diverged or is busy.
-- [`docs/spawn-hook.md`](docs/spawn-hook.md): the launch hook that adds the quality section to a ship worker's instructions.
+- [`docs/spawn-hook.md`](docs/spawn-hook.md): the launch hook, which keeps a project's work on the tools allowed for it and adds the quality section to a ship worker's instructions.
 - [`docs/status.md`](docs/status.md): `nexus status` and what each of its lines means.
 - [`docs/sync.md`](docs/sync.md): the upstream sync and how a person reviews an update.
 - [`docs/update-notice.md`](docs/update-notice.md): the update notice repeat fix.
