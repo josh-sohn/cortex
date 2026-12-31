@@ -15,7 +15,6 @@
 import datetime
 import os
 import re
-import shutil
 import sys
 import zoneinfo
 
@@ -205,7 +204,7 @@ def first_page(answers):
         page = page.replace(f"<{name}>", words) if words else re.sub(
             rf"^- (.*: )?<{name}>\n", "", page, flags=re.MULTILINE).replace(f"<{name}>", without[name])
     # What the example says about itself, and is not true of the person's own.
-    page = re.sub(r"^`nexus messages setup` writes .*\n", "", page, flags=re.MULTILINE)
+    page = re.sub(r"^.* writes the first one and puts your answers .*\n", "", page, flags=re.MULTILINE)
     return re.sub(r"\n{3,}", "\n\n", page)
 
 
@@ -252,7 +251,7 @@ class Connections:
             title, state, minutes = SOURCES[name].title, self.seen[name], settings.minutes[name]
             if state == "there" and minutes:
                 said.append(f"{title} is connected, so it is read {every_words(minutes)} from the next check on; "
-                            f"nexus messages every {name} never switches that off")
+                            f"to switch that off, there is nexus messages every {name} never")
             elif state == "sign-in" and minutes:
                 said.append(f"{title} is not read any more, because its connection asks for a new sign-in; "
                             f"connect it again at {WHERE}, and the checks go on by themselves")
@@ -302,12 +301,10 @@ def answers_of(given):
 
 def set_up(home, connections, given):
     """Looks at the connections, asks, and writes the page and the switch. Returns the sources that can be read now."""
-    if shutil.which("claude") is None:
-        raise Stopped("missing")
     if connections.look() is None:
         raise Refused("Claude Code does not list any connection. " + (
             f"Connect Slack, Gmail or Linear at {WHERE}, and run this again" if reader.is_signed_in(connections.folder)
-            else "It is not signed in to a Claude plan: run claude auth login, and run this again"))
+            else "It is not signed in to a Claude plan. Run claude auth login in a terminal, and then this again"))
     print("What your Claude account can read:")
     for name, source in SOURCES.items():
         print(f"  {source.title}: {connections.state_words(name)}" + (f"; connect it at {WHERE}" if connections.is_missing(name) else ""))

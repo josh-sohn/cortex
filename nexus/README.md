@@ -61,7 +61,9 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-cards-lib.sh`](bin/nexus-cards-lib.sh) | sourced by the cards and waiting commands, and asked by their Python modules |
 | [`bin/nexus_cards.py`](bin/nexus_cards.py) | run by the cards and waiting commands: the cards and what is done with them |
 | [`bin/nexus_columns.py`](bin/nexus_columns.py) | imported by `bin/nexus_cards.py` and `bin/nexus_board.py`: what is next, working and awaiting merge, over every home |
-| [`bin/nexus_messages.py`](bin/nexus_messages.py) | run by `nexus messages`: when a source is read, what becomes a card or a row, and what is kept |
+| [`bin/nexus_messages.py`](bin/nexus_messages.py) | run by `nexus messages`: when a source is read, and what becomes a card, a line under a topic or nothing |
+| [`bin/nexus_messages_store.py`](bin/nexus_messages_store.py) | imported by `bin/nexus_messages.py`: what is kept, and how a topic begins, goes and comes back |
+| [`bin/nexus_messages_setup.py`](bin/nexus_messages_setup.py) | imported by `bin/nexus_messages.py`: the settings, the owner's page, the connections and the setup |
 | [`bin/nexus_sources.py`](bin/nexus_sources.py) | imported by `bin/nexus_messages.py`: what Slack, Gmail and Linear are asked, and what their answers hold |
 | [`bin/nexus_reader.py`](bin/nexus_reader.py) | imported by `bin/nexus_messages.py`: the separate session that can only read |
 | [`bin/nexus-error-pause-lib.sh`](bin/nexus-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
@@ -100,7 +102,7 @@ A runbook gives each step with the check before, the exact command, what to read
 ## Settings
 
 [Configuration](docs/configuration.md) lists every setting Nexus reads: the files in a home's ignored `config/` folder, the private folder's files, the environment variables, the repository variable and label, and the records in the repository, each with its default and what removing it does.
-Without any of them a Nexus home behaves as a Firstmate home does.
+Without any of them a Nexus home behaves as a Firstmate home does, but for one line at its first session start, which says that [the messages](docs/launcher.md#setting-the-messages-up) can be set up.
 
 ## Integration points
 
@@ -110,6 +112,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`IP6`](integration-points/IP6): the hook in `bin/fm-claude-stop-autoarm.sh` that loads the error pause; see [error pause](docs/error-pause.md).
 - [`IP7`](integration-points/IP7): the block of Nexus prose files at the top of the surfaces list in `docs/documentation-audiences.json`, upstream's documentation inventory; [`tests/documentation-inventory.test.sh`](tests/documentation-inventory.test.sh) checks it.
 - [`IP8`](integration-points/IP8): the hook in `bin/backends/herdr.sh` that gives the homes' and tasks' herdr workspaces their Nexus names, and has tasks open in the window of the probes; see [the names herdr shows](docs/second-mates.md#the-names-herdr-shows) and [the sidebar](docs/second-mates.md#the-sidebar).
+- [`IP13`](integration-points/IP13): the hook in `bin/fm-startup-network.sh`, the deferred part of a session start, that looks which message sources the Claude account has; see [the messages](docs/launcher.md#how-often-and-which-connections).
 
 ## Quality texts and rules
 
@@ -135,6 +138,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and how it is known.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor, the update command, the Protoss screen, the cards and the messages.
 - [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
+- [`docs/messages-page.example.md`](docs/messages-page.example.md): the empty page on which a person says what matters in their messages.
 - [`docs/pending.md`](docs/pending.md): the decisions, actions and checks that await publication, activation or approval, and the statements only a real run can confirm.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.

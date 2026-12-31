@@ -130,15 +130,17 @@ class Messages:
 
     # The lines.
 
-    def lines(self, columns=80):
-        """Every line from top to bottom, the opened topics and what is in them included."""
+    def lines(self, columns=120):
+        """Every line from top to bottom in that many columns, the opened topics and what is in them included."""
         found = [Line("head", words="NEEDS YOU", entry=(len(self.cards), NEEDS))]
         found += [Line("card", card["key"], card, place=messages.NEEDS) for card in self.cards] or [Line("words", words="Nothing.")]
         found += [Line("gap"), Line("head", words="WORTH KNOWING", entry=(len(self.topics), NEXT))]
         for topic in self.topics:
             found.append(Line("topic", topic["key"], topic, place=messages.KNOW))
             if topic["key"] in self.opened:
-                found += [Line("words", words=words) for words in screens.wrapped(topic["state"], columns)]
+                # In full here when the topic's own line has no room for it.
+                if screens.width(topic["state"]) > self.widths(columns)[1]:
+                    found += [Line("words", words=words) for words in screens.wrapped(topic["state"], columns - OPENED)]
                 found += [Line("message", each["key"], each, place=messages.KNOW) for each in topic["messages"]]
                 older = topic["count"] - len(topic["messages"])
                 found += [Line("words", words=f"and {older} before them")] if older > 0 else []
@@ -347,7 +349,7 @@ class Messages:
     def draw(self, screen, top, bottom, places):
         """The lines that fit, the chosen one among them."""
         left, right = 2, screen.columns - 2
-        lines = self.lines(max(8, right - left - 2 * OPENED))
+        lines = self.lines(right - left - 2)
         room = max(1, bottom - top - 2)
         place = next((number for number, line in enumerate(lines) if line.key and line.key == self.chosen), 0)
         # With the chosen line, the head of its group stays in sight.
@@ -391,24 +393,29 @@ class Messages:
         elif line.kind == "card":
             number = self.board.number_of(line.key)
             self.draw_right(screen, x, right, y, f"card {number}" if number else "", line.entry["at"])
-            screen.text(x, y, screens.fitted(f"{line.entry['title']}, {source_of(line.entry).title}", self.room(x, right)), INK, bold=is_chosen)
+            screen.text(x, y, screens.fitted(f"{line.entry['title']}, {source_of(line.entry).title}", self.room(right - x)), INK, bold=is_chosen)
         elif line.kind == "topic":
             topic = line.entry
             self.draw_right(screen, x, right, y, count_of(topic["count"], "message"), topic["at"])
-            room = self.room(x, right)
             sign = "▾ " if line.key in self.opened else "▸ "
-            name = min(WIDEST_NAME, room if room < 40 else max(16, room // 3))
+            name, state = self.widths(right - x)
             screen.text(x, y, screens.fitted(sign + topic["name"], name - 2), INK, bold=True)
-            screen.text(x + name, y, screens.fitted(topic["state"], room - name), color)
+            screen.text(x + name, y, screens.fitted(topic["state"], state), color)
 
     @staticmethod
-    def room(x, right):
+    def room(columns):
         """The columns for what a line says; a narrow window has no others."""
-        room = right - x - WHEN_COLUMNS - COUNT_COLUMNS - 2
-        return room if room > 6 else right - x
+        room = columns - WHEN_COLUMNS - COUNT_COLUMNS - 2
+        return room if room > 6 else columns
+
+    def widths(self, columns):
+        """The columns for the name of a topic and for its state."""
+        room = self.room(columns)
+        name = min(WIDEST_NAME, room if room < 40 else max(16, room // 3))
+        return name, room - name
 
     def draw_right(self, screen, x, right, y, words, at):
-        if self.room(x, right) < right - x:
+        if self.room(right - x) < right - x:
             screen.text(right - WHEN_COLUMNS - COUNT_COLUMNS, y, words, DIM)
             when = local(at)
             screen.text(right - screens.width(when), y, when, DIM)

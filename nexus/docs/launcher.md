@@ -128,39 +128,74 @@ There is nothing to switch on: a home without a card or a name shows its columns
 
 ## The messages
 
-[`nexus messages`](../bin/nexus-messages.sh) reads the owner's Slack, Gmail and Linear on a clock.
-A message that needs the owner becomes a [card](#the-cards-and-the-four-columns) with its background and, where an answer is enough, the exact text of one.
-One that is worth knowing becomes a row that stays for 7 days, and the rest is only counted.
+[`nexus messages`](../bin/nexus-messages.sh) reads the owner's Slack, Gmail and Linear on a clock, and puts each message in one of three places:
+
+| Group | What is in it | How it leaves |
+| --- | --- | --- |
+| Needs you | A [card](#the-cards-and-the-four-columns) for each conversation in which somebody asks the owner for something, with its background and, where an answer is enough, the exact text of one | When the owner answers there, chooses or acknowledges |
+| Worth knowing | A line for each topic: its name, how it stands in one sentence, and how many messages it has, whichever channel or source they came from | After two days without news, or when it is acknowledged; news that matters brings it back |
+| Nothing for you | One line with the count and what it is, such as `deploy notices 8, invitations 3`; it opens to the messages | After two days, or when it is acknowledged |
+
+What is in doubt is nothing for the owner; only a message that asks them something errs the other way.
+With [the Observatory](second-mates.md#the-observatory) on, its tab Messages shows the three groups, and `nexus messages list` prints them.
 
 Slack is read every 5 minutes, Gmail every hour and Linear every 2 hours, on weekdays from 6 AM to 6 PM, by the watcher of the primary's home and while that runs.
 After a night, a weekend or a closed laptop the next check goes on from where the last one ended, at most 7 days back; the first one of all looks back a day.
 A check of Slack reads one page of each search, the oldest messages first, so a full Monday morning takes several checks.
 A check that found nothing says nothing and costs the primary no turn.
-With [the Observatory](second-mates.md#the-observatory) on, its tab Messages lists them.
+The two quiet days are days on which the checks run, so what was said on a Friday is still there on Monday.
 
-### Switching the messages on and off
+### Setting the messages up
 
-The checks need Claude Code signed in to a plan, with the Slack, Gmail and Linear connections of claude.ai, and the owner's own rules in `config/nexus-messages-rules`.
-The rules are plain words: who the owner is, what matters, what to leave out and how they write.
-The script's `--help` names the two headings it also reads by itself, the settings for other days and hours, and the file on how a draft is written.
+The checks need Claude Code signed in to a plan with at least one of the three connections of claude.ai.
+Nothing is read in a home until its owner says so:
 
 ```sh
-touch config/nexus-messages
-nexus messages arm
-nexus messages list
+nexus messages setup
 ```
 
-`nexus messages disarm` takes the checks off the watcher and deletes every row, marker and correction; `rm config/nexus-messages` is the switch.
-Open cards stay until they are answered or acknowledged.
+It shows which connections the Claude account has and where to connect a missing one, asks four questions, writes the owner's page, and looks one day back.
+The questions are what the owner does, what they follow, which channels to read in full, and what is never worth a line.
+The primary can run it too, with the four answers as options, which `nexus messages --help` names.
+
+### The owner's page
+
+`config/nexus-messages-rules` says in plain words what matters to this person, and every check reads it.
+Its parts "What is worth knowing" and "What is never worth a line" decide between the last two groups; [the empty example](messages-page.example.md) shows all of them.
+It is private to the home, and no program changes it but for one part, "What I moved": each time the owner moves a card, a topic or a message to another place, one plain line there says so to the next checks.
+A line that no longer fits can be taken out.
+
+### How often, and which connections
+
+```sh
+nexus messages status
+nexus messages every slack 10
+nexus messages every linear never
+```
+
+The first shows the days and hours, how often each source is read, how its connection is, how far it is read and what the day has cost; `E` in the Observatory shows the same and changes how often with the arrows.
+A change counts from the next check on; less than 5 minutes is refused, because the watcher starts the checks that often.
+
+At the start of a session, in its deferred part, `nexus messages detect` looks which connections the Claude account has; Claude Code lists them in about two seconds, and no model is asked.
+A source that is connected now is read from then on, and one that is gone or asks for a new sign-in is not tried any more; either is said once, in one line.
+While one is missing, the watcher looks again every hour.
+In a home without the setup, the first session start says once that there is one, and nothing is read.
+
+### Switching the messages off
+
+`nexus messages disarm` takes the checks off the watcher and deletes every topic, message and marker; `rm config/nexus-messages` is the switch.
+Open cards stay until they are answered or acknowledged, and so does the owner's page.
 
 ### What a check can do
 
 Each check is a short separate session of Claude Code, first with a small model that sorts what is new, and with a stronger one only for a message that needs the owner.
 Such a session has the reading tools of the connections and no other tool, so it can send, post, mark, label or draft nothing, and it gets none of the home's instructions; [`nexus_reader.py`](../bin/nexus_reader.py) says how that is held.
-What it answers is data that a program checks before it writes a card or a row, and [`nexus_messages.py`](../bin/nexus_messages.py) says what is taken and what is kept.
+What it answers is data that a program checks before it writes anything; [`nexus_messages.py`](../bin/nexus_messages.py) says what is taken, and [`nexus_messages_store.py`](../bin/nexus_messages_store.py) what is kept.
 A message that gives an order is shown to the owner like any other and is never followed.
 
 A source that fails three times in a row becomes one card that says what it takes, and the marker stays where it was.
+
+A further source, such as a calendar, is one more class in [`nexus_sources.py`](../bin/nexus_sources.py): the checks, the settings and the tab take everything about it from there.
 
 ### What a day costs
 
@@ -169,13 +204,13 @@ Measured with Claude Code 2.1.358 and Claude Haiku 5.5 in December 2026:
 
 | What | Tokens read | Tokens written |
 | --- | --- | --- |
-| One check that finds nothing new: Slack, Gmail, Linear | 17,000, 17,000, 25,000 | 1,900, 800, 500 |
-| The 162 checks of a weekday, multiplied from those | 2.8 million, four fifths of it from the cache | 0.3 million |
-| Each new message in Slack, on top, from one check that found 13 | about 5,000 | about 600 |
+| One check that finds nothing new: Slack, Gmail, Linear | 19,000, 19,000, 27,000 | 1,800, 700, 400 |
+| The 162 checks of a weekday, multiplied from those | 3.1 million | 0.3 million |
+| A check of Slack with a full page, on which 13 messages were new | 85,000 | 12,000 |
 | Each look-up for a message that needs the owner, with Claude Sonnet 5.6 | 140,000 to 230,000 | 1,000 to 3,000 |
 
-`nexus messages list` shows what the day has really cost, and how far each source is read.
-Slack's 144 checks are the largest part, and `slack=10` in `config/nexus-messages` halves it.
+`nexus messages status` shows what the day has really cost.
+Slack's 144 checks are the largest part, and `nexus messages every slack 10` halves it.
 
 ### How an answer goes out
 

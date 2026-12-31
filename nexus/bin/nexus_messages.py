@@ -684,7 +684,7 @@ def print_list(messages):
     print(f"Worth knowing ({len(listed['topics'])})")
     for topic in listed["topics"]:
         titles = setup.listed_words([SOURCES[name].title for name in topic["sources"]])
-        print(f"  {topic['name']}: {topic['state']} - {topic['count']} messages in {titles}, {topic['at']} [{topic['key']}]")
+        print(f"  {topic['name']}: {topic['state']} - {topic['count']} message{'s' * (topic['count'] != 1)} in {titles}, {topic['at']} [{topic['key']}]")
     print(f"Nothing for you ({len(listed['out'])})" + (f": {summary_of(kinds_of(listed['out']))}" if listed["out"] else ""))
 
 
