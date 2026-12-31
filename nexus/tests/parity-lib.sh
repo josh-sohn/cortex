@@ -34,6 +34,10 @@ PARITY_OUTSIDE='.agents/skills/nexus-protoss/.claude-plugin/plugin.json
 .agents/skills/nexus-protoss/lib/nexus-protoss-pictures.ts
 .agents/skills/nexus-protoss/lib/nexus-protoss-screen.ts
 .agents/skills/nexus-protoss/tests/protoss.test.ts
+.agents/skills/nexus-sidebar/.claude-plugin/plugin.json
+.agents/skills/nexus-sidebar/hooks/hooks.json
+.agents/skills/nexus-sidebar/hooks/register.ts
+.agents/skills/nexus-sidebar/tests/sidebar.test.ts
 .agents/skills/updatenexus/SKILL.md
 .github/README.md
 .github/workflows/nexus-ci.yml
