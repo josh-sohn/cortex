@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nexus-sidebar.sh - shows the homes and their tasks in herdr's sidebar, colored by state, with the Nexus and a window of its own on top.
+# nexus-sidebar.sh - shows the homes above and their tasks below in herdr's sidebar, colored by state, with the Nexus and a window of its own on top.
 #
 # Usage: nexus-sidebar.sh sync                        (reached as `nexus sidebar`)
 #        nexus-sidebar.sh clear
@@ -7,8 +7,9 @@
 #        nexus-sidebar.sh -h | --help
 #
 #   sync      reads the homes' records and herdr once, keeps the window of the
-#             Nexus, and reports to herdr only what changed. Without
-#             config/nexus-sidebar in the home it does nothing and calls nothing
+#             Nexus and the order of the workspaces, and reports to herdr only
+#             what changed. Without config/nexus-sidebar in the home it does
+#             nothing and calls nothing
 #   clear     closes that window and takes everything sync reported away again,
 #             with or without the switch. While the switch is there, the next
 #             sync puts it back
@@ -22,7 +23,8 @@
 # The home is FM_HOME, which defaults to the repository this file is in. Only
 # the primary's draws: a second mate's home is refused. The homes read are that
 # one and every home on this machine that its data/secondmates.md names. The
-# herdr session is HERDR_SESSION, or `default`.
+# herdr session is HERDR_SESSION, or `default`. The agents a task runs itself
+# are read from the files of Claude Code, in CLAUDE_CONFIG_DIR or ~/.claude.
 #
 # Nothing here changes a record, renames a workspace, sends anything to an
 # agent or starts a model. The one file written is state/nexus-sidebar.json in

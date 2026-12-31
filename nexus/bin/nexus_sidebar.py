@@ -599,7 +599,7 @@ def write_view(path, view):
         raise SidebarError("cannot write %s: %s" % (path, error.strerror))
 
 
-def sync(session, primary, mate, view_file, claude):
+def sync(session, primary, mate, view_file, claude_folder):
     homes = read_homes(sys.stdin)
     herdr = Herdr(session)
     # Two syncs at once would each make a window.
@@ -611,7 +611,7 @@ def sync(session, primary, mate, view_file, claude):
         workspaces, panes, agents = herdr.snapshot()
         write_view(view_file, plan(homes, workspaces, agents, primary, mate).view)
         workspaces = keep_base(herdr, workspaces, panes, view_file, homes[0].path)
-        shown = plan(homes, workspaces, agents, primary, mate, ClaudeSessions(claude))
+        shown = plan(homes, workspaces, agents, primary, mate, ClaudeSessions(claude_folder))
         if [entry["workspace_id"] for entry in workspaces] != shown.order:
             herdr.ask("workspace.move_block", {"workspace_ids": shown.order, "before_workspace_id": None})
         reports = (changes(workspaces, "workspace", WORKSPACE_TOKENS, shown.workspaces)

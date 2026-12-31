@@ -121,25 +121,32 @@ The whole changeover was also run with real launches on herdr 0.9.5, in an isola
 
 ## The sidebar
 
-With `config/nexus-sidebar` in the primary's home, herdr's sidebar is one list, with a picture of the Nexus on top:
+With `config/nexus-sidebar` in the primary's home, herdr's sidebar shows the homes above and their tasks below:
 
 ```text
  spaces
-   (the Nexus, over nine lines)
- nexus
-   ──────────────────────────────
- - One side menu
- archon-search
- - Search past 10,000 rows
- - Footer on messages
- archon-guides
- my notes
+   (the Nexus, over twelve lines)
+ nexus         · probes 1, observers 0
+ archon-search · probes 2, observers 1
+ archon-guides · probes 0, observers 0
+ ───────────────────────────────────────
+ agents                           probes
+ Live tickets in the demo       · nexus
+ Search past 10,000 rows        · search
+   - Read the paging code
+   - Try the fix on a copy
+ Why the search is slow         · search
+ Footer on messages             · search
 ```
 
+- The upper list has the picture, the primary and every second mate, with the number of their open probes and observers.
+- The lower list has those probes and observers, each with its home: the stuck ones first, then the working ones, then the idle ones.
+- Under a task stand the agents it is running itself right now, by the description each was started with; of more than four, three and a number.
+  They come from the files Claude Code keeps beside its transcripts, so a task under another harness has none, and neither has one whose Claude Code uses another folder than the primary's.
 - A click on the picture opens a window that shows the Nexus large, with every second mate and its tasks around it.
   A click on one of them there opens its window.
-- A click on `nexus` opens the primary's own window, one on a second mate or a task that one's.
-- The color is the state, for the primary, the second mates and the tasks alike:
+- A click on `nexus` or a second mate opens its window at the tab last looked at, a click on a task that task's.
+- The color of a name is its state, for the primary, the second mates and the tasks alike:
 
 | Color | State | When |
 | --- | --- | --- |
@@ -148,7 +155,9 @@ With `config/nexus-sidebar` in the primary's home, herdr's sidebar is one list, 
 | Red | Stuck | Its agent shows a question or a permission form, an open card says it needs the owner, its status is blocked or failed, or its agent is gone in the middle of its work. |
 
 - A task's name is the text in `state/nexus-names/<task>` of its home, or else the title of its backlog item without the ticket id.
-- Any other workspace keeps its own name.
+- herdr lists only panes with an agent below.
+  A task whose agent is gone therefore stands there indented, and a click on it opens its second mate, or the primary.
+- Any other workspace keeps its own name and stands after the second mates.
   No workspace is renamed, and [the header](../bin/nexus_sidebar.py) says which record decides what.
 
 The window of the Nexus is a workspace named `nexus-base`, so give no other that name.
@@ -159,19 +168,24 @@ Switch it on in the primary's home, with `HERDR_SETTINGS` set to herdr's setting
 
 ```sh
 nexus/bin/nexus sidebar settings --apply "$HERDR_SETTINGS"
+echo off > config/herdr-presentation-spaces
 touch config/nexus-sidebar
 nexus/bin/nexus sidebar sync
 herdr server reload-config
 ```
+
+In the settings file, set `sidebar_width` and `sidebar_max_width` under `[ui]` to 44, so that no line of the upper list is cut.
 
 The first command copies the file before it adds the rows, and refuses a file that has rows for the sidebar already.
 From then on a [mod for Claude Code](../../.agents/skills/nexus-sidebar/hooks/register.ts) in the primary's window syncs every 30 seconds, which also fills the sidebar again after a restart of the primary or of herdr.
 A session that was running before the mod arrived loads it at `/reload-plugins`.
 With another harness as the primary, run `nexus sidebar sync` when the sidebar should change.
 
-Then drag the line above herdr's lower list, `agents`, down to the bottom edge, once.
-A sync keeps that list empty, but herdr cannot hide it and leaves it six rows.
-The line stays where it was put after a restart of herdr.
+The second line has new tasks open in a tab of their home's window.
+A task with a window of its own leaves an empty line at the end of the upper list, and opening it scrolls the picture away.
+
+Then drag the line above herdr's lower list, `agents`, up to the last second mate, once.
+herdr keeps the place after a restart.
 
 Switch it off in the same home:
 
@@ -182,9 +196,10 @@ herdr server reload-config
 nexus/bin/nexus sidebar clear
 ```
 
-- The picture is 30 columns wide.
-  It needs a sidebar of 36 columns, and of 37 once the list is long enough to scroll; herdr goes past 36 only with a larger `sidebar_max_width` under `[ui]`.
-- The rows cannot tell whether a sync has run, so with the rows in place and nothing reported yet, the lines of the homes and tasks are empty.
+`config/herdr-presentation-spaces` is [Firstmate's setting](../../docs/configuration.md); without the file, new tasks get windows of their own again.
+
+- herdr puts a dim dot between two colors in one line, so the picture has some around the crystal.
+- The rows cannot tell whether a sync has run, so with the rows in place and nothing reported yet, the lines of the homes are empty and the lower list has none.
   After a restart of herdr that lasts until the primary is started again.
 - The rows and Firstmate's own [project groups](../../docs/herdr-backend.md#project-groups) are two uses of one place: choose one.
 
