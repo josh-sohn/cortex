@@ -62,7 +62,11 @@ engine() {
   }
   # shellcheck source=nexus/bin/nexus-herdr-labels-lib.sh
   . "$SCRIPT_DIR/nexus-herdr-labels-lib.sh"
+  local in_tabs=
+  # Firstmate's setting: with it off, tasks open in tabs.
+  [ "$(tr -d '[:space:]' 2>/dev/null < "$FM_HOME/config/herdr-presentation-spaces")" != off ] || in_tabs=1
   NEXUS_SIDEBAR_PRIMARY=$NEXUS_HERDR_LABELS_PRIMARY NEXUS_SIDEBAR_MATE=$NEXUS_HERDR_LABELS_MATE \
+    NEXUS_SIDEBAR_PROBES=$NEXUS_HERDR_LABELS_PROBES NEXUS_SIDEBAR_TABS=$in_tabs \
     NEXUS_SIDEBAR_VIEW=$FM_HOME/state/nexus-sidebar.json NEXUS_SIDEBAR_CLAUDE=${CLAUDE_CONFIG_DIR:-$HOME/.claude} \
     "$python" -B "$SCRIPT_DIR/nexus_sidebar.py" "$@"
 }
