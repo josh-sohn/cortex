@@ -11,15 +11,19 @@
 #   slack <list> <channel> <author> <minutes ago> <words> [<jq change>]
 #                             a message one of the Slack searches finds: direct,
 #                             tags, own, mine or read
-#   sorted <words in it> <needs|know|out> [<what>]
+#   sorted <words in it> <needs|know|out> [<what>] [<topic or kind>] [<state>]
 #                             how the stand-in sorts the messages with these words
+#   connected <title>=<there|sign-in|gone|words>...
+#                             the connections the Claude account has from now on
 #   sessions                  how many sessions ran
 #   forget_sessions           starts that count again
 #
 # The stand-in is a `claude` that is first on the PATH. It makes the calls it is
 # told to, answers them from world.json in the form the connections have, and
-# ends with the sorting or the background the world holds. `mode` in the world
-# makes it misbehave in one way. No model runs and nothing leaves the computer.
+# ends with the sorting or the background the world holds. A topic it was shown
+# it names by its number. `mode` in the world makes it misbehave in one way, and
+# `claude mcp list` prints the world's connections. No model runs and nothing
+# leaves the computer.
 MAIN=$TMP_ROOT/main
 WORLD=$TMP_ROOT/bin/world.json
 SEEN=$TMP_ROOT/bin/seen
@@ -31,6 +35,13 @@ import datetime, json, os, re, sys, time, uuid
 here = os.path.dirname(os.path.abspath(__file__))
 world = json.load(open(os.path.join(here, "world.json")))
 arguments = sys.argv[1:]
+if arguments[:2] == ["mcp", "list"]:
+    open(os.path.join(here, "looked"), "a").write("x")
+    print("Checking MCP server health…\n\nlocal thing: node server.js - ✔ Connected\n" + "\n".join(world["connections"]))
+    sys.exit(0)
+if arguments[:2] == ["auth", "status"]:
+    print(json.dumps({"loggedIn": world["is_signed_in"], "authMethod": "claude.ai"}))
+    sys.exit(0)
 question = sys.stdin.read()
 value = lambda flag: arguments[arguments.index(flag) + 1]
 agent = json.load(open(value("--agents")))[value("--agent")]
@@ -75,6 +86,8 @@ def slack_search(given):
     return {"results": words, "pagination_info": more}
 
 def answer_to(tool, given):
+    if tool in world.get("answers", {}):
+        return world["answers"][tool]
     if tool == "slack_search_public_and_private":
         return slack_search(given)
     if tool == "slack_read_thread":
@@ -140,15 +153,21 @@ for tool, given, page in calls:
         found = call(tool, {**given, page: found["nextPageToken"]})
 if kind == "messages":
     shown = "\n".join(results)
-    entries = []
+    entries, states = [], {}
+    shown_topics = [json.loads(line) for line in agent["prompt"].splitlines() if line.startswith('{"number"')]
+    numbered = {topic["name"]: str(topic["number"]) for topic in shown_topics}
     refs = [(f"{each['channel']}/{each['at']:.6f}", each) for name, found in world["slack"].items() if name != "own" for each in found]
     refs += [(each["thread"], each) for each in world["gmail"].get("inbox", [])] + [(each["id"], each) for each in world["linear"].get("inbox", [])]
     for ref, each in dict(refs).items():
         if ref.split("/")[-1] in shown:
-            rule = next((rule for rule in world["sorted"] if rule["words"] in each["text"]), {"sort": "know", "what": "Somebody said something"})
+            rule = next((rule for rule in world["sorted"] if rule["words"] in each["text"]),
+                        {"sort": "know", "what": "Somebody said something", "topic": "Something new", "state": "Somebody said something"})
             if rule["sort"] != "forgotten":
-                entries.append({"ref": ref, "sort": rule["sort"], "what": rule["what"]})
-    answer = {"messages": entries + world.get("more_entries", [])}
+                entries.append({"ref": ref, "sort": rule["sort"], "what": rule["what"], "topic": numbered.get(rule["topic"], rule["topic"])})
+                if rule["sort"] == "know":
+                    states[entries[-1]["topic"]] = rule["state"]
+    answer = {"messages": entries + world.get("more_entries", []),
+              "topics": [{"topic": topic, "state": state} for topic, state in states.items()] + world.get("more_topics", [])}
 elif kind == "answered":
     answer = world["background"]
 else:
@@ -183,9 +202,22 @@ messages_fresh() {
 - #random and #lunch, unless they name me
 MD
   jq -n '{mode: "", slack: {direct: [], tags: [], own: [], mine: [], read: []}, gmail: {inbox: [], own: []},
-    linear: {inbox: [], comments: []}, sorted: [], background: {answered: false, kind: "reply", title: "A customer asks when the files show up",
+    linear: {inbox: [], comments: []}, sorted: [], connections: [], is_signed_in: true, background: {answered: false, kind: "reply", title: "A customer asks when the files show up",
     who_asks: "Ana, who runs the pilot.", today: "The sync runs at night.", before: "Nothing found.", what_it_takes: "One sentence.",
     if_we_wait: "She asks again.", my_pick: "Tell her it is tonight.", pick: "reply", draft: "They show up tonight."}}' > "$WORLD"
+  connected Slack=there Gmail=there Linear=there Notion=there Attio=sign-in
+}
+
+connected() {
+  local each address words lines=()
+  for each in "$@"; do
+    case ${each%%=*} in Slack) address=mcp.slack.com/mcp ;; Gmail) address=gmailmcp.googleapis.com/mcp/v1 ;; Linear) address=mcp.linear.app/mcp ;;
+      *) address=mcp.$(printf '%s' "${each%%=*}" | tr '[:upper:]' '[:lower:]').example/mcp ;; esac
+    case ${each#*=} in there) words='✔ Connected' ;; sign-in) words='! Needs authentication' ;; gone) continue ;; *) words="✘ ${each#*=}" ;; esac
+    lines+=("claude.ai ${each%%=*}: https://$address - $words")
+  done
+  # shellcheck disable=SC2016 # A variable of jq.
+  world --arg lines "$(printf '%s\n' ${lines[@]+"${lines[@]}"})" '.connections = ($lines | split("\n"))'
 }
 
 slack() {  # <list> <channel> <author> <minutes ago> <words> [<jq change>]
@@ -196,9 +228,11 @@ slack() {  # <list> <channel> <author> <minutes ago> <words> [<jq change>]
     '.slack[$list] += [{channel: $channel, author: $author, id: $id, ago: $ago, at: ((now - 60 * $ago) | floor + 0.0001), text: $text} | '"${6:-.}]"
 }
 
-sorted() {  # <words in it> <needs|know|out> [<what>]
+sorted() {  # <words in it> <needs|know|out> [<what>] [<topic or kind>] [<state>]
+  local what=${3:-A colleague asks something}
   # shellcheck disable=SC2016 # Variables of jq.
-  world --arg words "$1" --arg sort "$2" --arg what "${3:-A colleague asks something}" '.sorted += [{words: $words, sort: $sort, what: $what}]'
+  world --arg words "$1" --arg sort "$2" --arg what "$what" --arg topic "${4:-$what}" --arg state "${5:-$what}" \
+    '.sorted += [{words: $words, sort: $sort, what: $what, topic: (if $sort == "needs" then "" else $topic end), state: $state}]'
 }
 sessions() { find "$SEEN" -type f | wc -l | tr -d ' '; }
 forget_sessions() { rm -rf -- "${SEEN:?}" && mkdir -p "$SEEN"; }

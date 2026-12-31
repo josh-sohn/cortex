@@ -591,6 +591,9 @@ EOF
   # total even when the bound cut some of them off.
   fm_timing_record stage network-checks "$stage_started" "$phases"
 
+  # nexus:IP13 - Nexus's look at which message sources can be read, without a model; nothing when its script is not there.
+  [ "$sweep_locked" -ne 1 ] || [ ! -x "$SCRIPT_DIR/../nexus/bin/nexus-messages.sh" ] || FM_HOME="$FM_HOME" "$SCRIPT_DIR/../nexus/bin/nexus-messages.sh" detect >> "$out" 2>/dev/null </dev/null || true
+
   if [ "$downgraded" -eq 1 ]; then
     printf 'NETWORK_CHECKS: the recorded fleet lock holder changed after these were requested, so dead-secondmate relaunch, secondmate convergence, pending handoff delivery, and project clone refresh were skipped; they belong to whichever session holds the lock now\n' >> "$out"
   fi

@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 # nexus_sources.py - what each source of messages is asked, and what its answers hold: Slack, Gmail and Linear.
 #
-# Used by nexus/bin/nexus_messages.py. For each source:
+# Used by the message checks. A further source is one more class here and its
+# line in SOURCES; everything else, the board included, takes it from there.
+# Each has:
+#   connection, minutes                   its reading tools, and how often it is
+#                                         read when nobody says otherwise
+#   send, reply                           what a yes to a draft does there, and
+#                                         the names of the parts of its place
 #   searches(since, until, rules, cards)  the calls a check makes, word for word
 #   read(found, since, until)             the messages in what those calls returned
 #   conversation(place)                   the calls that show one conversation
@@ -24,7 +30,7 @@ import json
 import re
 import urllib.parse
 
-from nexus_reader import Stopped
+from nexus_reader import Connection, Stopped
 
 # The most calls one search may take when its answer comes in pages. Slack's searches take one: they
 # start with the oldest message, so the next check goes on where one ended, and a session that turns
@@ -52,6 +58,7 @@ class Message:
     text: str
     link: str
     is_own: bool = False
+    is_to_him: bool = False   # said to the owner alone, in a small group, or by name
 
 
 @dataclasses.dataclass
@@ -131,6 +138,9 @@ def match(searches, calls, connection):
 
 class Slack:
     id, title, minutes = "slack", "Slack", 5
+    connection = Connection(id, "claude_ai_Slack", "mcp.slack.com", (
+        "slack_search_public_and_private", "slack_read_thread", "slack_read_channel", "slack_read_user_profile"))
+    send, reply = ("Send this reply", "goes out in Slack as you, exactly as shown"), ("channel", "thread")
     ref_words = "its channel ID, a slash and its Message_ts, such as C0123ABCD/1712345678.123456"
     HOST = ".slack.com"
     SEARCH = "slack_search_public_and_private"
@@ -206,7 +216,8 @@ class Slack:
                     if author[2] in own_authors or not is_heard or not since < message.at <= until:
                         continue
                     strange += message.ref not in messages and not good
-                    messages.setdefault(message.ref, message)
+                    message = messages.setdefault(message.ref, message)
+                    message.is_to_him = message.is_to_him or is_direct or search.finds == "tags"
                 if has_more:
                     # Oldest first, so what was read ends here, and the next check goes on from it.
                     until, is_part = min(until, from_epoch(results[-1][2])), True
@@ -235,6 +246,8 @@ class Slack:
 
 class Gmail:
     id, title, minutes = "gmail", "Gmail", 60
+    connection = Connection(id, "claude_ai_Gmail", "gmailmcp.googleapis.com", ("search_threads", "get_thread"))
+    send, reply = ("Put this draft in Gmail", "nothing goes out; you send it from there"), ("thread",)
     ref_words = "the id of its thread"
     HOST = "mail.google.com"
 
@@ -294,6 +307,9 @@ class Gmail:
 
 class Linear:
     id, title, minutes = "linear", "Linear", 120
+    connection = Connection(id, "claude_ai_Linear", "mcp.linear.app", (
+        "ListInboxNotifications", "RetrieveEntities", "GetCurrentUser", "SearchEntities"))
+    send, reply = ("I post it in Linear myself", "the card closes once your comment is there"), ("issue",)
     ref_words = "the whole id of the notification"
     HOST = "linear.app"
     COMMENT = {"createdAt": True, "author": True, "body": True}
@@ -330,7 +346,7 @@ class Linear:
                 subject = each.get("subject") if isinstance(each.get("subject"), dict) else {}
                 words = [str(each.get("title") or ""), str(subject.get("body") or each.get("subtitle") or "")]
                 messages.append(Message(ref, f"linear:{issue[1] if issue else ref}", moment, "", issue[1] if issue else "Linear",
-                                        "\n".join(filter(None, words)), link))
+                                        "\n".join(filter(None, words)), link, is_to_him=True))
         if not isinstance(page.get("page"), dict):
             raise Stopped("answer")
         if page["page"].get("hasMore"):
@@ -362,6 +378,9 @@ class Linear:
 
 
 SOURCES = {each.id: each for each in (Slack(), Gmail(), Linear())}
+# What the look-up of one message may read besides the sources themselves.
+LOOK_UP = (Connection("drive", "claude_ai_Google_Drive", "drivemcp.googleapis.com", ("search_files", "read_file_content")),
+           Connection("notion", "claude_ai_Notion", "mcp.notion.com", ("notion-search", "notion-fetch")))
 
 
 def is_answer(own_place, place):

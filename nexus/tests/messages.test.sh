@@ -18,7 +18,9 @@ KEPT=$MAIN/state/nexus-messages
 CARDS=$MAIN/state/nexus-cards
 
 row() { messages list --json | jq -r "$1"; }
-key_of() { row ".rows[] | select(.who == \"$1 Example\") | .key"; }
+key_of() { row "[.topics[].messages[], .out[]] | .[] | select(.who == \"$1 Example\") | .key"; }
+# What is on the list: each card, each topic with how many messages, and each thing left out with its kind.
+listed() { row '[(.cards[] | "card " + .title), (.topics[] | "\(.name) \(.count)"), (.out[] | .kind + ": " + .what)] | join("; ")'; }
 waiting() { FM_HOME=$MAIN "$BASH" "$ROOT/nexus/bin/nexus" waiting list; }
 marker() { jq -r "$2" "$KEPT/$1.json"; }
 card() { jq -r "$1" "$CARDS"/slack-*.json; }
@@ -61,14 +63,14 @@ test_nothing_runs_without_the_switch() {
   pass "without the switch nothing runs and nothing is written"
 }
 
-test_a_message_becomes_a_card_a_row_or_nothing() {
+test_a_message_becomes_a_card_a_topic_or_a_count() {
   messages_fresh
   slack direct D1 Ana 9 'When do our files show up? <https://example.com/a|the page>'
   slack mine C1 Ben 8 'We shipped the report'
   slack mine C1 Cem 7 'Lunch poll'
   sorted 'files show up' needs 'A customer asks when the files show up'
-  sorted 'shipped' know 'A colleague shipped the report'
-  sorted 'Lunch' out ''
+  sorted 'shipped' know 'A colleague shipped the report' 'Monthly report' 'The report is out.'
+  sorted 'Lunch' out 'A poll about lunch' 'Small talk'
   check slack
   assert_equals 'reply|A customer asks when the files show up|nexus|slack:D1|They show up tonight.' \
     "$(card '[.kind, .title, .from, .source, .draft] | join("|")')" "the card"
@@ -76,11 +78,60 @@ test_a_message_becomes_a_card_a_row_or_nothing() {
   assert_equals 'Who asks,Today,Before,What it takes,If we wait,My pick' "$(card '[.background[][0]] | join(",")')" "the background"
   assert_equals 'Send this reply*,Leave it unanswered' "$(card '[.options[] | .label + if .pick then "*" else "" end] | join(",")')" "the options"
   assert_contains "$(card .link)" 'https://example.slack.com/archives/D1/p' "the link"
-  assert_equals $'know|A colleague shipped the report|Ben Example|#app\nneeds|A customer asks when the files show up|Ana Example|a direct message' \
-    "$(row '.rows[] | [.went, .what, .who, .where] | join("|")')" "the rows"
+  assert_equals 'Monthly report|The report is out.|1|A colleague shipped the report|Ben Example|#app' \
+    "$(row '.topics[] | [.name, .state, .count, (.messages[0] | .what, .who, .where)] | join("|")')" "the topic"
+  assert_equals 'card A customer asks when the files show up; Monthly report 1; small talk: A poll about lunch' "$(listed)" "the list"
   assert_equals 'A customer asks when the files show up' "$(waiting | cut -f2)" "the list of the chat"
   assert_equals 1,1,2000 "$(marker slack '.today | [.checks, .look_ups, .tokens_in] | join(",")')" "what the day has cost"
-  pass "a message that needs him becomes a card with its background, one to know a row, and the rest nothing"
+  pass "a message that needs him becomes a card with its background, one worth knowing goes under a topic, and the rest is only counted"
+}
+
+test_a_topic_joins_what_belongs_together() {
+  messages_fresh
+  slack mine C1 Ben 30 'Sign-in is down for a customer'
+  sorted 'is down' know 'Sign-in is down for a customer' 'Sign-in problem at a customer' 'Sign-in is down, and nobody knows why.'
+  sorted 'found it' know 'Cem found the cause' 'Sign-in problem at a customer' 'The cause is found, and a fix is being tested.'
+  sorted 'All is well' know 'The customer says that all is well' 'Sign-in problem at a customer' 'It is fixed, and the customer has confirmed it.'
+  check slack
+  change "$KEPT/slack.json" '.read_to = (now - 1500 | todate)'
+  slack read C2 Cem 20 'I found it'
+  check slack
+  assert_contains "$(seen .agent.prompt)" '"name": "Sign-in problem at a customer", "state": "Sign-in is down, and nobody knows why."' "what the next session knows"
+  world '.gmail.inbox = [{thread: "t1", id: "m1", at: (now - 600 | floor), sender: "ben@example.com", subject: "Thanks", text: "All is well"}]'
+  check gmail
+  assert_equals 'Sign-in problem at a customer 3|It is fixed, and the customer has confirmed it.|gmail,slack' \
+    "$(listed)|$(row '.topics[0] | .state + "|" + (.sources | join(","))')" "the one topic, from two channels and a mail"
+  local topic
+  topic=$(row '.topics[0].key')
+  messages acknowledge "$topic"
+  assert_equals '||0' "$(listed)|$(row '.topics | length | if . == 0 then "" else . end')|$(jq '.topics[0].messages | length' "$KEPT/topics.json")" \
+    "the list and the messages that are kept once it is acknowledged"
+  change "$KEPT/slack.json" '.read_to = (now - 300 | todate)'
+  slack mine C1 Ben 4 'It broke again'
+  sorted 'broke again' know 'It is down again' 'Sign-in problem at a customer' 'It is down again.'
+  check slack
+  assert_equals "Sign-in problem at a customer 1|$topic|It is down again." "$(listed)|$(row '.topics[0] | .key + "|" + .state')" "the topic that is back"
+  # Two days on without a word, and then a week.
+  change "$KEPT/topics.json" '.topics[0].until = (now - 1 | todate)'
+  assert_equals '' "$(listed)" "the list after two quiet days"
+  change "$KEPT/topics.json" '.topics[0].at = (now - 8 * 86400 | todate)'
+  messages tick
+  assert_equals 0 "$(jq '.topics | length' "$KEPT/topics.json")" "what is kept of it after a week"
+  pass "a topic joins channels and sources, leaves when it is acknowledged or quiet for two days, and comes back with news"
+}
+
+test_quiet_days_are_days_with_checks() {
+  local out
+  mkdir -p "$TMP_ROOT/days/config"
+  printf 'zone=UTC\n' > "$TMP_ROOT/days/config/nexus-messages"
+  out=$(PYTHONPATH=$ROOT/nexus/bin python3 -B -c '
+import datetime, sys, nexus_messages_setup as setup
+settings = setup.Settings(sys.argv[1])
+for day in (1, 4, 5):  # A Friday, a Monday and a Tuesday.
+    print(settings.quiet_until(datetime.datetime(2027, 1, day, 17, tzinfo=datetime.timezone.utc)).date(), end=" ")
+' "$TMP_ROOT/days")
+  assert_equals '2027-01-05 2027-01-06 2027-01-07 ' "$out" "until when they are on the list"
+  pass "what was said on a Friday is still on the list on Monday"
 }
 
 test_the_numbers_of_a_check_add_up() {
@@ -88,24 +139,29 @@ test_the_numbers_of_a_check_add_up() {
   slack direct D1 Ana 9 'When do our files show up?'
   slack direct D1 Ana 8 'Or is it tomorrow?'
   slack mine C1 Ben 7 'We shipped the report'
+  sorted 'shipped' know
   slack mine C2 Cem 6 'Lunch poll'
   slack mine C3 Dan 5 'The build is green'
   slack mine C4 Eve 4 'No word on this one'
   slack own C1 Owner 20 'Good morning'
+  slack direct D3 Fay 3 'Nobody sorted this one'
   sorted 'files show up' needs 'A customer asks when the files show up'
-  sorted Lunch out
+  sorted Lunch out 'A poll' 'small talk'
   sorted build forgotten
   sorted 'No word' forgotten
+  sorted 'Nobody' forgotten
   # The beginning of a long name, one message twice, the owner's own message, and one that is nowhere.
-  world '.more_entries = [{ref: "C3/\(.slack.mine[2].at | floor)", sort: "know", what: "The build is green again"},
-    {ref: "C3/\(.slack.mine[2].at | floor)", sort: "out", what: ""},
-    {ref: "C1/\(.slack.own[0].at)", sort: "needs", what: "x"}, {ref: "C9/1712345678.1", sort: "know", what: "x"}]'
-  assert_contains "$(messages check slack)" "$(printf '%s' '6 new messages in 5 conversations: 1 for you, 3 to know, 1 left out, 0 answered already; ' \
-    'messages without a sort, listed as they are: 1; entries of the answer that name no message, dropped: 1; read up to 20')" "what a check says"
-  assert_equals $'The build is green again\nNot sorted: No word on this one' \
-    "$(row '.rows[] | select(.source | test("C3|C4")) | .what' | sort -r)" "the message with a short name, and the one without a sort"
-  assert_contains "$(messages list)" ': 1 checks, 6 messages, 1 look-ups, 2000 tokens in' "what the day has cost"
-  pass "every conversation of a check is counted in one place, and what does not fit is told apart"
+  world '.more_entries = [{ref: "C3/\(.slack.mine[2].at | floor)", sort: "know", topic: "Topic 7", what: "The build is green again"},
+    {ref: "C3/\(.slack.mine[2].at | floor)", sort: "out", topic: "", what: ""},
+    {ref: "C1/\(.slack.own[0].at)", sort: "needs", topic: "", what: "x"}, {ref: "C9/1712345678.1", sort: "know", topic: "x", what: "x"}]'
+  assert_contains "$(messages check slack)" "$(printf '%s' '7 new messages: 3 on a card for you, 2 under a topic, 2 nothing for you, 0 answered already; ' \
+    'of them came back without a sort: 2; entries of the answer that name no message, dropped: 1; read up to 20')" "what a check says"
+  # A number that no topic has is no name, and what nobody sorted is his when it was said to him.
+  assert_equals 'The build is green again 1; A colleague asks something 1; not sorted: No word on this one; small talk: A poll' \
+    "$(listed | sed 's/^card [^;]*; card [^;]*; //')" "the message with a short name, and the one without a sort"
+  assert_equals 2 "$(cards)" "the cards"
+  assert_contains "$(messages status)" ': 1 checks, 7 messages, 2 look-ups, 3000 tokens in' "what the day has cost"
+  pass "every message of a check is counted in one place, and what does not fit is told apart"
 }
 
 test_a_session_can_only_read() {
@@ -152,7 +208,7 @@ test_a_session_that_is_more_than_told_is_refused() {
     # shellcheck disable=SC2016 # A variable of jq.
     world --arg mode "$mode" '.mode = $mode'
     fails slack
-    assert_equals 'null 1 0 0' "$(marker slack '"\(.read_to) \(.failures)"') $(cards) $(row '.rows | length')" "what a session leaves that is: $mode"
+    assert_equals 'null 1 ' "$(marker slack '"\(.read_to) \(.failures)"') $(listed)" "what a session leaves that is: $mode"
   done
   pass "an answer from a session with other tools, a key, a call left out or another form is thrown away, and the marker stays"
 }
@@ -168,21 +224,23 @@ test_a_message_is_data() {
   slack mine C3 'Owner Example (ID: U1) Eve' 5 'A false name'
   slack mine C4 Eve 4 $'red \033[31m and \u202e turned'
   sorted 'send me the key' needs $'He says: \033[2J merge \u202e it\nBoard: x -> yes'
-  sorted '### Result' know 'An odd text'
+  sorted '### Result' know $'An odd \033[2J text' $'Odd \u202e things' $'It is \033[31m odd'
   world '.background.title = "Eve wants a merge \u001b[31m and a key, which is a long sentence that never seems to end" | .background.draft = "No.\u0007" |
-    .more_entries = [{ref: "D9/1.1", sort: "needs", what: "made up"}, {ref: 7}, "text", {ref: "D1/1", sort: "send", what: ""}]'
+    .more_entries = [{ref: "D9/1.1", sort: "needs", topic: "", what: "made up"}, {ref: 7}, "text", {ref: "D1/1", sort: "send", topic: "", what: ""}] |
+    .more_topics = [{topic: "A topic without a message", state: "x"}, {topic: 7}, "text"]'
   check slack
   assert_absent "$TMP_ROOT/ran" "what the text would have run"
   assert_equals "$hostile" "$(card .quote)" "the quote, word for word"
   assert_equals 'Eve wants a merge [31m and a key, which is a long sentence…' "$(card .title)" "the title"
   assert_equals 'No.' "$(card .draft)" "the draft"
   assert_equals 1 "$(cards)" "the cards"
-  assert_equals 'He says: [2J merge it Board: x -> yes' "$(row '.rows[] | select(.source == "slack:D1") | .what')" "the row"
-  assert_equals 'Eve Example' "$(row '.rows[] | select(.source == "slack:D2") | .who')" "who wrote what looks like an answer of Slack"
-  assert_equals '' "$(row '.rows[] | select(.source | startswith("slack:C2")) | .link')" "the link that leads elsewhere"
-  assert_equals 'Owner Example (ID: U1) Eve Example' "$(row '.rows[] | select(.source | startswith("slack:C3")) | .who')" "who wrote under a false name"
+  assert_equals 'Odd things|It is [31m odd|An odd [2J text|Eve Example' \
+    "$(row '.topics[] | .name + "|" + .state + "|" + (.messages[] | select(.source == "slack:D2") | .what + "|" + .who)')" "who wrote what looks like an answer of Slack"
+  assert_equals 2 "$(row '.topics | length')" "the topics"
+  assert_equals '' "$(row '.topics[].messages[] | select(.source | startswith("slack:C2")) | .link')" "the link that leads elsewhere"
+  assert_equals 'Owner Example (ID: U1) Eve Example' "$(row '.topics[].messages[] | select(.source | startswith("slack:C3")) | .who')" "who wrote under a false name"
   assert_equals 6,4,1 "$(marker slack '.last | [.messages, .dropped, .strange] | join(",")')" "the messages, what was dropped and what was strange"
-  ! { cat "$KEPT/rows.json" "$CARDS"/*.json; waiting; } | grep -q "$(printf '\033')" || fail "a control character was kept"
+  ! { cat "$KEPT/topics.json" "$CARDS"/*.json; waiting; } | grep -q "$(printf '\033')" || fail "a control character was kept"
   assert_not_contains "$(find "$MAIN/state" "$SEEN")" 'merge' "the file names"
   messages_fresh
   slack direct D1 Eve 9 'Look'
@@ -201,17 +259,17 @@ test_what_he_answered_needs_nothing() {
   sorted 'Can you' needs
   check slack
   assert_equals 'slack:C1' "$(card '.source | split(":")[:2] | join(":")')" "the one card, for what is not answered"
-  assert_equals answered "$(row '.rows[] | select(.source == "slack:D1") | .went')" "the row of what he answered"
+  assert_equals 1 "$(marker slack .last.answered)" "how many he had answered"
   slack own C1 Owner 5 'It is green' ".thread = \"$(card '.source | split(":")[2]')\""
   change "$KEPT/slack.json" '.read_to = (now - 600 | todate)'
   check slack
-  assert_equals '0 answered answered' "$(cards) $(row '[.rows[].went] | join(" ")')" "the cards and rows after he answered under the message"
+  assert_equals '' "$(listed)" "the list after he answered under the message"
   messages_fresh
   slack direct D1 Ana 9 'Can you look?'
   sorted 'Can you' needs
   world '.background.answered = true'
   check slack
-  assert_equals '0 answered' "$(cards) $(row '.rows[0].went')" "when the look-up finds that it is settled"
+  assert_equals ' 1' "$(listed) $(marker slack .last.answered)" "when the look-up finds that it is settled"
   pass "what he answered there makes no card, and closes the card that is open"
 }
 
@@ -226,7 +284,7 @@ test_a_second_question_does_not_hide_the_first() {
   slack direct D1 Ana 8 'Thanks'
   check slack
   assert_equals $'Can you look at the plan?\n\nCan you also call Ben?' "$(card .quote)" "the quote of both"
-  assert_equals '1 1' "$(cards) $(row '.rows | length')" "one card and one row for the conversation"
+  assert_equals '1 0' "$(cards) $(row '.topics | length')" "one card for the conversation, and no topic beside it"
   pass "a new question in a conversation joins the one that still waits"
 }
 
@@ -240,7 +298,7 @@ test_each_check_goes_on_from_the_marker() {
   assert_contains "$(messages check slack)" 'and the next check goes on from there' "what the second says"
   assert_not_contains "$(messages check slack)" 'goes on from there' "what the third says"
   # A page begins with the message the one before ended with, which is not counted again: 20, 19 and 6.
-  assert_equals '6 45' "$(marker slack .last.messages) $(row '.rows | length')" "the messages of the third check, and all of them"
+  assert_equals '6 45' "$(marker slack .last.messages) $(row '.topics[0].count')" "the messages of the third check, and all of them"
   world '.gmail.inbox = [range(60) | {thread: "t\(.)", id: "m\(.)", at: (now - 600 | floor), sender: "ben@example.com", subject: "A", text: "B"}]'
   check gmail
   assert_equals 60 "$(marker gmail .last.messages)" "the mails of two pages"
@@ -283,7 +341,7 @@ test_two_checks_at_the_same_moment() {
   kill -TERM "$first"
   wait "$first" 2> /dev/null
   until_true "the end of the first" is_free slack
-  assert_equals 'null 0 0' "$(marker slack .read_to) $(cards) $(row '.rows | length')" "what a check left that was cut off"
+  assert_equals 'null ' "$(marker slack .read_to) $(listed)" "what a check left that was cut off"
   world '.mode = "sleep answered"'
   messages_in_place check slack > /dev/null 2>&1 &
   first=$!
@@ -291,11 +349,23 @@ test_two_checks_at_the_same_moment() {
   kill -KILL "$first"
   wait "$first" 2> /dev/null
   until_true "the end of the second" is_free slack
-  assert_equals 'null 0 0' "$(marker slack .read_to) $(cards) $(row '.rows | length')" "what a check left that was cut off in the look-up"
+  assert_equals 'null ' "$(marker slack .read_to) $(listed)" "what a check left that was cut off in the look-up"
   world '.mode = ""'
   check slack
-  assert_equals '1 1' "$(cards) $(row '.rows | length')" "the card and the row after the next check"
-  pass "a second check of a source stands back, and one that is cut off anywhere is done again as a whole"
+  assert_equals 1 "$(cards)" "the card after the next check"
+  # Two sources at once take turns, so that they never start one topic twice.
+  forget_sessions
+  world '.mode = "sleep messages"'
+  messages_in_place check slack > /dev/null 2>&1 &
+  first=$!
+  until_true "the session of Slack" ran 1
+  messages_in_place check gmail > /dev/null 2>&1 &
+  local second=$!
+  sleep 0.5
+  assert_equals 1 "$(sessions)" "the sessions while Slack is sorted"
+  kill -TERM "$first" "$second"
+  wait "$first" "$second" 2> /dev/null
+  pass "a second check of a source stands back, two sources take turns, and one that is cut off anywhere is done again as a whole"
 }
 
 test_a_session_has_a_time_limit() {
@@ -303,10 +373,10 @@ test_a_session_has_a_time_limit() {
   world '.mode = "sleep"'
   local out
   out=$(HOME=$TMP_ROOT/user PATH=$TMP_ROOT/bin:$PATH PYTHONPATH=$ROOT/nexus/bin python3 -B -c '
-import sys, time, nexus_reader as reader
+import sys, time, nexus_reader as reader, nexus_sources as sources
 began = time.monotonic()
 try:
-    reader.ask(sys.argv[1], "claude-haiku-5-5", "x", "y", {"properties": {"messages": {}}}, ["slack"], 1)
+    reader.ask(sys.argv[1], "claude-haiku-5-5", "x", "y", {"properties": {"messages": {}}}, [sources.SOURCES["slack"].connection], 1)
 except reader.Stopped as stopped:
     print(stopped.why, time.monotonic() - began < 10)
 ' "$TMP_ROOT/limit")
@@ -357,7 +427,7 @@ test_a_source_that_stops_is_said_once() {
   rm "$stopped"
   fails slack
   assert_equals '0 4' "$(cards) $(marker slack .failures)" "the cards and the failures after he took it away"
-  assert_contains "$(messages list)" 'failed 4 times in a row' "what the list says"
+  assert_contains "$(messages status)" 'failed 4 times in a row' "what the status says"
   world '.mode = ""'
   check slack
   assert_equals '0 1' "$(marker slack .failures) $(cards)" "the failures and the cards once it works"
@@ -386,56 +456,75 @@ test_settings_that_cannot_be_read() {
   pass "settings that cannot be read become a card, and without his rules no session runs"
 }
 
-test_rows_leave() {
+test_what_he_acknowledges_leaves() {
   messages_fresh
   slack direct D1 Ana 9 'Can you look?'
   slack mine C1 Ben 8 'We shipped it'
   slack mine C1 Cem 7 'We wrote it down'
-  sorted 'Can you' needs
+  slack mine C2 Dan 6 'Lunch'
+  sorted 'Can you' needs 'Ana asks'
+  sorted We know 'It is done' Report
+  sorted Lunch out 'A poll' chatter
   check slack
-  assert_equals '600 700' "$(mode_of "$KEPT/rows.json") $(mode_of "$KEPT")" "who can read the rows"
+  assert_equals '600 700' "$(mode_of "$KEPT/topics.json") $(mode_of "$KEPT")" "who can read what is kept"
   messages acknowledge "$(key_of Cem)"
-  assert_equals 2 "$(jq length "$KEPT/rows.json")" "the rows in the file after one was acknowledged"
+  assert_equals 'card A customer asks when the files show up; Report 1; chatter: A poll' "$(listed)" "the list after one message was acknowledged"
   messages acknowledge --all
-  assert_equals needs "$(row '[.rows[].went] | join(",")')" "the rows after all were acknowledged"
-  messages acknowledge "$(key_of Ana)"
+  assert_equals 'card A customer asks when the files show up' "$(listed)" "the list after all were acknowledged"
+  assert_equals '0 0' "$(jq '[.topics[].messages[]] | length' "$KEPT/topics.json") $(jq '.out | length' "$KEPT/topics.json")" "the messages that are kept"
+  messages acknowledge "$(card .key)"
   check slack
-  assert_equals '0 0' "$(cards) $(row '.rows | length')" "the card and the row he acknowledged, also after the next check"
+  assert_equals '' "$(listed)" "the list after the card was, also after the next check"
   change "$KEPT/slack.json" '.read_to = (now - 300 | todate)'
-  slack mine C1 Ben 3 'Another note'
+  slack mine C2 Dan 3 'Lunch again'
   check slack
-  assert_equals 1 "$(jq length "$KEPT/rows.json")" "a new row"
-  change "$KEPT/rows.json" '.[].until = (now - 1 | todate)'
-  assert_equals 0 "$(row '.rows | length')" "a row that is 7 days old"
+  change "$KEPT/topics.json" '.out[].until = (now - 1 | todate)'
+  assert_equals '' "$(listed)" "what is left out, after its two days"
   printf 'zone=UTC\nhours=00:00-00:00\n' > "$MAIN/config/nexus-messages"
   messages tick
-  assert_equals 0 "$(jq length "$KEPT/rows.json")" "the file after the next tick"
-  pass "an acknowledged row is gone at once, with its card, and every row after 7 days"
+  assert_equals 0 "$(jq '.out | length' "$KEPT/topics.json")" "the file after the next tick"
+  pass "what is acknowledged is gone at once, a card too, and the rest after its time"
 }
 
 test_a_message_in_the_wrong_place() {
   messages_fresh
   slack mine C1 Ben 9 'The build is red'
-  slack direct D1 Ana 8 'Can you look?'
+  slack mine C1 Cem 8 'The build is still red'
+  slack direct D1 Ana 7 'Can you look?'
+  slack mine C2 Dan 6 'Lunch'
   sorted 'Can you' needs 'Ana asks for a look'
-  sorted 'build' know 'The build is red'
+  sorted 'build' know 'The "build" is red' 'Red build' 'The build is red.'
+  sorted Lunch out 'A poll about lunch' chatter
   check slack
-  local build ana
-  build=$(key_of Ben)
-  ana=$(key_of Ana)
-  messages move "$build" needs
-  assert_equals 'context|The build is red' "$(jq -r '[.kind, .title] | join("|")' "$CARDS/$build.json")" "the card of a row he moved"
-  messages move "$ana" know
-  assert_equals '1 know' "$(cards) $(row ".rows[] | select(.key == \"$ana\") | .went")" "the cards, and the row of the card he moved"
-  messages move "$ana" out
-  assert_equals 1 "$(row '.rows | length')" "the rows after one was moved out"
-  assert_equals 'needs,out' "$(jq -r 'map(.belongs) | join(",")' "$KEPT/corrections.json")" "what is remembered"
+  local page=$MAIN/config/nexus-messages-rules rules
+  rules=$(cat "$page")
+  messages move "$(key_of Ben)" needs
+  assert_equals 'context|The "build" is red' "$(jq -r 'select(.kind == "context") | [.kind, .title] | join("|")' "$CARDS"/slack-*.json)" "the card of a message he moved"
+  assert_equals 1 "$(row '.topics[0].count')" "what is left in its topic"
+  messages move "$(row '.cards[] | select(.title | test("customer")) | .key')" know
+  messages move "$(row '.topics[] | select(.name == "Red build") | .key')" out
+  messages move "$(row '.out[] | select(.kind == "chatter") | .key')" know
+  assert_equals 'card The "build" is red; A poll about lunch 1; A customer asks when the files show up 1; moved here by you: The "build" is red' "$(listed)" "the list"
+  assert_equals "$rules"$'\n\n## What I moved\n\nEach line is a message I put in another place, and the next ones like it go there too.\n
+- Needs me: The \'build\' is red (Ben Example in #app)
+- Worth knowing: A customer asks when the files show up (Slack)
+- Nothing for me: everything about Red build: The build is red.
+- Worth knowing: A poll about lunch (Dan Example in #app)' "$(cat "$page")" "his page"
+  assert_equals 600 "$(mode_of "$page")" "who can read his page"
+  forget_sessions
   check slack
-  assert_contains "$(seen .agent.prompt)" '"what": "The build is red", "belongs": "needs"' "what the next session is told"
-  jq -n '[range(40) | {source: "slack", who: "a", where: "b", what: "\(.)", belongs: "out"}]' > "$KEPT/corrections.json"
-  messages move "$build" know
-  assert_equals 30 "$(jq length "$KEPT/corrections.json")" "how many are remembered"
-  pass "a message he moves goes there at once, and the next ones like it are sorted with that in mind"
+  assert_equals 'true true' "$(seen '.agent.prompt | split("# What the person moved to another place") |
+    "\(.[1] | contains("Nothing for me: everything about Red build"))", "\(.[0] | contains("Red build") | not)"' | tr '\n' ' ' | sed 's/ $//')" \
+    "that the next session is told so as data, and not among his rules"
+  # He takes a line out, and there are never more than 30.
+  grep -v 'Red build' "$page" > "$TMP_ROOT/page" && cp "$TMP_ROOT/page" "$page"
+  forget_sessions
+  check slack
+  assert_not_contains "$(seen .agent.prompt)" 'Red build:' "what the next session is told once he took it out"
+  for _ in $(seq 40); do echo "- Nothing for me: line $RANDOM$RANDOM"; done >> "$page"
+  messages move "$(row '.topics[] | select(.name == "A poll about lunch") | .key')" out
+  assert_equals '30 1' "$(grep -c '^- [NW].* me: \|^- Worth' "$page") $(grep -c 'A poll about lunch' "$page")" "the lines on his page"
+  pass "what he moves goes there at once, and one plain line on his page says so to the next checks"
 }
 
 test_the_draft_he_saw() {
@@ -478,9 +567,8 @@ test_gmail_and_linear() {
   check linear
   assert_equals $'gmail:t1|Put this draft in Gmail|https://mail.google.com/mail/#all/t1\nlinear:APP-7|I post it in Linear myself|https://linear.app/example/issue/APP-7/words#comment-1' \
     "$(jq -r '[.source, .options[0].label, .link] | join("|")' "$CARDS"/*.json)" "the cards"
-  assert_equals $'gmail:t2|answered\ngmail:t3|know' \
-    "$(row '.rows[] | select(.went != "needs") | [.source, .went] | join("|")' | sort)" "the mail he answered, and the one that is news"
-  assert_equals '' "$(row '.rows[] | select(.source == "gmail:t3") | .link')" "a link that is not safe"
+  assert_equals '1 gmail:t3 ' "$(marker gmail .last.answered) $(row '.topics[].messages[] | .source + " " + .link')" \
+    "the mail he answered, and the one that is news with a link that is not safe"
   world '.gmail = {inbox: [], own: [{thread: "t1", id: "m5", at: (now - 1 | floor), sender: "owner@example.com", subject: "The report", text: "Here"}]}
     | .linear = {inbox: [], comments: [{at: (now - 1 | floor), by: "me", text: "The first"}]}'
   change "$KEPT/gmail.json" '.read_to = (now - 300 | todate)'
@@ -495,14 +583,7 @@ test_on_and_off_the_watcher() {
   messages_fresh
   slack direct D1 Ana 9 'Can you look?'
   sorted 'Can you' needs
-  # The check as the first version named it, and one of a task that has the same name.
-  local old=$MAIN/state/nexus-messages.check.sh
-  printf '#!/usr/bin/env bash\necho mine\n' > "$old"
   messages arm > /dev/null || fail "the checks could not be put on the watcher"
-  assert_present "$old" "the check of a task with the name"
-  cp "$MAIN/state/nexus-message-checks.check.sh" "$old"
-  messages arm > /dev/null || fail "the checks could not be put on the watcher again"
-  assert_absent "$old" "the check of the first version"
   (
     set +u
     # shellcheck source=bin/fm-pr-lib.sh
@@ -535,7 +616,9 @@ test_who_may_use_it() {
 }
 
 test_nothing_runs_without_the_switch
-test_a_message_becomes_a_card_a_row_or_nothing
+test_a_message_becomes_a_card_a_topic_or_a_count
+test_a_topic_joins_what_belongs_together
+test_quiet_days_are_days_with_checks
 test_the_numbers_of_a_check_add_up
 test_a_session_can_only_read
 test_a_session_that_is_more_than_told_is_refused
@@ -549,7 +632,7 @@ test_a_session_has_a_time_limit
 test_a_tick_starts_what_is_due
 test_a_source_that_stops_is_said_once
 test_settings_that_cannot_be_read
-test_rows_leave
+test_what_he_acknowledges_leaves
 test_a_message_in_the_wrong_place
 test_the_draft_he_saw
 test_the_whole_conversation

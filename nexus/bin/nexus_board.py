@@ -529,6 +529,8 @@ class Board:
             self.open(self.card())
         elif value in ("tab", "back tab"):
             self.cycle(1 if value == "tab" else -1)
+        elif value == "E":
+            self.messages.open_settings()
         elif value in ("n", "+"):
             self.open_new_task()
         elif value == "a":
@@ -561,6 +563,8 @@ class Board:
             dialog.move(1 if value == "down" else -1)
             if dialog.owner == "new":
                 dialog.chosen = min(dialog.chosen, len(dialog.options) - 1)
+        elif value in ("left", "right") and self.messages.step(1 if value == "right" else -1):
+            pass
         elif value in ("tab", "back tab") and dialog.owner == "new":
             dialog.chosen = (dialog.chosen + (1 if value == "tab" else -1)) % len(dialog.options)
         elif is_typing and kind == "text":
@@ -811,7 +815,8 @@ class Board:
             keys = inbox.KEYS if is_inbox else BOARD_KEYS
         elif isinstance(dialog.owner, inbox.About):
             keys = {"place": [("↑ ↓", "choose"), ("enter", "move it")], "conversation": [("↑ ↓", "read on")],
-                    "row": [("a", "acknowledge"), *inbox.CARD_KEYS]}[dialog.owner.shows] + [("esc", "close")]
+                    "message": [("a", "acknowledge"), *inbox.CARD_KEYS],
+                    "settings": [("↑ ↓", "choose"), ("← →", "how often it is read")] if dialog.options else []}[dialog.owner.shows] + [("esc", "close")]
         elif dialog.owner == "new":
             keys = [("enter", "send"), ("↑ ↓ tab", "other archon"), ("esc", "close")]
         elif isinstance(dialog.owner, Card) and dialog.options:
