@@ -53,7 +53,7 @@ name=$(basename "$0" .test.sh)
   printf '%s tmpdir-entries=%s\n' "$name" "$(ls -A "${TMPDIR:-/nonexistent}" 2>/dev/null | wc -l | tr -d ' ')"
   for var in FM_HOME FM_ROOT NEXUS_PRIVATE_DIR NEXUS_QUALITY_DIR GIT_DIR GIT_CONFIG_GLOBAL HERDR_ENV TMUX \
     ZELLIJ_SESSION_NAME TREEHOUSE_ROOT TASKS_AXI_FILE TERM_PROGRAM REX_SESSION CMUX_WORKSPACE_ID HC_SESSION \
-    NEXUS_TEST_FACTS RUN_TEST_KEEP; do
+    WEZTERM_CONFIG_FILE XDG_CONFIG_HOME NEXUS_TEST_FACTS RUN_TEST_KEEP; do
     printf '%s %s=%s\n' "$name" "$var" "${!var-unset}"
   done
   if [ -t 0 ]; then echo "$name stdin=terminal"; elif read -r _; then echo "$name stdin=data"; else echo "$name stdin=empty"; fi
@@ -206,6 +206,7 @@ RC=0
   export NEXUS_QUALITY_DIR=/nonexistent/quality GIT_DIR=/nonexistent/git GIT_CONFIG_GLOBAL=/nonexistent/gitconfig
   export HERDR_ENV=1 TMUX=/nonexistent/tmux,1,0 ZELLIJ_SESSION_NAME=fixture TREEHOUSE_ROOT=/nonexistent/pool
   export TASKS_AXI_FILE=/nonexistent/backlog.md TERM_PROGRAM=fixture REX_SESSION=fixture
+  export WEZTERM_CONFIG_FILE=/nonexistent/wezterm.lua XDG_CONFIG_HOME=/nonexistent/config
   export CMUX_WORKSPACE_ID=fixture HC_SESSION=fixture RUN_TEST_KEEP=kept NEXUS_TEST_FACTS=$facts
   echo "data on stdin" | "$BASH" "$dir/nexus/tests/run.sh" >/dev/null 2>&1
 ) || RC=$?
@@ -214,7 +215,8 @@ fact() {  # <test> <name>: the value the fixture test recorded
 }
 problems=
 for var in FM_HOME FM_ROOT NEXUS_PRIVATE_DIR NEXUS_QUALITY_DIR GIT_DIR GIT_CONFIG_GLOBAL HERDR_ENV TMUX \
-  ZELLIJ_SESSION_NAME TREEHOUSE_ROOT TASKS_AXI_FILE TERM_PROGRAM REX_SESSION CMUX_WORKSPACE_ID HC_SESSION; do
+  ZELLIJ_SESSION_NAME TREEHOUSE_ROOT TASKS_AXI_FILE TERM_PROGRAM REX_SESSION CMUX_WORKSPACE_ID HC_SESSION \
+  WEZTERM_CONFIG_FILE XDG_CONFIG_HOME; do
   [ "$(fact alpha "$var")" = unset ] || problems="$problems $var=$(fact alpha "$var")"
 done
 if [ "$RC" -ne 0 ] || [ -n "$problems" ] || [ "$(fact alpha NEXUS_TEST_FACTS)" != "$facts" ] ||
