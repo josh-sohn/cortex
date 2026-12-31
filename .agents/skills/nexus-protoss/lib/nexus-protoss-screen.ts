@@ -1,5 +1,10 @@
-// What the Protoss screen says and how it fits a width. Nothing here touches the engine:
-// ../hooks/register.ts reads the session and the home, and draws what these return.
+// What the Protoss screen says and how it fits a width, whichever tool draws it.
+//
+// Nothing in this folder knows the tool. Each tool has a thin layer that reads its session and
+// draws what these files return: ../hooks/ for Claude Code, .pi/extensions/nexus-protoss.ts for
+// Pi. The files stand here because Claude Code loads none from outside a mod's own folder.
+// nexus-protoss-home.ts reads the home, nexus-protoss-drawings.ts puts words beside the
+// pictures, and nexus-protoss-terminal.ts makes terminal text of both.
 //
 // The primary's window is also read by the tools that type into it, through
 // bin/fm-composer-lib.sh. Two rules keep every text here out of their way:
@@ -19,36 +24,8 @@ export type Run = { text: string; paint: Paint; isBold?: true; isDim?: true };
 export type Palette = Record<Exclude<Paint, "plain">, string> & { isLight: boolean };
 
 /** For a dark ground, and darker ones that can be read on a light ground. Red is what needs the owner. */
-const DARK: Palette = { gold: "#ffd75f", blue: "#5fafff", red: "#ff6b6b", isLight: false };
-const LIGHT: Palette = { gold: "#875f00", blue: "#005faf", red: "#af0000", isLight: true };
-
-/**
- * The colors for Claude Code's `theme` setting. `auto` does not say which ground Claude Code
- * found, so there the terminal's own COLORFGBG decides (`<text>;<ground>`, where 7 and 15 are
- * the light grounds), and without it the ground is taken for dark, as Claude Code does.
- */
-export function paletteFor(theme: unknown, colorFgBg: string | undefined): Palette {
-  const name = typeof theme === "string" ? theme : "";
-  if (name.startsWith("light")) return LIGHT;
-  if (name.startsWith("dark")) return DARK;
-  return /;(7|15)$/.test(colorFgBg ?? "") ? LIGHT : DARK;
-}
-
-/** `claude-opus-5-6` as a person writes it, `Opus 5.6`; any other id as it is. */
-export function modelName(id: string): string {
-  const parts = /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?![\d])/.exec(id);
-  if (parts === null) return id;
-  const [, family = "", major = "", minor] = parts;
-  return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${major}${minor === undefined ? "" : `.${minor}`}`;
-}
-
-/**
- * The effort in what Claude Code's header says of the session's model, `Opus 5.6 with xhigh effort`.
- * Nothing for a model without one, or where the header speaks of another model.
- */
-export function effortOf(header: string, model: string): string | undefined {
-  return header.startsWith(model) ? / with (\S+) effort$/.exec(header)?.[1] : undefined;
-}
+export const DARK: Palette = { gold: "#ffd75f", blue: "#5fafff", red: "#ff6b6b", isLight: false };
+export const LIGHT: Palette = { gold: "#875f00", blue: "#005faf", red: "#af0000", isLight: true };
 
 const COUNT_NAMES = ["archons", "probes", "observers"] as const;
 /** How many are working; one that could not be read is absent. */
@@ -73,21 +50,8 @@ export function widthOf(text: string): number {
   return width;
 }
 
-function runsWidth(runs: readonly Run[]): number {
+export function runsWidth(runs: readonly Run[]): number {
   return runs.reduce((width, run) => width + widthOf(run.text), 0);
-}
-
-/** What Claude Code keeps free of a window for the summary when it applies the override. */
-const SUMMARY_RESERVE = 20_000;
-
-/**
- * The tokens a chat compacts at. `threshold` is what Claude Code answers, which leaves out the
- * percentage of CLAUDE_AUTOCOMPACT_PCT_OVERRIDE although it compacts there; the earlier one counts.
- */
-export function compactionPoint(threshold: number, window: number, override: string | undefined): number {
-  const percent = Number(override);
-  if (!(percent > 0 && percent <= 100)) return threshold;
-  return Math.min(threshold, Math.floor(((window - SUMMARY_RESERVE) * percent) / 100));
 }
 
 /** How full a chat is; `tokens` is absent until its first answer, and again after it compacts. */
@@ -107,19 +71,22 @@ export function isLow(left: number): boolean {
 export type Limit = { left: number; resetsAt?: number };
 export type Limits = { weekly?: Limit; fiveHour?: Limit };
 
-/** The limits in Claude Code's own readings. One whose reset has passed was read of the window before. */
-export function parseLimits(readings: readonly { kind: string; percentUsed: number; resetsAt?: string }[], now: number): Limits {
-  const limitOf = (kind: string): Limit | undefined => {
-    const reading = readings.find((each) => each.kind === kind);
-    if (reading === undefined) return undefined;
-    const left = Math.min(100, Math.max(0, Math.round(100 - reading.percentUsed)));
-    const resetsAt = Date.parse(reading.resetsAt ?? "");
-    if (Number.isNaN(resetsAt)) return { left };
-    return resetsAt > now ? { left, resetsAt } : undefined;
-  };
-  const weekly = limitOf("seven_day");
-  const fiveHour = limitOf("five_hour");
-  return { ...(weekly && { weekly }), ...(fiveHour && { fiveHour }) };
+/** How much of a limit is used, in percent, and when it is whole again, as a tool or a file gives it. */
+export type Reading = { percentUsed: number; resetsAt?: string | undefined };
+
+/** What a reading leaves of a limit. One whose reset has passed was read of the window before. */
+export function limitOf(reading: Reading | undefined, now: number): Limit | undefined {
+  if (reading === undefined) return undefined;
+  const left = Math.min(100, Math.max(0, Math.round(100 - reading.percentUsed)));
+  const resetsAt = Date.parse(reading.resetsAt ?? "");
+  if (Number.isNaN(resetsAt)) return { left };
+  return resetsAt > now ? { left, resetsAt } : undefined;
+}
+
+/** The two limits the status line shows, without one that has no reading. */
+export function limitsOf(weekly: Reading | undefined, fiveHour: Reading | undefined, now: number): Limits {
+  const [week, hours] = [limitOf(weekly, now), limitOf(fiveHour, now)];
+  return { ...(week && { weekly: week }), ...(hours && { fiveHour: hours }) };
 }
 
 const DAY_MS = 86_400_000;
@@ -147,17 +114,12 @@ function limitRuns(name: string, { left }: Limit): Run[] {
 }
 
 /**
- * What the status line can say; `board` holds the keys that open the board, and `isMarked` says
- * that a turn runs which the footer does not show.
+ * What the status line can say. `board` holds the keys that open the board. `running` is the sign
+ * by which the tools that read this window know a running turn, while the line has to carry it.
  */
-export type Status = { model: string; effort?: string | undefined; energy: number; limits: Limits; board?: string | undefined; isMarked?: boolean };
+export type Status = { model: string; effort?: string | undefined; energy: number; limits: Limits; board?: string | undefined; running?: string | undefined };
 
-/**
- * What Claude Code's own footer says while a turn runs, and drops while text is typed. The tools
- * that read this window take it for the sign of the turn, and look for it in the last twelve rows.
- */
-export const RUNNING = "esc to interrupt";
-const MARK: Run[] = [GAP, { text: RUNNING, paint: "plain", isDim: true }];
+const signRuns = (sign: string): Run[] => [{ text: sign, paint: "plain", isDim: true }];
 
 /** The parts of the status line, in the order they go when it does not fit. */
 const PARTS = ["fiveHour", "time", "effort", "day", "weekly", "bar", "energy", "board"] as const;
@@ -197,7 +159,7 @@ function statusWith(parts: ReadonlySet<(typeof PARTS)[number]>, status: Status, 
     }
   }
   if (fiveHour !== undefined && parts.has("fiveHour")) runs.push(GAP, ...limitRuns("5 hour limit", fiveHour));
-  if (status.isMarked === true) runs.push(...MARK);
+  if (status.running !== undefined) runs.push(GAP, ...signRuns(status.running));
   return runs;
 }
 
@@ -208,9 +170,9 @@ export function statusRuns(status: Status, columns: number, now: number): Run[] 
     if (runsWidth(runs) <= columns) return runs;
   }
   const least = statusWith(new Set(), status, now);
-  if (status.isMarked !== true || runsWidth(least) <= columns) return least;
-  // The mark is never what goes.
-  return MARK.slice(1);
+  if (status.running === undefined || runsWidth(least) <= columns) return least;
+  // The sign is never what goes.
+  return signRuns(status.running);
 }
 
 /**
@@ -359,31 +321,9 @@ const WORKING_WORDS = [
   "Tracing warp paths",
 ] as const;
 
-/**
- * The working word that stands for the one Claude Code sampled for the turn, so it changes when
- * that does and stays through the turn as that does. Anything but a single word is not one of
- * its samples but something the line has to say, and is left alone.
- */
-export function workingWord(sampled: string): string {
-  if (!/^\S+$/.test(sampled)) return sampled;
+/** The working word of a turn, always the same one for the same seed. */
+export function workingWord(seed: string): string {
   let sum = 0;
-  for (const char of sampled) sum = (sum * 31 + (char.codePointAt(0) ?? 0)) % 65521;
-  return WORKING_WORDS[sum % WORKING_WORDS.length] ?? sampled;
-}
-
-/** A turn's length as Claude Code writes it: `3s`, `1m 4s`, `2h 0m 5s`. */
-export function durationText(durationMs: number): string {
-  const seconds = durationMs < 60_000 ? Math.floor(durationMs / 1000) : Math.round(durationMs / 1000);
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  if (hours > 0) return `${hours}h ${minutes}m ${seconds % 60}s`;
-  return minutes > 0 ? `${minutes}m ${seconds % 60}s` : `${seconds}s`;
-}
-
-/** How far a turn's end may lie from its start plus its length for the two to be one turn. */
-const SAME_TURN_MS = 3000;
-
-/** Whether a closing line drawn now closes the turn that began at `startedAt`. */
-export function closesTurn(startedAt: number | undefined, durationMs: number, now: number): boolean {
-  return startedAt !== undefined && Math.abs(startedAt + durationMs - now) < SAME_TURN_MS;
+  for (const char of seed) sum = (sum * 31 + (char.codePointAt(0) ?? 0)) % 65521;
+  return WORKING_WORDS[sum % WORKING_WORDS.length] ?? WORKING_WORDS[0];
 }

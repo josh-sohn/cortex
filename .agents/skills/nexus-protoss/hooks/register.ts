@@ -5,81 +5,40 @@
 // card that opens is also said once in the corner above that, but never while the prompt holds typed text.
 // nexus/docs/launcher.md owns what a person sees and how it is switched.
 //
-// The switch. The home is the checkout this file is in, and the screen is on only when that
-// home's config/nexus-theme holds the word `protoss`. The file is read once, when the module
-// loads, and again only at /reload-plugins, which by itself keeps an unchanged module as it is.
-// FM_HOME is not asked, because a worker started from the primary inherits it: a worker runs
-// this file from its own checkout, whose config/ folder is its own. Two more marks keep the
-// screen out of any window but the primary's, whatever the file says: FM_TASK_ID, which every
-// worker's session carries, and .fm-secondmate-home, which every second mate's home holds.
-// While the screen is off every hook hands on what it was given, no timer runs and no file is
-// read again.
+// The switch is the one of every tool: ../lib/nexus-protoss-home.ts says when the screen is
+// on, and how the open cards are looked at. It is read once, when the module loads, and again
+// only at /reload-plugins, which by itself keeps an unchanged module as it is. While the screen is
+// off every hook hands on what it was given, no timer runs and no file is read again.
 //
-// The cards. `nexus waiting watched` names the paths that change when a card or a home does.
-// A look at their times every few seconds starts nothing; only a change has `nexus waiting
-// list` read the titles again.
-//
-// This file is the only place the engine interface `$` is touched; every text and width is
-// decided in ../lib/nexus-protoss-screen.ts, whose header says what keeps the tools that read
-// this window unaffected, and the pictures are in ../lib/nexus-protoss-pictures.ts. A drawing
-// that fails is Claude Code's own.
+// This file is the only place the engine interface `$` is touched. What Claude Code says is read
+// in nexus-protoss-claude.ts beside it, and every text, width and picture is decided in ../lib/,
+// whose nexus-protoss-screen.ts says what keeps the tools that read this window unaffected. A
+// drawing that fails is Claude Code's own.
 import type { EngineInterface, Register, RenderElement, RenderInput } from "claude-code";
-import { NEXUS_PICTURES, ORB_COLUMNS, ORB_ROWS, orbPicture, type Picture } from "../lib/nexus-protoss-pictures";
+import { needsDrawing, PICTURE_GAP, startDrawing, type Drawing } from "../lib/nexus-protoss-drawings.ts";
 import {
-  alertRuns,
-  boardKeys,
-  clockText,
-  closesTurn,
-  compactionPoint,
-  durationText,
-  effortOf,
-  energyOf,
-  modelName,
-  needsLines,
-  needsRow,
-  paletteFor,
-  parseCards,
-  parseCounts,
-  parseLimits,
-  RUNNING,
-  startLines,
-  statusRuns,
-  THEME_WORD,
-  widthOf,
-  workingWord,
-  type Card,
-  type Counts,
-  type Palette,
-  type Run,
-} from "../lib/nexus-protoss-screen";
+  ALERT_MS,
+  CARDS_EVERY_MS,
+  CardWatch,
+  isScreenOn,
+  readBoardKeys,
+  readCounts,
+  SCRIPT_TIMEOUT_MS,
+  type Host,
+} from "../lib/nexus-protoss-home.ts";
+import { alertRuns, clockText, DARK, energyOf, statusRuns, type Card, type Counts, type Palette, type Run } from "../lib/nexus-protoss-screen.ts";
+import { closesTurn, compactionPoint, durationText, effortOf, modelName, paletteFor, parseLimits, RUNNING, wordFor } from "./nexus-protoss-claude.ts";
 
-/** How often the cards are looked at, and how long after a read that failed they are read again. */
-const CARDS_EVERY_MS = 3_000;
-const CARDS_RETRY_MS = 30_000;
-const SCRIPT_TIMEOUT_MS = 5_000;
-const ALERT_MS = 8_000;
 /** The columns of an alert where there is no corner and it stands on the line by the prompt. */
 const ALERT_BAR_COLUMNS = 60;
-/** The empty columns between a picture and its words, and the fewest the words beside the orb get. */
-const PICTURE_GAP = 3;
-const ORB_WORDS = 30;
 /** The columns the footer needs to say that a turn runs, behind the longest name of a permission mode. */
 const FOOTER_COLUMNS = 50;
-/** The rows of the window that are not left to the picture a chat starts with. */
-const ROWS_BESIDE_START = 16;
 
 let activation: Promise<boolean> | undefined;
-let palette: Palette = paletteFor(undefined, undefined);
+let palette: Palette = DARK;
 let counts: Counts = {};
-let cards: Card[] = [];
-/** The paths to look at for a change of the cards, and what they looked like when the cards were read. */
-let watched: string[] = [];
-let readAt: string | undefined;
-let retryAt = 0;
+const watch = new CardWatch();
 let isReading = false;
-/** The cards that opened since the last turn began, and those of them the corner has not said yet. */
-let newIds = new Set<string>();
-let unsaid = new Set<string>();
 /** The cards the corner says now. */
 let inCorner: Card[] = [];
 /** Whether this window has a corner to draw over: Claude Code's fullscreen layout. */
@@ -105,17 +64,33 @@ let turnStartedAt: number | undefined;
 /** When each turn that ended in front of this module did, by its closing line's id. */
 const endedAt = new Map<string, number>();
 
-/** The checkout this mod is in, from <home>/.claude/skills/nexus-protoss. */
-function homeOf($: EngineInterface): string {
-  return $.plugin.root.split("/").slice(0, -3).join("/");
-}
-
-async function readText($: EngineInterface, path: string): Promise<string | undefined> {
-  try {
-    return (await $.fs.exists(path)) ? await $.fs.read(path) : undefined;
-  } catch {
-    return undefined;
-  }
+/** What Claude Code does for the screen. The home is the checkout this mod is in, from <home>/.claude/skills/nexus-protoss. */
+function hostOf($: EngineInterface): Host {
+  const home = $.plugin.root.split("/").slice(0, -3).join("/");
+  return {
+    home,
+    env: {
+      FM_TASK_ID: () => $.env.get("FM_TASK_ID"),
+      HOME: () => $.env.get("HOME"),
+      XDG_CONFIG_HOME: () => $.env.get("XDG_CONFIG_HOME"),
+      HERDR_CONFIG_PATH: () => $.env.get("HERDR_CONFIG_PATH"),
+    },
+    exists: (path) => $.fs.exists(path),
+    read: async (path) => {
+      try {
+        return (await $.fs.exists(path)) ? await $.fs.read(path) : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    changedAt: (path) => $.fs.stat(path).then((stat) => stat.mtimeMs, () => undefined),
+    run: async (path, ...given) => {
+      const run = await $.process.run([path, ...given], { cwd: home, env: { FM_HOME: home }, timeoutMs: SCRIPT_TIMEOUT_MS });
+      if (run.exitCode !== 0) throw new Error(`${path} ended with ${run.exitCode}`);
+      return run.stdout;
+    },
+    now: () => $.clock.now(),
+  };
 }
 
 async function readPalette($: EngineInterface): Promise<Palette> {
@@ -124,9 +99,7 @@ async function readPalette($: EngineInterface): Promise<Palette> {
 }
 
 async function readSwitch($: EngineInterface): Promise<boolean> {
-  const home = homeOf($);
-  if ((await $.env.get("FM_TASK_ID")) || (await $.fs.exists(`${home}/.fm-secondmate-home`))) return false;
-  if ((await readText($, `${home}/config/nexus-theme`))?.trim() !== THEME_WORD) return false;
+  if (!(await isScreenOn(hostOf($)))) return false;
   palette = await readPalette($);
   return true;
 }
@@ -136,53 +109,10 @@ function isOn($: EngineInterface): Promise<boolean> {
   return activation;
 }
 
-/** What a script of this home prints; one that fails throws. */
-async function runScript($: EngineInterface, name: string, ...given: string[]): Promise<string> {
-  const home = homeOf($);
-  const run = await $.process.run([`${home}/nexus/bin/${name}`, ...given], {
-    cwd: home,
-    env: { FM_HOME: home },
-    timeoutMs: SCRIPT_TIMEOUT_MS,
-  });
-  if (run.exitCode !== 0) throw new Error(`${name} ended with ${run.exitCode}`);
-  return run.stdout;
-}
-
-/** Counts who is working, for the start of a chat. A count that fails leaves the numbers out rather than the last ones in. */
+/** Counts who is working, for the start of a chat. */
 async function refreshCounts($: EngineInterface): Promise<void> {
-  counts = await runScript($, "nexus-working.sh").then(parseCounts, () => ({}));
+  counts = await readCounts(hostOf($));
   $.ui.invalidate("ui.render");
-}
-
-async function looksOf($: EngineInterface, paths: readonly string[]): Promise<string> {
-  const times = paths.map((path) => $.fs.stat(path).then((stat) => stat.mtimeMs, () => "none"));
-  return (await Promise.all(times)).join(" ");
-}
-
-/** Reads the cards again when one of their folders changed. The ones there at the first read are not new. */
-async function readCards($: EngineInterface): Promise<void> {
-  if ((await $.clock.now()) < retryAt) return;
-  if (readAt !== undefined && (await looksOf($, watched)) === readAt) return;
-  try {
-    const paths = (await runScript($, "nexus-waiting.sh", "watched")).split("\n").filter((path) => path !== "");
-    // Looked at before the read, so a change during it is found the next time.
-    const looks = await looksOf($, paths);
-    const read = parseCards(await runScript($, "nexus-waiting.sh", "list"));
-    const before = readAt === undefined ? read : cards;
-    const opened = read.filter((card) => !before.some(({ id }) => id === card.id));
-    const isSame = JSON.stringify(read) === JSON.stringify(cards);
-    for (const { id } of opened) {
-      newIds.add(id);
-      unsaid.add(id);
-    }
-    cards = read;
-    watched = paths;
-    readAt = looks;
-    if (!isSame) $.ui.invalidate("ui.render");
-  } catch {
-    // The last cards stay: one that cannot be read has not been answered.
-    retryAt = (await $.clock.now()) + CARDS_RETRY_MS;
-  }
 }
 
 /**
@@ -190,9 +120,8 @@ async function readCards($: EngineInterface): Promise<void> {
  * here and not a toast, whose border the tools that read this window take for a second prompt.
  */
 async function sayNewCards($: EngineInterface): Promise<void> {
-  if (unsaid.size === 0 || (await $.prompt.read()).text !== "") return;
-  const opened = cards.filter((card) => unsaid.has(card.id));
-  unsaid = new Set();
+  if (!watch.hasUnsaid || (await $.prompt.read()).text !== "") return;
+  const opened = watch.takeUnsaid();
   if (opened.length === 0) return;
   if (!hasCorner) {
     $.ui.toast(alertRuns(opened, ALERT_BAR_COLUMNS).map((run) => run.text).join(""), { place: "bar", timeoutMs: ALERT_MS });
@@ -211,7 +140,7 @@ async function refreshCards($: EngineInterface): Promise<void> {
   if (isReading) return;
   isReading = true;
   try {
-    await readCards($);
+    if (await watch.refresh(hostOf($))) $.ui.invalidate("ui.render");
     await sayNewCards($);
   } finally {
     isReading = false;
@@ -234,20 +163,12 @@ async function energyNow($: EngineInterface): Promise<number> {
   return energyOf({ tokens: context.tokens, window: context.window, compactsAt: await compaction.at });
 }
 
-/** Reads the board's keys from herdr's settings, where its own switch is on. */
-async function readBoard($: EngineInterface): Promise<string | undefined> {
-  if (!(await $.fs.exists(`${homeOf($)}/config/nexus-board`))) return undefined;
-  const folder = (await $.env.get("XDG_CONFIG_HOME")) || `${await $.env.get("HOME")}/.config`;
-  const path = (await $.env.get("HERDR_CONFIG_PATH")) || `${folder}/herdr/config.toml`;
-  return boardKeys((await readText($, path)) ?? "", (await $.session.info()).platform === "macos");
-}
-
 /** Looks at the cards while the screen is on in a session that has one, and at nothing otherwise. */
-async function watch($: EngineInterface): Promise<void> {
+async function start($: EngineInterface): Promise<void> {
   timer?.cancel();
   timer = undefined;
   if (!hasScreen || !(await isOn($))) return;
-  board = await readBoard($).catch(() => undefined);
+  board = await readBoardKeys(hostOf($), (await $.session.info()).platform === "macos").catch(() => undefined);
   timer = $.clock.every(CARDS_EVERY_MS, () => void refreshCards($));
   void refreshCounts($);
   void refreshCards($);
@@ -269,13 +190,8 @@ function row($: EngineInterface, e: RenderInput, runs: readonly Run[]): RenderEl
   });
 }
 
-/** A picture with rows of words beside it, or the words alone. */
-function beside(
-  $: EngineInterface,
-  e: RenderInput,
-  picture: Picture | undefined,
-  lines: readonly (readonly Run[])[],
-): RenderElement {
+/** Rows of words, beside their picture if they have one. */
+function drawingOf($: EngineInterface, e: RenderInput, { picture, lines }: Drawing): RenderElement {
   const { Box, Text } = $.ui.resolve(e);
   const words = Box({ flexDirection: "column", children: lines.map((line) => row($, e, line)) });
   if (picture === undefined) return words;
@@ -293,7 +209,7 @@ function beside(
 export const register: Register = (on) => {
   on("session.start", async ($, e, next) => {
     hasScreen = e.surface === "terminal" && e.isInteractive;
-    await watch($);
+    await start($);
     return next(e);
   });
 
@@ -302,7 +218,7 @@ export const register: Register = (on) => {
     const wasOn = await isOn($);
     activation = undefined;
     if ((await isOn($)) || wasOn) {
-      await watch($);
+      await start($);
       $.ui.invalidate("ui.render");
     }
     return result;
@@ -335,7 +251,7 @@ export const register: Register = (on) => {
   on("turn.start", async ($, e, next) => {
     if (e.agentId === undefined && (await isOn($))) {
       turnStartedAt = await $.clock.now();
-      newIds = new Set();
+      watch.turnBegan();
     }
     return next(e);
   });
@@ -353,7 +269,7 @@ export const register: Register = (on) => {
     const model = modelName(await $.session.model());
     const now = await $.clock.now();
     const limits = parseLimits((await $.session.usage()).rateLimits, now);
-    const status = { model, effort: effortOf(header, model) ?? turnEffort, energy: await energyNow($), limits, board, isMarked: e.props.isWorking && !isShownRunning };
+    const status = { model, effort: effortOf(header, model) ?? turnEffort, energy: await energyNow($), limits, board, running: e.props.isWorking && !isShownRunning ? RUNNING : undefined };
     return row($, e, statusRuns(status, e.props.columns, now));
   });
 
@@ -365,19 +281,14 @@ export const register: Register = (on) => {
       turnEffort = undefined;
       $.ui.invalidate("ui.render");
     }
-    const lines = startLines(counts, cards.length);
-    const words = Math.max(...lines.map((line) => line.reduce((width, run) => width + widthOf(run.text), 0)));
     const { columns, rows } = e.viewport ?? { columns: 0, rows: 0 };
-    const picture = NEXUS_PICTURES.find(
-      (each) => each.columns + PICTURE_GAP + words <= columns && each.rows.length + ROWS_BESIDE_START <= rows,
-    );
-    return beside($, e, picture, lines);
+    return drawingOf($, e, startDrawing(counts, watch.cards?.length ?? 0, columns, rows));
   });
 
   on("ui.render", { component: "Spinner" }, async ($, e, next) => {
     // A message is a state that stands in for the word, such as compacting or retrying.
     if (!(await isOn($)) || e.surface !== "terminal" || e.props.message !== null) return next(e);
-    return next({ ...e, props: { ...e.props, word: workingWord(e.props.word) } });
+    return next({ ...e, props: { ...e.props, word: wordFor(e.props.word) } });
   });
 
   on("ui.render", { component: "TurnDuration" }, async ($, e, next) => {
@@ -416,10 +327,8 @@ export const register: Register = (on) => {
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     if (!(await isOn($)) || e.surface !== "terminal" || e.props.hasSurvey) return next(e);
     hasCorner = e.viewport?.isFullscreen === true;
-    const room = e.props.bodyColumns - ORB_COLUMNS - PICTURE_GAP;
-    const isRead = readAt !== undefined;
-    if (room < ORB_WORDS || e.props.maxRows < ORB_ROWS) return isRead ? row($, e, needsRow(cards, e.props.bodyColumns)) : next(e);
-    const lines = isRead ? needsLines(cards, newIds, room, e.props.maxRows) : [];
-    return beside($, e, orbPicture(await energyNow($), palette.isLight), lines);
+    const needs = { cards: watch.cards, newIds: watch.newIds, energy: await energyNow($), isLight: palette.isLight };
+    const drawing = needsDrawing(needs, e.props.bodyColumns, e.props.maxRows);
+    return drawing === undefined ? next(e) : drawingOf($, e, drawing);
   });
 };

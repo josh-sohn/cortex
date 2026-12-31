@@ -1,32 +1,11 @@
 // The Protoss screen under `claude plugin test`: the hooks module in the engine's own host,
-// over a mocked environment, clock, file system, process and drawing surface.
+// over a mocked environment, clock, file system, process and drawing surface. What the shared
+// files in ../lib/ decide by themselves is held by nexus/tests/protoss-core.test.sh.
 import type { On } from "claude-code";
 import { describe, expect, mock, test, type Engine, type MockClock } from "claude-code/testing";
-import { NEXUS_PICTURES, orbPicture, type Picture } from "../lib/nexus-protoss-pictures";
-import {
-  alertRuns,
-  AT_PEACE,
-  boardKeys,
-  closesTurn,
-  compactionPoint,
-  durationText,
-  effortOf,
-  energyOf,
-  modelName,
-  needsLines,
-  needsRow,
-  paletteFor,
-  parseCards,
-  parseCounts,
-  parseLimits,
-  resetDay,
-  RUNNING,
-  startLines,
-  statusRuns,
-  widthOf,
-  workingWord,
-  type Run,
-} from "../lib/nexus-protoss-screen";
+import { NEXUS_PICTURES, type Picture } from "../lib/nexus-protoss-pictures.ts";
+import { AT_PEACE } from "../lib/nexus-protoss-screen.ts";
+import { closesTurn, compactionPoint, durationText, effortOf, modelName, paletteFor, parseLimits, RUNNING, wordFor } from "../hooks/nexus-protoss-claude.ts";
 
 const STOCK = "STOCK-DRAWING";
 const SWITCH = "/config/nexus-theme";
@@ -402,7 +381,7 @@ describe("the working words", () => {
     await $.ui.render(spinner());
     await $.ui.render(spinner());
     await $.ui.render(spinner("Whisking", "Compacting conversation"));
-    expect(words).toEqual([workingWord("Whisking"), workingWord("Whisking"), "Whisking"]);
+    expect(words).toEqual([wordFor("Whisking"), wordFor("Whisking"), "Whisking"]);
   });
 
   test("close the turn with its length and the time it ended", async ($, on) => {
@@ -429,7 +408,6 @@ describe("the open cards", () => {
     await made.clock.advance(3_000);
     expect(await drawn()).toMatch(ORB);
     expect(await drawn()).toContain(`⠟⠁${AT_PEACE}${STOCK}`);
-    expect(needsLines([], new Set(), 80, 9)).toEqual([[{ text: AT_PEACE, paint: "blue" }]]);
     expect(await drawn({ bodyColumns: 39 })).toBe(`${AT_PEACE}${STOCK}`);
     made.waiting.stdout = CARDS;
     made.times.set(FOLDERS[1] ?? "", 2);
@@ -614,168 +592,20 @@ describe("the start of a chat", () => {
     world(on, ON);
     expect(textOf(await $.ui.render(welcome(120, 60, { isLive: false })))).toBe(STOCK);
   });
-
-  test("leaves out who is not there", () => {
-    const text = (counts: Parameters<typeof startLines>[0], cards: number) =>
-      startLines(counts, cards).slice(2).map((line) => line.map((run) => run.text).join(""));
-    expect(text({}, 0)).toEqual([]);
-    expect(text({ archons: 0, probes: 2 }, 1)).toEqual(["2 probes on duty", "1 thing needs you"]);
-  });
 });
 
-describe("the pictures", () => {
-  const allColors = (picture: Picture) => new Set(picture.rows.flat().flatMap((cells) => [cells.color, cells.backgroundColor]));
-
-  test("are as wide in every row as they say", () => {
-    for (const picture of [...NEXUS_PICTURES, orbPicture(50, false)]) {
-      for (const row of picture.rows) expect(row.map((cells) => cells.text).join("").length).toBe(picture.columns);
-    }
+describe("what Claude Code says", () => {
+  test("its limits are the weekly and the five hour one", () => {
+    const readings = [{ kind: "five_hour", percentUsed: 20 }, { kind: "seven_day", percentUsed: 38, resetsAt: at(72) }, { kind: "spend_limit", percentUsed: 90 }];
+    expect(parseLimits(readings, NOW)).toEqual({ weekly: { left: 62, resetsAt: NOW + 72 * HOUR_MS }, fiveHour: { left: 80 } });
+    expect(parseLimits([], NOW)).toEqual({});
   });
 
-  test("the orb fills from below, keeps its figure faint where it is empty, and is red while the energy is low", () => {
-    const RIM = "#5fafff";
-    const [CURRENT, CORE, EMPTY, LOW] = ["#89c5ff", "#d2ecff", "#2f3f5c", ["#c84a35", "#ff8a6b"]] as const;
-    /** How many cells of the orb have one of these colors. */
-    const cellsOf = (energy: number, ...wanted: readonly string[]) =>
-      orbPicture(energy, false).rows.flat().reduce((sum, { text, color }) => sum + (color !== undefined && wanted.includes(color) ? text.length : 0), 0);
-    const energies = [100, 90, 50, 20, 19, 0];
-    const counts = (...wanted: readonly string[]) => energies.map((energy) => cellsOf(energy, ...wanted));
-    expect(counts(RIM, CURRENT, CORE, EMPTY, ...LOW)).toEqual([32, 32, 32, 32, 32, 32]);
-    expect(counts(EMPTY)).toEqual([0, 4, 16, 24, 24, 24]);
-    expect(counts(CORE)).toEqual([4, 4, 2, 0, 0, 0]);
-    expect(counts(...LOW)).toEqual([0, 0, 0, 0, 8, 8]);
-    expect(allColors(orbPicture(50, true)).has(EMPTY)).toBe(false);
-  });
-});
-
-describe("the texts", () => {
-  const text = (runs: readonly Run[]) => runs.map((run) => run.text).join("");
-  const limits = { weekly: { left: 62, resetsAt: NOW + 72 * HOUR_MS }, fiveHour: { left: 80 } };
-  const session = { model: "Opus 5.6", effort: "xhigh", energy: 50, limits, board: "ctrl+b a" };
-
-  test("a narrow status line loses the five hour limit, the time of the reset, the effort, the day, the weekly limit, the bar, the energy, the board, and never its width", () => {
-    const BOARD_NAME = "   ◉ OBSERVATORY  ctrl+b a ◉";
-    const seen: string[] = [];
-    for (let columns = 180; columns >= 18; columns -= 1) {
-      const line = text(statusRuns(session, columns, NOW));
-      expect(widthOf(line) <= columns).toBe(true);
-      if (seen[seen.length - 1] !== line) seen.push(line);
-    }
-    expect(seen).toEqual([
-      ...[
-        ` xhigh${BOARD_NAME}${ENERGY}   weekly limit 62% left, resets Fri ${clock(72)}   5 hour limit 80% left`,
-        ` xhigh${BOARD_NAME}${ENERGY}   weekly limit 62% left, resets Fri ${clock(72)}`,
-        ` xhigh${BOARD_NAME}${ENERGY}   weekly limit 62% left, resets Fri`,
-        `${BOARD_NAME}${ENERGY}   weekly limit 62% left, resets Fri`,
-        `${BOARD_NAME}${ENERGY}   weekly limit 62% left`,
-        `${BOARD_NAME}${ENERGY}`,
-        `${BOARD_NAME}   energy 50%`,
-      ].map((rest) => `${NAME}${rest}`),
-      `${NAME}${BOARD_NAME}`,
-      "◈ NEXUS  Opus 5.6",
-    ]);
-  });
-
-  test("the sign of a running turn outlasts every other part of a narrow line", () => {
-    for (let columns = 200; columns >= RUNNING.length; columns -= 1) {
-      const line = text(statusRuns({ ...session, isMarked: true }, columns, NOW));
-      expect(line).toContain(RUNNING);
-      expect(widthOf(line) <= columns).toBe(true);
-    }
-    expect(text(statusRuns({ ...session, isMarked: true }, 40, NOW))).toBe(`${NAME}   ${RUNNING}`);
-  });
-
-  test("energy and limits warn under 20 percent", () => {
-    const paints = (left: number) =>
-      statusRuns({ ...session, energy: left, limits: { weekly: { left }, fiveHour: { left } } }, 180, NOW)
-        .filter((run) => /[▰%]/.test(run.text))
-        .map((run) => run.paint);
-    expect(paints(20)).toEqual(["blue", "gold", "gold", "gold"]);
-    expect(paints(19)).toEqual(["red", "red", "red", "red"]);
-  });
-
-  test("a limit is what is left of it, and its reset a time, with the weekday when that is more than a day away", () => {
-    const reading = (percentUsed: number, resetsAt?: string) => parseLimits([{ kind: "seven_day", percentUsed, ...(resetsAt && { resetsAt }) }], NOW);
-    expect(reading(37.6)).toEqual({ weekly: { left: 62 } });
-    expect(reading(120, at(1))).toEqual({ weekly: { left: 0, resetsAt: NOW + HOUR_MS } });
-    expect(reading(50, "soon")).toEqual({ weekly: { left: 50 } });
-    expect(reading(50, at(0))).toEqual({});
-    expect([resetDay(NOW + 72 * HOUR_MS, NOW), resetDay(NOW + 24 * HOUR_MS, NOW)]).toEqual(["Fri", undefined]);
-    const soon = { ...session, limits: { weekly: { left: 62, resetsAt: NOW + 4 * HOUR_MS } }, board: undefined, effort: undefined };
-    expect(text(statusRuns(soon, 110, NOW))).toBe(`${UP_TO_ENERGY}   weekly limit 62% left, resets ${clock(4)}`);
-  });
-
-  test("energy ends where the chat compacts: the override's share of the window less its reserve, or the engine's own point", () => {
+  test("a chat compacts at the override's share of the window less its reserve, or at the engine's own point", () => {
     expect(compactionPoint(967_000, 1_000_000, "60")).toBe(588_000);
     expect(compactionPoint(167_000, 200_000, "60")).toBe(108_000);
     expect(compactionPoint(967_000, 1_000_000, "100")).toBe(967_000);
     for (const other of [undefined, "", "0", "-5", "120", "half"]) expect(compactionPoint(967_000, 1_000_000, other)).toBe(967_000);
-    expect(energyOf({ window: 200_000 })).toBe(100);
-    expect(energyOf({ tokens: 150_000, window: 200_000 })).toBe(25);
-    expect(energyOf({ tokens: 120_000, window: 200_000, compactsAt: 108_000 })).toBe(0);
-  });
-
-  const cardsOf = (...titles: string[]) => titles.map((title, index) => ({ id: `card ${index}`, title }));
-
-  test("the one row shows whole titles, then how many more there are, in the width", () => {
-    const cards = cardsOf("Drive sync tonight", "3 PRs to review", "a third thing");
-    expect(text(needsRow(cards, 80))).toBe("needs you 3   Drive sync tonight · 3 PRs to review · a third thing");
-    expect(text(needsRow(cards, 61))).toBe("needs you 3   Drive sync tonight · 3 PRs to review · +1 more");
-    expect(text(needsRow(cards, 45))).toBe("needs you 3   Drive sync tonight · +2 more");
-    expect(text(needsRow(cards, 35))).toBe("needs you 3   Drive sync⋯ · +2 more");
-    expect(text(needsRow(cards, 20))).toBe("needs you 3");
-  });
-
-  test("the list takes five rows at most and says how many more there are", () => {
-    const lines = (count: number, columns: number, rows = 9) =>
-      needsLines(cardsOf(...Array.from({ length: count }, (_, index) => `a question ${index + 1}`)), new Set(), columns, rows).map(text);
-    expect(lines(3, 30)).toEqual(["needs you 3", "a question 1 · a question 2", "a question 3"]);
-    expect(lines(4, 14)).toEqual(["needs you 4", "a question 1", "a question 2", "a question 3", "a question 4"]);
-    expect(lines(6, 14)).toEqual(["needs you 6", "a question 1", "a question 2", "a question 3", "+3 more"]);
-    expect(lines(9, 30).at(-1)).toBe("a question 7 · +2 more");
-    expect(lines(6, 14, 4)).toEqual(["needs you 6", "a question 1", "a question 2", "+4 more"]);
-  });
-
-  test("no row is wider than its room, whatever the titles", () => {
-    const cards = cardsOf("日本語の項目をここに書いてみるとどうなるか", "Drive sync tonight", "3 PRs to review", "a third thing");
-    for (let columns = 17; columns < 90; columns += 1) {
-      const rows = [needsRow(cards, columns), ...(columns < 24 ? [] : [alertRuns(cards, columns)]), ...needsLines(cards, new Set(["card 0"]), columns, 9)];
-      for (const each of rows) expect(widthOf(text(each)) <= columns).toBe(true);
-    }
-  });
-
-  test("nothing drawn is cut to an ellipsis that reads as a running turn", () => {
-    for (let columns = 17; columns < 40; columns += 1) {
-      const cards = cardsOf("Working group invite");
-      expect([needsRow(cards, columns), ...needsLines(cards, new Set(), columns, 9)].map(text).join("")).not.toContain("…");
-    }
-  });
-
-  test("what the scripts print is read, and what is not theirs is left out", () => {
-    expect(parseCounts("archons 6\nprobes -\nobservers x\n")).toEqual({ archons: 6 });
-    expect(parseCards("a\tone\n\nbroken\nb\ttwo\tand a tab\nc\t \na\tthree\n")).toEqual([
-      { id: "a 2", title: "three" },
-      { id: "b 1", title: "two\tand a tab" },
-      { id: "a 1", title: "one" },
-    ]);
-  });
-
-  test("the board is bold gold between two eyes, and its keys in the ordinary color", () => {
-    expect(statusRuns(session, 180, NOW).slice(4, 7)).toEqual([
-      { text: "◉ OBSERVATORY", paint: "gold", isBold: true },
-      { text: "  ctrl+b a ", paint: "plain" },
-      { text: "◉", paint: "gold", isBold: true },
-    ]);
-    expect(text(statusRuns({ ...session, board: undefined }, 180, NOW))).not.toContain("◉");
-  });
-
-  test("the keys of the board are the ones of its block: one pressed alone, or the one after the prefix herdr has", () => {
-    expect(boardKeys(HERDR_SETTINGS, true)).toBe("ctrl+s a");
-    expect(boardKeys(HERDR_SETTINGS.replace(/^prefix/m, "# prefix"), true)).toBe("ctrl+b a");
-    expect([true, false].map((isMac) => boardKeys(WITH_KEY_ALONE, isMac))).toEqual(["opt + a", "alt + a"]);
-    expect(boardKeys(WITH_KEY_ALONE.replace("alt+a", "f8"), true)).toBe("f8");
-    expect(boardKeys(HERDR_SETTINGS.replace("# >>> nexus board", "# >>> nexus sidebar"), true)).toBe(undefined);
-    expect(boardKeys("", true)).toBe(undefined);
   });
 
   test("the effort is the one the header has for the same model", () => {
@@ -791,7 +621,7 @@ describe("the texts", () => {
       "Sonnet 4",
       "other/model",
     ]);
-    expect(workingWord("Checking the notes")).toBe("Checking the notes");
+    expect(wordFor("Checking the notes")).toBe("Checking the notes");
     expect(paletteFor("auto", undefined)).toEqual(paletteFor("dark-ansi", "0;15"));
     expect(paletteFor("auto", "0;15")).toEqual(paletteFor("light", undefined));
     expect([400, 3999, 59_999, 64_000, 7_205_000].map(durationText)).toEqual(["0s", "3s", "59s", "1m 4s", "2h 0m 5s"]);
