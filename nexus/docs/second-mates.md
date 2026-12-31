@@ -119,6 +119,143 @@ A task's own workspace keeps its label and its place under the home.
 The rehearsal runs the two blocks against a stand-in for herdr (simulated test).
 The whole changeover was also run with real launches on herdr 0.9.5, in an isolated session with disposable homes: a second mate renamed before the primary and one after it, a launch in every state between, a restart of herdr, and the cleanup of tasks started under the old names (live test, 2026-12-30).
 
+## The sidebar
+
+With `config/nexus-sidebar` in the primary's home, herdr's sidebar shows the homes above and their tasks below:
+
+     spaces
+       (the Nexus, over twelve lines)
+     nexus         · probes 1, observers 0
+     archon-search · probes 2, observers 1
+     archon-guides · probes 0, observers 0
+     ───────────────────────────────────────
+     agents                           probes
+     Live tickets in the demo       · nexus
+     Search past 10,000 rows        · search
+       - Read the paging code
+       - Try the fix on a copy
+     Why the search is slow         · search
+     Footer on messages             · search
+
+- The upper list has the picture, the primary and every second mate, with the number of their open probes and observers.
+- The lower list has those probes and observers, each with its home: the stuck ones first, then the working ones, then the idle ones.
+- Under a task stand the agents it is running itself right now, by the description each was started with; of more than four, three and a number.
+  They come from the files Claude Code keeps beside its transcripts, so a task under another harness has none, and neither has one whose Claude Code uses another folder than the primary's.
+- A click on the picture opens a window that shows the Nexus large, with every second mate and its tasks around it.
+  A click on one of them there opens its window.
+- A click on `nexus` or a second mate opens its window at the tab last looked at, a click on a task that task's.
+- The color of a name is its state, for the primary, the second mates and the tasks alike:
+
+| Color | State | When |
+| --- | --- | --- |
+| Yellow | Working | Its agent is in a turn, or waits for a job of its own. |
+| Blue | Idle | Everything else: finished, waiting for something, or put aside. |
+| Red | Stuck | Its agent shows a question or a permission form, an open card says it needs the owner, its status is blocked or failed, or its agent is gone in the middle of its work. |
+
+- A task's name is the text in `state/nexus-names/<task>` of its home, or else the title of its backlog item without the ticket id.
+- herdr lists only panes with an agent below.
+  A task whose agent is gone therefore stands there indented, and a click on it opens its second mate, or the primary.
+- Any other workspace keeps its own name and stands after the second mates.
+  No workspace is renamed, and [the header](../bin/nexus_sidebar.py) says which record decides what.
+
+The window of the Nexus is a workspace named `nexus-base`, so give no other that name.
+It holds no agent and belongs to no task, so no cleanup, count or list of tasks takes it for one.
+Closed by hand, it is back within 30 seconds.
+
+Switch it on in the primary's home, with `HERDR_SETTINGS` set to herdr's settings file, usually `~/.config/herdr/config.toml`:
+
+<!-- rehearsed: sidebar-on -->
+```sh
+nexus/bin/nexus sidebar settings --apply "$HERDR_SETTINGS"
+echo off > config/herdr-presentation-spaces
+touch config/nexus-sidebar
+nexus/bin/nexus sidebar sync
+herdr server reload-config
+```
+
+In the settings file, set `sidebar_width` and `sidebar_max_width` under `[ui]` to 44, so that no line of the upper list is cut.
+
+The first command copies the file before it adds the rows, and refuses a file that has rows for the sidebar already.
+From then on a [mod for Claude Code](../../.agents/skills/nexus-sidebar/hooks/register.ts) in the primary's window syncs every 30 seconds, which also fills the sidebar again after a restart of the primary or of herdr.
+A session that was running before the mod arrived loads it at `/reload-plugins`.
+With another harness as the primary, run `nexus sidebar sync` when the sidebar should change.
+
+The second line has new tasks open in a tab of their home's window.
+A task with a window of its own leaves an empty line at the end of the upper list, and opening it scrolls the picture away.
+
+Then drag the line above herdr's lower list, `agents`, up to the last second mate, once.
+herdr keeps the place after a restart.
+
+Switch it off in the same home:
+
+<!-- rehearsed: sidebar-off -->
+```sh
+rm config/nexus-sidebar
+nexus/bin/nexus sidebar settings --remove "$HERDR_SETTINGS"
+herdr server reload-config
+nexus/bin/nexus sidebar clear
+```
+
+`config/herdr-presentation-spaces` is [Firstmate's setting](../../docs/configuration.md); without the file, new tasks get windows of their own again.
+
+- herdr puts a dim dot between two colors in one line, so the picture has some around the crystal.
+- The rows cannot tell whether a sync has run, so with the rows in place and nothing reported yet, the lines of the homes are empty and the lower list has none.
+  After a restart of herdr that lasts until the primary is started again.
+- The rows and Firstmate's own [project groups](../../docs/herdr-backend.md#project-groups) are two uses of one place: choose one.
+
+## The Observatory
+
+With `config/nexus-board` in the primary's home, the prefix and then `a`, or `alt+a` alone, open the Observatory, a board over the chat, and escape gives the chat back as it was:
+
+| Column | Holds |
+| --- | --- |
+| Gateway, next | Tasks that are free to start, or wait for another task or a date; the parked ones are counted, and `p` lists them |
+| Warping In, working | Every probe and observer at work, and for how long |
+| Hierarch, needs you | The [open cards](launcher.md#the-cards-and-the-four-columns), oldest first |
+| Khala, awaiting merge | Finished pull requests, and what each waits for |
+
+- The arrows or `h` `j` `k` `l` move, enter opens a card with its background, a number or the arrows choose an option, and enter sends the answer.
+  The mouse does the same.
+- `n` takes a new task in one line, with the home it goes to; tab shows one home after the other; `?` lists every key.
+- `a` acknowledges a card that came from a message.
+  Any other card needs an answer.
+- A column longer than the window scrolls with the chosen card and says how many more there are.
+
+The Observatory only talks to the primary.
+An answer, a new task or a "start now" is one line typed into the primary's chat, starting with `Observatory:`, and the primary acts on it as on anything its owner writes; [its header](../bin/nexus_board.py) lists the forms.
+The card stays, marked with the answer, until the primary closes it.
+
+- A line goes only into the pane in which the holder of the home's session lock runs, and only into an empty prompt.
+  While the prompt holds unsent text, the Observatory says so and keeps the answer; it is there again at the next opening, until it is sent or dropped with escape.
+- An answer to a card with a drafted text names that exact text by the start of its SHA-256, so a draft that changed afterwards can be told apart.
+- It reads the records again every ten seconds while it is open, and nothing of it runs while it is closed.
+- In a window lower than 40 rows the pictures of the header make room for the cards, and a narrow one shows fewer columns at a time.
+
+Switch it on in the primary's home, with `HERDR_SETTINGS` set as for [the sidebar](#the-sidebar):
+
+<!-- rehearsed: board-on -->
+```sh
+nexus/bin/nexus board settings --apply "$HERDR_SETTINGS"
+touch config/nexus-board
+herdr server reload-config
+```
+
+The first command copies the file before it adds the two keys, and refuses a file that uses one of them already.
+On a Mac, `alt` is the option key, and the terminal has to pass it on as alt.
+To take a newer version of the keys into the file, run the command with `--remove` and then with `--apply`.
+
+Switch it off in the same home:
+
+<!-- rehearsed: board-off -->
+```sh
+rm config/nexus-board
+nexus/bin/nexus board settings --remove "$HERDR_SETTINGS"
+herdr server reload-config
+rm -f state/nexus-board.json
+```
+
+herdr writes the word `popup` in the frame and leaves the sidebar beside the Observatory; it has no setting for either.
+
 ## Check each home
 
 For the whole installation, the check after every activation step reads all homes at once: the doctor's `secondmate <id>` lines, and the `home <id>` lines of the status report.
