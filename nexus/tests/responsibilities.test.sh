@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # nexus/tests/responsibilities.test.sh - nothing Nexus adds starts a review,
-# a validation pipeline run, a worker or a model.
+# a validation pipeline run or a worker, and no script starts a model.
 #
 # Run from the repository root: bash nexus/tests/responsibilities.test.sh
 # Offline. Prints one line per case and exits non-zero when any case fails.
 #
 # nexus/docs/responsibilities.md says the validation pipeline stays the only
-# reviewer and that Nexus adds no model call. This test holds the code to
-# that, by reading it and running none of it. It reads:
+# reviewer and that Nexus adds no model call but the message checks' own,
+# which messages.test.sh holds to reading. This test holds the code to that, by
+# reading it and running none of it. It reads:
 #   - every file under nexus/bin/ and nexus/hooks/;
 #   - the lines the working tree adds to upstream's shell scripts, against the
 #     original commit that nexus/tests/parity-lib.sh finds from history;
@@ -30,7 +31,10 @@
 # beyond that, by their own path and nothing wider (FLEET_GATE and
 # FLEET_CALLER below): the gate may run three of upstream's read-only views,
 # each with exactly the one argument listed for it, and the caller may run
-# ssh. Both stay held to every other rule, and so does every other file.
+# ssh. A third file, the message checks' command, may put its own check on the
+# watcher and take it off, with the two upstream commands for that and exactly
+# its own name (MESSAGES below). All three stay held to every other rule, and so
+# does every other file.
 # A command is found wherever the shell would run one: in a substitution, a
 # pipeline, a subshell, a condition, a loop, a case branch, a function body,
 # by path, as the default of ${NAME:-default}, and behind a command that runs
@@ -105,6 +109,8 @@ FLEET_GATE='nexus/bin/nexus-fleet-gate.sh'
 FLEET_GATE_READS='fm-inbox.sh:status fm-inbox.sh:ready fm-fleet-snapshot.sh:--contribution-input'
 FLEET_CALLER='nexus/bin/nexus-fleet.sh'
 FLEET_CALLER_REMOTE='ssh'
+MESSAGES='nexus/bin/nexus-messages.sh'
+MESSAGES_RUNS='fm-check-register.sh:nexus-messages fm-check-unregister.sh:nexus-messages'
 
 FAILURES=0
 ok() { printf 'ok - %s\n' "$1"; }
@@ -630,6 +636,7 @@ findings() {
     DIRECT="$DIRECT $program"
   done
   [ "$shown" != "$FLEET_GATE" ] || allowed="$allowed $FLEET_GATE_READS"
+  [ "$shown" != "$MESSAGES" ] || allowed="$allowed $MESSAGES_RUNS"
   while IFS=$'\t' read -r kind line what; do
     case $kind in
       flag)
@@ -1227,6 +1234,16 @@ gate_fixture_flagged | marks_as "what the fleet gate may run is flagged in any o
 gate_fixture_flagged | marks_as "and in the fleet view's caller" "$FLEET_CALLER"
 caller_fixture_flagged | marks_as "what the fleet view's caller may run is flagged in any other script" nexus/bin/nexus-status.sh
 caller_fixture_flagged | marks_as "and in the fleet gate" "$FLEET_GATE"
+
+marks_as "the message checks may put their own check on the watcher and take it off, and are flagged for anything else" "$MESSAGES" << 'FIXTURE'
+#!/usr/bin/env bash
+FM_STATE_OVERRIDE=$FM_HOME/state "$CODE/bin/fm-check-register.sh" nexus-messages > /dev/null
+"$CODE/bin/fm-check-unregister.sh" nexus-messages
+"$CODE/bin/fm-check-register.sh" another-check # flag
+"$CODE/bin/fm-check-register.sh" "$ID" # flag
+"$CODE/bin/fm-send.sh" fm-task hello # flag
+claude -p "sort my messages" # flag
+FIXTURE
 
 marks_as "a bounded runner's arguments are read as a command in every file" nexus/bin/nexus-status.sh << 'FIXTURE'
 #!/usr/bin/env bash

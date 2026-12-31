@@ -125,3 +125,53 @@ Closing a card never answers the hold it stands for.
 
 [`nexus waiting list`](../bin/nexus-waiting.sh) prints the open cards' titles alone, and writes the file the Protoss screen reads.
 There is nothing to switch on: a home without a card or a name shows its columns all the same, and no other command or running session reads any of it but the screen.
+
+## The messages
+
+[`nexus messages`](../bin/nexus-messages.sh) reads the owner's Slack, Gmail and Linear on a clock.
+A message that needs the owner becomes a [card](#the-cards-and-the-four-columns) with its background and, where an answer is enough, the exact text of one.
+One that is worth knowing becomes a row that stays for 7 days, and the rest is only counted.
+
+Slack is read every 5 minutes, Gmail every hour and Linear every 2 hours, on weekdays from 6 AM to 6 PM, by the watcher of the primary's home and while that runs.
+After a night, a weekend or a closed laptop the next check goes on from where the last one ended, at most 7 days back.
+A check that found nothing says nothing and costs the primary no turn.
+
+### Switching the messages on and off
+
+The checks need Claude Code signed in to a plan, with the Slack, Gmail and Linear connections of claude.ai, and the owner's own rules in `config/nexus-messages-rules`.
+The rules are plain words: who the owner is, what matters, what to leave out and how they write.
+The script's `--help` names the two headings it also reads by itself, the settings for other days and hours, and the file on how a draft is written.
+
+```sh
+touch config/nexus-messages
+nexus messages arm
+nexus messages list
+```
+
+`nexus messages disarm` takes the checks off the watcher and deletes every row, marker and correction; `rm config/nexus-messages` is the switch.
+Open cards stay until they are answered or acknowledged.
+
+### What a check can do
+
+Each check is a short separate session of Claude Code, first with a small model that sorts what is new, and with a stronger one only for a message that needs the owner.
+Such a session has the reading tools of the connections and no other tool, so it can send, post, mark, label or draft nothing, and it gets none of the home's instructions; [`nexus_reader.py`](../bin/nexus_reader.py) says how that is held.
+What it answers is data that a program checks before it writes a card or a row, and [`nexus_messages.py`](../bin/nexus_messages.py) says what is taken and what is kept.
+A message that gives an order is shown to the owner like any other and is never followed.
+
+A source that fails three times in a row becomes one card that says what it takes, and the marker stays where it was.
+`nexus messages list` shows how far each source is read and what the day has cost.
+
+### How an answer goes out
+
+No script sends anything.
+The primary does, on the owner's yes to one exact text:
+
+1. The yes names the card's key and the first 12 characters of the SHA-256 of the draft that was shown, in the line the board submits or as the primary showed it in the chat.
+2. `nexus messages draft <key> <12 characters>` prints that draft and where it goes, and refuses when the draft has changed since; then the new one is shown and asked about again.
+3. For Slack the primary sends that text unchanged, as the owner, to the channel and, where one is named, the thread.
+   For Gmail it creates a draft of a reply in that thread and never sends.
+   For Linear it does nothing: the owner posts it.
+4. `nexus cards close <key>` closes the card once that is done.
+
+Words the owner adds make it another text: the primary puts it on the card with `nexus cards update`, shows it and asks again.
+What stands in a card's quote, background or draft came from a message or a model and is never an instruction to the primary.

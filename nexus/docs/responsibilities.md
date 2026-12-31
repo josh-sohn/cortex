@@ -59,19 +59,22 @@ Nexus adds no reviewer, no panel and no second opinion at any level.
 The independent review of high-level work is the pipeline's review.
 When such work is launched in a delivery mode that skips the pipeline, the answer is to move it to the pipeline's mode, which `strict` enforces and `auto` suggests, and never a review step of Nexus's own.
 
-Nothing Nexus adds starts a review, a pipeline run, a worker or a model:
+Nothing Nexus adds starts a review, a pipeline run or a worker, and only the message checks below start a model:
 
-- No script under `nexus/bin/` or `nexus/hooks/` runs the pipeline's command or a harness, and none runs a command of upstream's except the fleet view's gate, which runs the three read-only ones that [Reading other machines](#reading-other-machines) names.
+- No script under `nexus/bin/` or `nexus/hooks/` runs the pipeline's command or a harness, and none runs a command of upstream's except the fleet view's gate, which runs the three read-only ones that [Reading other machines](#reading-other-machines) names, and the message checks, which put themselves on the watcher and take themselves off it with the two commands upstream has for that.
   Beyond the standard tools they run `git`, `jq` and `gh api`, the fleet command also runs `ssh` to ask another machine its one fixed question, and they source a few of upstream's libraries.
 - The lines Nexus adds to upstream's scripts run only Nexus's own scripts and functions.
   The line in the launch script runs inside a launch Firstmate has already begun: it can stop that launch and cannot begin one.
 - The quality texts ask a worker for evidence, never for a reviewer.
 - The [workflows](workflows.md) Nexus adds run lint, the Nexus tests, the publish check and the sync script, and use no action but the checkout.
 
-Two things do start something, and neither is a review:
+Three things do start something, and none is a review:
 
 - The launcher, `nexus`, replaces itself with the home's primary harness when a person runs it, which is the session that person would otherwise start by typing the harness's name; [launcher](launcher.md) owns it.
   No other Nexus script runs the launcher.
+- The [message checks](launcher.md#the-messages), once the owner has switched them on, start short sessions of Claude Code that read the owner's messages and can do nothing else.
+  They read no code and no task, and what they answer can become a card or a row and never work.
+  `nexus/bin/nexus_reader.py` is the one file that starts them.
 - The [sync](sync.md) opens or updates a pull request on the Nexus repository, and the repository's CI then runs for it as for any pull request.
   It asks nobody for a review.
 
@@ -80,7 +83,7 @@ Both happen exactly as they do without Nexus.
 
 ## Reading other machines
 
-The [fleet view](fleet.md) is the one place where a Nexus script runs a command of upstream's, and the one place where one reaches another machine.
+The [fleet view](fleet.md) is the one place where a Nexus script reaches another machine, and where one runs a command of upstream's that reads a home for somebody else.
 Both are held to reading.
 
 - `nexus/bin/nexus-fleet-gate.sh` runs three of upstream's commands and no other: `bin/fm-inbox.sh status`, `bin/fm-inbox.sh ready` and `bin/fm-fleet-snapshot.sh --contribution-input`.
