@@ -70,7 +70,7 @@ test_the_captures_show_every_drawing() {
 start|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 start|En taro Adun, Hierarch.
 idle|weekly limit 62% left, resets Sat
-idle|board ctrl+b a
+idle|Observatory ctrl+b a
 idle-cards| ▀▀▀▀▀    3 PRs to review · Drive sync tonight
 alert|needs you  Send it as a PDF?
 alert-inline|needs you  Send it as a PDF?
