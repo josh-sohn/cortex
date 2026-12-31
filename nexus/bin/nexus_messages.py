@@ -65,6 +65,7 @@ FAILURES_TO_TELL = 3
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 NEEDS, KNOW, OUT, ANSWERED = "needs", "know", "out", "answered"
 PLACES = (OUT, KNOW, NEEDS)
+ROW_FIELDS = {"key", "source", "at", "who", "where", "what", "link", "went", "until"}
 KEY = re.compile(r"(slack|gmail|linear)-[0-9a-f]{16}")
 
 SORTING = """You sort the new messages of one person, so that they see what needs them and are left alone with the rest. You can only read.
@@ -237,7 +238,7 @@ class Store:
 
     def rows(self, now):
         """The rows that are not too old, newest first."""
-        kept = [row for row in self.read("rows", []) if isinstance(row, dict) and row.get("until", "") > iso(now)]
+        kept = [row for row in self.read("rows", []) if isinstance(row, dict) and ROW_FIELDS <= set(row) and row["until"] > iso(now)]
         return sorted(kept, key=lambda row: row["at"], reverse=True)
 
     def write_rows(self, rows, open_keys=()):
@@ -519,8 +520,8 @@ class Messages:
                 self.cards.store({**card, "title": f"A message in {SOURCES[card['source'].split(':')[0]].title} needs you"})
 
     def close(self, key):
-        """Closes a card if it is open."""
-        with contextlib.suppress(Refused), open(os.devnull, "w", encoding="utf-8") as nowhere, contextlib.redirect_stdout(nowhere):
+        """Closes a card if it is open; it has no hold, so nothing is said about one."""
+        with contextlib.suppress(Refused):
             self.cards.close(key)
 
     def keep(self, found, reading, cards):
