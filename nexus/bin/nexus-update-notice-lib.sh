@@ -4,11 +4,15 @@
 # bin/fm-tool-update-check.sh sources it when this file exists. Without it,
 # that script is exactly upstream's.
 #
-# Opt-in per home. It takes effect only when the home has the presence flag
-# config/nexus-update-notice-dedupe (under FM_CONFIG_OVERRIDE when that is
-# set), the way Firstmate's own opt-in flags work. Without the flag, loading
-# stops before any hook is defined and the check stays exactly upstream's.
-# Deleting the flag turns the fix off again.
+# Opt-in per home, by one of two presence flags in the home's config folder
+# (under FM_CONFIG_OVERRIDE when that is set), the way Firstmate's own opt-in
+# flags work. Without either, loading stops before any hook is defined and the
+# check stays exactly upstream's. Deleting a flag turns its part off again.
+#   nexus-update-notice-dedupe   the repeat test, described from here on
+#   nexus-daily-updates          the switch of the daily updates, which install
+#                                the axi tools' new versions themselves: an
+#                                "update available" for one of those tools is
+#                                taken out of the report, and nothing else is
 #
 # Upstream decides whether a report is news by comparing its whole finding text
 # with the last report's. When a probe failure comes and goes, that text changes,
@@ -41,8 +45,9 @@
 #   nexus_notice_news            in the repeat decision; true when news
 #   nexus_notice_record          after upstream records a finished sweep
 #
-# It reads upstream's FINDINGS, RECORD and RECORD_REPORTED and writes none of
-# them. It is sourced, never run: --help prints this summary.
+# It reads upstream's FINDINGS, RECORD and RECORD_REPORTED. It writes only
+# FINDINGS, and only to take out the finding it was just given. It is sourced,
+# never run: --help prints this summary.
 #
 # Regression tests: nexus/tests/update-notice-repeat.test.sh.
 
@@ -56,6 +61,8 @@ Sourced by bin/fm-tool-update-check.sh when present; never run on its own.
 Active only in a home with the presence flag config/nexus-update-notice-dedupe.
 While an update is held, a report that changed only in its probe failure
 lines is not announced again. Its record is state/.tool-updates-nexus.
+In a home with config/nexus-daily-updates, which installs the axi tools' new
+versions itself, their "update available" is left out of the report.
 EOF
       exit 0
       ;;
@@ -66,9 +73,33 @@ EOF
   esac
 fi
 
-# Without the opt-in flag, loading stops here and the hooks stay inert.
+# The tools the daily updates install, while that switch is on.
+NEXUS_NOTICE_KEPT=
+# shellcheck source=nexus/bin/nexus-daily-updates-lib.sh
+if . "${BASH_SOURCE[0]%/*}/nexus-daily-updates-lib.sh" 2>/dev/null &&
+  nexus_daily_on "${FM_CONFIG_OVERRIDE:-${FM_HOME:-}/config}"; then
+  NEXUS_NOTICE_KEPT=$NEXUS_DAILY_TOOLS
+fi
+
+# nexus_notice_leave_out <finding>: takes the finding just added out of
+# upstream's list when it announces a version the daily updates install.
+nexus_notice_leave_out() {
+  case " $NEXUS_NOTICE_KEPT " in *" ${1%% *} "*) ;; *) return 1 ;; esac
+  case "$1" in "${1%% *} update available"*) ;; *) return 1 ;; esac
+  FINDINGS=${FINDINGS%"$1"}
+  FINDINGS=${FINDINGS%"; "}
+}
+
+# Without the repeat test's flag, loading stops here: the hooks stay inert, or
+# do nothing but leave out what the daily updates install.
 NEXUS_NOTICE_FLAG="${FM_CONFIG_OVERRIDE:-${FM_HOME:-}/config}/nexus-update-notice-dedupe"
-[ -e "$NEXUS_NOTICE_FLAG" ] || return 1
+if [ ! -e "$NEXUS_NOTICE_FLAG" ]; then
+  [ -n "$NEXUS_NOTICE_KEPT" ] || return 1
+  nexus_notice_emit() { nexus_notice_leave_out "$1" || true; }
+  nexus_notice_news() { return 0; }
+  nexus_notice_record() { return 0; }
+  return 0
+fi
 
 NEXUS_NOTICE_SCHEMA=nexus-tool-updates-v1
 NEXUS_NOTICE_RECORD=${RECORD:+$RECORD-nexus}
@@ -96,6 +127,7 @@ nexus_notice_failure_line() {
 
 # Hook: called by emit() with the finding exactly as upstream flattened it.
 nexus_notice_emit() {
+  ! nexus_notice_leave_out "$1" || return 0
   if nexus_notice_failure_line "$1"; then
     NEXUS_NOTICE_FAILED="$NEXUS_NOTICE_FAILED$1"$'\n'
   else

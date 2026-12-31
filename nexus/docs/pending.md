@@ -43,8 +43,9 @@ Each row is one step of [installation and activation](activation.md), which has 
 | Action | Before a home leaves `off`: the text paths of each project that keeps behavior in text go into the private folder's `quality-rules`, and whoever writes that home's task instructions knows the `Quality:` line every ship launch then needs. | 5 |
 | Decision | Which switches each home gets. Two of them may share a home only on code that carries the change the switch command checks for. | 6 |
 | Action | The switch command's dry run for one home, then its apply, on the owner's word for that home. | 6 |
-| Decision | Turning the two daily sync checks on. | 7 |
+| Decision | Turning the two daily sync workflows on, for an installation whose primary home does not check by itself. | 7 |
 | Decision | Whether the validation pipeline gets path-scoped review instructions, and who answers the runs they stop. | 8 |
+| Decision | Turning the daily updates on in the primary home, which then opens the sync pull requests under its owner's sign-in and installs new versions of the axi tools. | 9 |
 | Check | After every step: the doctor and the status report, and the watching the step names for the one home that went first. | Each step |
 
 Firstmate's own per-home settings are outside this list, but activation is a natural moment to decide them; its configuration reference owns them.
@@ -73,7 +74,8 @@ The first real run is the test, so read the result then and correct the page if 
 | The updater restarts running second mates and each picks its work up again. | Upstream's own procedure; the rehearsal has no live session (untested here). | The first update with second mates running. | [Cutover](cutover.md#what-the-rehearsal-shows-and-what-it-cannot) |
 | Renaming the herdr workspaces of a running installation loses no session. | Real herdr and real launches in an isolated session, with disposable homes and a sleeping shell for the agent (live test). | The first home renamed on a real installation. | [Second-mate migration](second-mates.md#the-names-herdr-shows) |
 | A second-mate home on another machine follows an update. | Not rehearsed (untested). | The first such home. | [Second-mate migration](second-mates.md#a-home-on-another-machine) |
-| The hosted repository accepts the workflows, opens the two pull requests and runs their checks read-only after one approval. | Offline tests against stand-ins and GitHub's documentation (simulated test, static inspection). | The first runs by hand. | [Workflows](workflows.md#three-behaviors-only-a-live-run-can-show) |
+| The hosted repository opens the two pull requests, and runs the checks at once for one a primary home opened and after one approval for one a workflow opened. | It accepts the workflows and their permissions, and refused the first request (live test); the corrected request is tested against stand-ins (simulated test). | The first run of a home's daily updates, or of the Firstmate workflow, when the original has something new. | [Workflows](workflows.md#what-the-first-runs-showed) |
+| Every kind of Claude Code plugin is compared rightly. | The format of its lists, seen for a plugin with a version and one pinned to a commit (live test); the comparison, against such lists (simulated test). | The first newer version of an installed plugin. | [Daily updates](daily-updates.md) |
 | The rule on `main` stops a fork sync from moving it. | GitHub's documentation (untested). | Reading the rule on the repository. | [Workflows](workflows.md#set-up-once-after-publication) |
 | Every line of the status report reads GitHub's real answers. | Stand-in answers that follow GitHub's documentation (simulated test). | The first report after publication. | [Status](status.md#tests) |
 | The review instructions load in the pipeline's shared settings and stop the runs they should. | A trial in a separate instance of the pipeline, at one version (live test, on a throwaway repository). | The first real runs after step 8. | [Activation](activation.md#step-8-optional-review-instructions-for-the-validation-pipeline) |

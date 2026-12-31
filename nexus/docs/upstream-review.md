@@ -6,7 +6,8 @@ The blocks that act on the hosted repository are not rehearsed and say so.
 
 Nexus follows two upstreams, the original Firstmate and pstack, and each reports its changes as one pull request on the Nexus repository.
 This page is what a person does with such a pull request, step by step.
-[Sync](sync.md) owns what the two reports hold and guarantee, and [workflows](workflows.md) owns what the hosted repository does with a pull request's checks; nothing is merged by automation.
+[Sync](sync.md) owns what the two reports hold and guarantee, and [workflows](workflows.md) owns what the hosted repository does with a pull request's checks; no script or workflow merges anything.
+In a home with the [daily updates](daily-updates.md) on, the pull request is opened from that home and its state arrives as a notification; when that says the update is ready, its checks have already passed on the commit it names, and steps 2, 5 and 6 are what is left.
 
 Work in a development copy of the Nexus repository whose `origin` is that repository, never in a home.
 Set `ORIGINAL_URL` to the original's address: `nexus/provenance/firstmate.json` names the repository as `host/owner/repo`, which git fetches as `https://host/owner/repo.git`, and its branch, `main`.
@@ -43,7 +44,8 @@ Read the pull request's commits and its changed files, and these first:
 
 ### 3. Ask for the checks
 
-The checks of a pull request that a workflow opened wait for a person to approve them, and upstream's full suite runs on a pull request from another repository only once it carries the label `full-ci`; [workflows](workflows.md#checks-on-the-sync-pull-request) has the expected sequence.
+The checks of a pull request that a primary home opened under its owner's sign-in run by themselves and in full, so this step is for one that a workflow opened.
+Its checks wait for a person to approve them, and upstream's full suite runs on a pull request from another repository only once it carries the label `full-ci`; [workflows](workflows.md#checks-on-the-sync-pull-request) has the expected sequence.
 
 Ask for the full checks on every pull request from the original that you mean to merge: without the label upstream's `Full suite` job fails, and the quick jobs alone do not exercise what the merge brings in.
 Read the workflow changes of step 2 first, because the checks run the pull request's code.
@@ -57,7 +59,7 @@ gh pr edit "$PR_URL" --add-label full-ci
 ```
 
 Not rehearsed: it changes the pull request on the hosted repository.
-The evidence is `nexus/tests/workflows.test.sh` (simulated and static inspection); what GitHub does with the label and the approval is untested until the first live run.
+The evidence is `nexus/tests/workflows.test.sh` (simulated and static inspection); what GitHub does with the label and the approval on such a pull request is untested until one exists.
 
 ### 4. Merge it locally and run the tests
 

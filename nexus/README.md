@@ -37,7 +37,9 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | Script | Reached as |
 | --- | --- |
 | [`bin/nexus`](bin/nexus) | `nexus`: the launcher |
+| [`bin/nexus-axi-update.sh`](bin/nexus-axi-update.sh) | `nexus axi-update`; run by the daily updates |
 | [`bin/nexus-cards.sh`](bin/nexus-cards.sh) | `nexus cards` |
+| [`bin/nexus-daily-updates.sh`](bin/nexus-daily-updates.sh) | `nexus daily-updates`; its `check` is run by the watcher |
 | [`bin/nexus-doctor.sh`](bin/nexus-doctor.sh) | `nexus doctor` |
 | [`bin/nexus-fleet.sh`](bin/nexus-fleet.sh) | `nexus fleet` |
 | [`bin/nexus-fleet-gate.sh`](bin/nexus-fleet-gate.sh) | `nexus fleet-gate`; run by the SSH server as the forced command of the key another machine reads this one with |
@@ -53,6 +55,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-cards-lib.sh`](bin/nexus-cards-lib.sh) | sourced by the cards and waiting commands, and asked by their Python modules |
 | [`bin/nexus_cards.py`](bin/nexus_cards.py) | run by the cards and waiting commands: the cards and what is done with them |
 | [`bin/nexus_columns.py`](bin/nexus_columns.py) | imported by `bin/nexus_cards.py`: what is next, working and awaiting merge, over every home |
+| [`bin/nexus-daily-updates-lib.sh`](bin/nexus-daily-updates-lib.sh) | sourced by the daily updates, the axi update, the status command and the update notice fix |
 | [`bin/nexus-error-pause-lib.sh`](bin/nexus-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
 | [`bin/nexus-fleet-lib.sh`](bin/nexus-fleet-lib.sh) | sourced by the fleet and status commands, which read the machine list |
 | [`bin/nexus-herdr-labels-lib.sh`](bin/nexus-herdr-labels-lib.sh) | sourced by `bin/backends/herdr.sh` and the command that renames a workspace |
@@ -92,7 +95,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 
 - [`IP1`](integration-points/IP1): the line in `bin/fm-spawn.sh` that runs the launch hook before the launch file is rendered; see [launch hook](docs/spawn-hook.md).
 - [`IP2`](integration-points/IP2): the identity section at the end of `AGENTS.md`; [compatibility](docs/compatibility.md#the-identity-section-in-agentsmd) says how to keep it intact through an upstream merge.
-- [`IP5`](integration-points/IP5): the hooks in `bin/fm-tool-update-check.sh` that load the update notice repeat fix; see [update notice](docs/update-notice.md).
+- [`IP5`](integration-points/IP5): the hooks in `bin/fm-tool-update-check.sh` that load the update notice repeat fix and leave out the axi tools the daily updates keep; see [update notice](docs/update-notice.md).
 - [`IP6`](integration-points/IP6): the hook in `bin/fm-claude-stop-autoarm.sh` that loads the error pause; see [error pause](docs/error-pause.md).
 - [`IP7`](integration-points/IP7): the block of Nexus prose files at the top of the surfaces list in `docs/documentation-audiences.json`, upstream's documentation inventory; [`tests/documentation-inventory.test.sh`](tests/documentation-inventory.test.sh) checks it.
 - [`IP8`](integration-points/IP8): the hook in `bin/backends/herdr.sh` that gives the homes' and tasks' herdr workspaces their Nexus names; see [the names herdr shows](docs/second-mates.md#the-names-herdr-shows).
@@ -116,6 +119,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`docs/compatibility.md`](docs/compatibility.md): every identifier that keeps the Firstmate name, and why.
 - [`docs/configuration.md`](docs/configuration.md): every setting Nexus reads, its default, what it may hold and what removing it does.
 - [`docs/cutover.md`](docs/cutover.md): moving an installation onto Nexus, and back.
+- [`docs/daily-updates.md`](docs/daily-updates.md): the daily check for what is new in the original, pstack, the axi tools and the plugins, what each notification asks for, and how each tool is updated; [`docs/watched-tools.example.json`](docs/watched-tools.example.json) is the list of watched tools a new home starts from.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
 - [`docs/fleet.md`](docs/fleet.md): `nexus fleet status`, the read-only view of several machines, and the setup on each.
 - [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and how it is known.

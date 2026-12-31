@@ -18,7 +18,8 @@ The variable `NEXUS_SYNC_FIRSTMATE_RECORD` names another Firstmate record to rea
 
 ## Where it runs
 
-It runs in a full clone of the Nexus repository, normally the scheduled workflow's checkout, and compares against that clone's local branch named by `nexus.branch`.
+It runs in a full clone of the Nexus repository, a primary home's under the [daily updates](daily-updates.md) or the scheduled workflow's checkout, and compares against that clone's local branch named by `nexus.branch`.
+With `--fresh`, as the daily updates run it, it fetches that branch by address into a temporary ref and compares against that, because a home's own branch is only as new as its last update.
 A shallow clone is refused, because the comparison needs the whole history.
 The clone's working tree, index, branches and configuration are never changed.
 The run writes only new git objects and temporary refs under `refs/nexus-sync/` there, and removes the refs when it ends.
@@ -36,6 +37,7 @@ It fetches the original's branch by address into a temporary ref and compares it
 4. It writes the report into the body of the one sync pull request on the Nexus repository, whose base is Nexus's branch and whose head is `<original owner>:<original branch>`.
    It opens that pull request when there is none, rewrites the body when the body's marker names an older upstream commit, and otherwise leaves it alone.
    Two or more such open pull requests are refused, so a person closes the extra ones.
+   The request says that maintainers may not edit its head: GitHub takes a missing word on that as a yes, and refuses a yes from anyone who cannot push to the original.
 
 It pushes nothing and merges nothing.
 Because the head is the original's branch itself, GitHub moves the pull request along as upstream moves.
@@ -133,7 +135,7 @@ Without the variable, or with it empty, no file is written.
 | 2 | Usage error. |
 
 Inputs that cannot be used include a malformed record, a shallow clone, a tracked directory missing upstream, and two open sync pull requests.
-A failure prints one line on stderr, `nexus-sync <subcommand>: <what failed>`, and leaves the clone, the Nexus repository and its pull requests as they were.
+A failure prints one line on stderr, `nexus-sync <subcommand>: <what failed>`, with every reason GitHub's answer lists when GitHub refused, and leaves the clone, the Nexus repository and its pull requests as they were.
 There is no lock and no state between runs other than the Nexus repository itself, so a failed run never blocks the next one or the other subcommand.
 
 ## Reviewing an update
@@ -173,4 +175,4 @@ To drop a proposal, close its pull request and delete the branch; the next detec
 
 `bash nexus/tests/sync.test.sh` runs the sync cases on disposable repositories that stand in for the original, the Nexus repository and the pstack parent, with `gh` replaced by a recorder.
 Each case is labelled automated or simulated in its output line.
-Whether GitHub accepts these requests from the fork's workflow token is checked only by a live run after publication.
+What the first runs on GitHub showed, and what is still untested there, is in [workflows](workflows.md#what-the-first-runs-showed).

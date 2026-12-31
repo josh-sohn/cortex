@@ -30,7 +30,8 @@ It verifies:
 - the primary's commit is the last fetched Nexus branch or an ancestor of it, so the next update can fast-forward it, which catches a Nexus branch that went backwards or was replaced, as a forced fork sync would do;
 - the three local git settings that keep a plain `git pull` on Nexus: `branch.main.remote nexus`, `branch.main.merge refs/heads/main` and `pull.ff only`;
 - every registered second-mate home is at the primary's commit;
-- every integration point under `nexus/integration-points/` still finds its marker text in its upstream file.
+- every integration point under `nexus/integration-points/` still finds its marker text in its upstream file;
+- every tool in the home's `config/watched-tools.json` names where its newest version is published, without which [its updates are never reported](daily-updates.md#the-list-of-watched-tools); this one is a `skip` when it is not so, since it stands in the way of no update.
 
 In a [clone of the Nexus repository](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) there is no settings file and no remote `nexus`: the same checks read `origin` instead, and `pull.ff`, which the cutover sets, is skipped while it is unset.
 

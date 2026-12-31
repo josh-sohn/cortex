@@ -587,6 +587,51 @@ expect "the proposal is still read from GitHub" starts "$(line 'pstack sync requ
 expect "Firstmate lines unaffected" starts "$(line 'firstmate integrated')" "${MERGE_BASE:0:12}"
 finish simulated "a pstack record with a bad hash: one clear line naming the field, GitHub lines still read, exit 1"
 
+# A home that makes the daily checks itself: its own record in the place of the
+# two workflows, and three more lines.
+new_world daily
+mkdir -p "$W/home/config"
+touch "$W/home/config/nexus-daily-updates"
+github_online
+run
+expect "exit 0" status_is 0
+expect "the switch without its check" equal "$(line 'firstmate schedule')" \
+  "off: config/nexus-daily-updates is there, but the watcher's check is not: nexus daily-updates on; GitHub's workflow is on as well, and a pull request it opens has its checks held for approval: gh variable delete NEXUS_SYNC --repo example/nexus"
+expect "nothing checked yet" equal "$(line 'firstmate last check')" "none: this home has not checked it yet"
+expect "the workflows are not asked about" equal "$(grep -c actions/workflows "$W/gh/calls")" 0
+touch "$W/home/state/nexus-daily.check.sh" "$W/home/state/nexus-daily.check-trust"
+run --offline
+expect "registered, waiting for the first run" equal "$(line 'pstack schedule')" "on: this home checks it at the next round of its watcher"
+now=$(date +%s)
+jq -n --argjson now "$now" '{schema: 1, parts: {
+  firstmate: {at: ($now - 60), again: 86400, state: "news", key: "k", text: "the update is ready", since: ($now - 60)},
+  pstack: {at: ($now - 200000), again: 3600, state: "error", key: "", text: "cannot fetch it", since: ($now - 300000)},
+  tools: {at: $now, again: 86400, state: "quiet", key: "", text: "gh-axi 1.0.0 | tasks-axi 2.0.0", since: $now},
+  plugins: {at: $now, again: 1800, state: "waiting", key: "", text: "soon", since: $now}}}' >"$W/home/state/.nexus-daily.json"
+echo '{}' >"$W/home/config/watched-tools.json"
+printf 'fm-tool-updates-v1\nepoch=1\nreported=herdr update available: installed 1.0.0, published 1.1.0\n' >"$W/home/state/.tool-updates"
+at() { jq -rn --argjson t "$1" '$t | todate'; }
+run --offline
+expect "what the last check found, in the notification's words" equal "$(line 'firstmate last check')" \
+  "needs attention, by this home at $(at $((now - 60))): the update is ready"
+expect "no failure" equal "$(line 'firstmate failed checks')" "none since the last success"
+expect "checked each day" equal "$(line 'firstmate schedule')" "on: this home checks it each day, last at $(at $((now - 60)))"
+expect "a check that fails" equal "$(line 'pstack last check')" "not checked, by this home at $(at $((now - 200000))): cannot fetch it"
+expect "since when" equal "$(line 'pstack failed checks')" "every check since $(at $((now - 300000)))"
+expect "none for two days" starts "$(line 'pstack schedule')" "late: this home checked it last at $(at $((now - 200000)))"
+expect "the axi tools" equal "$(line 'axi tools')" "nothing to do, by this home at $(at "$now"): gh-axi 1.0.0 | tasks-axi 2.0.0"
+expect "the plugins" starts "$(line plugins)" "waiting, by this home at "
+expect "the watched tools" equal "$(line 'watched tools')" "herdr update available: installed 1.0.0, published 1.1.0"
+expect "the three lines follow pstack's" equal "$(printf '%s\n' "$OUT" | sed -n '/^pstack schedule: /,/^workers: /s/^\([a-z ]*\): .*/\1/p' | tr '\n' ',')" \
+  "pstack schedule,axi tools,plugins,watched tools,workers,"
+echo 'not json' >"$W/home/state/.nexus-daily.json"
+run --offline
+expect "a damaged record reads as none" equal "$(line 'axi tools')" "none: this home has not checked it yet"
+rm "$W/home/config/nexus-daily-updates"
+run --offline
+expect "without the switch, every label and no more" labels_in_order
+finish "automated, simulated GitHub" "a home with the daily updates on: its own checks in the place of the workflows, the axi tools, the plugins and the watched tools"
+
 # 6. A run changes nothing: refs, HEAD, settings, every file, and its own scratch folder.
 snapshot() {
   local d

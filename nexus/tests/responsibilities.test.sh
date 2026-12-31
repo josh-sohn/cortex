@@ -18,8 +18,9 @@
 #   - the validation pipeline's command, or a harness command upstream starts a
 #     session with, which includes this repository's own launcher (PIPELINE and
 #     HARNESSES below);
-#   - any of upstream's fm-*.sh commands, since those are what launch, promote,
-#     relaunch and steer a worker; a library a script sources is not a command;
+#   - any of upstream's fm-*.sh commands but the two in UPSTREAM_COMMANDS below,
+#     since the others are what launch, promote, relaunch and steer a worker; a
+#     library a script sources is not a command;
 #   - a forge tool other than gh, or gh with anything but `gh api`, or a
 #     `gh api` request that asks for a review or starts a run;
 #   - a program that can reach a model or a review service without git or gh
@@ -86,8 +87,9 @@ DIRECT='curl wget nc python python3 node'
 SHELLS='bash sh zsh dash ksh $BASH ${BASH} ssh'
 WRAPPERS="exec command builtin env nohup timeout gtimeout xargs nice sudo doas setsid eval trap find $SHELLS"
 WRAPPERS="$WRAPPERS tmux herdr herdr-core zellij cmux orca rex paseo tern hc"
-# Upstream fm-*.sh commands a Nexus script may run: none.
-UPSTREAM_COMMANDS=''
+# Upstream fm-*.sh commands a Nexus script may run: the two that bind a watcher
+# check to its bytes and take it away again, which start nothing.
+UPSTREAM_COMMANDS='fm-check-register.sh fm-check-unregister.sh'
 # Upstream fm-*.sh commands a Nexus workflow may run: the two tool installers.
 WORKFLOW_UPSTREAM_COMMANDS='fm-install-shellcheck.sh fm-install-actionlint.sh'
 # Actions a Nexus workflow may use.

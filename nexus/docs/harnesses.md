@@ -33,6 +33,7 @@ A cell may add one word after its label.
 | `fleet` | [`bin/nexus-fleet.sh`](../bin/nexus-fleet.sh), [`bin/nexus-fleet-lib.sh`](../bin/nexus-fleet-lib.sh), the private layer's `machines` file | A person runs it: it reads the machine list, asks each listed machine one fixed read-only question, over `ssh` or directly for the machine itself, and prints a digest, with no harness in the path and no session started or woken | automated test | automated test | automated test | [`tests/fleet.test.sh`](../tests/fleet.test.sh) |
 | `fleet-gate` | [`bin/nexus-fleet-gate.sh`](../bin/nexus-fleet-gate.sh), the switch `config/nexus-fleet-text` | An SSH server runs it as a key's forced command: it serves one fixed request for one home, runs three of upstream's read-only views and refuses everything else, whatever harness that home's sessions use | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/fleet.test.sh`](../tests/fleet.test.sh) |
 | `sync` | [`bin/nexus-sync.sh`](../bin/nexus-sync.sh), [`bin/nexus-provenance-lib.sh`](../bin/nexus-provenance-lib.sh) | It compares upstream with Nexus through git and `gh api`, in a workflow or by hand | automated test | automated test | automated test | [`tests/sync.test.sh`](../tests/sync.test.sh), [`tests/provenance-lib.test.sh`](../tests/provenance-lib.test.sh) |
+| `daily-updates` | [`bin/nexus-daily-updates.sh`](../bin/nexus-daily-updates.sh), [`bin/nexus-daily-updates-lib.sh`](../bin/nexus-daily-updates-lib.sh), [`bin/nexus-axi-update.sh`](../bin/nexus-axi-update.sh), the switch `config/nexus-daily-updates` | The watcher's registered check starts the day's work in the background and returns, whichever harness started that watcher; it reads Claude Code's lists of plugins as files and starts no harness | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/daily-updates.test.sh`](../tests/daily-updates.test.sh), [`tests/axi-update.test.sh`](../tests/axi-update.test.sh) |
 | `workflows` | [`nexus-ci.yml`](../../.github/workflows/nexus-ci.yml), [`nexus-sync-firstmate.yml`](../../.github/workflows/nexus-sync-firstmate.yml), [`nexus-sync-pstack.yml`](../../.github/workflows/nexus-sync-pstack.yml) | They run on the hosting service's runners, on a push, a pull request, a schedule or by hand, and never inside a session | automated test | automated test | automated test | [`tests/workflows.test.sh`](../tests/workflows.test.sh) |
 | `publish-check` | [`bin/nexus-publish-check.sh`](../bin/nexus-publish-check.sh), [`hooks/pre-push`](../hooks/pre-push) | Where the hook is installed, git runs it on a push, and the check refuses private paths, links, words and secrets, whichever harness made the commits | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/publish-check.test.sh`](../tests/publish-check.test.sh) |
 | `private-layer` | [`bin/nexus-private.sh`](../bin/nexus-private.sh) with its `link`, `verify` and `switches` subcommands, [`bin/nexus-private-lib.sh`](../bin/nexus-private-lib.sh), the setting `config/nexus-private` | The pointer and the home's id are read one way by every script, the skill links are made and verified by a script, and a home's switches are created by a script that refuses any that home's code does not read | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/private-layer.test.sh`](../tests/private-layer.test.sh), [`tests/private-pointer.test.sh`](../tests/private-pointer.test.sh), [`tests/switches.test.sh`](../tests/switches.test.sh) |
@@ -63,7 +64,7 @@ Six things to know when reading it.
   A template only builds the command that a fake terminal is handed, so no harness runs, and the hook is not told which harness is launching; what each harness then does with the file is under [Worker instruction delivery](#worker-instruction-delivery).
 - The two fleet rows are tested against a stand-in for `ssh` and for the server on the far machine, so no machine was reached for them.
   [Fleet](fleet.md#what-a-real-two-machine-trial-has-to-show) lists what a real connection still has to show, and none of it depends on a harness.
-- The `status`, `sync` and `workflows` rows are tested against a stand-in for the hosting service, and nothing of them has run there.
+- The `status`, `sync`, `daily-updates` and `workflows` rows are tested against a stand-in for the hosting service; [workflows](workflows.md#what-the-first-runs-showed) lists what has run there.
   [Status](status.md#tests), [sync](sync.md#tests) and [workflows](workflows.md#what-is-checked-and-how) say which of their cases are simulated or only read from the files.
 - The error pause's hand-back cases run upstream's real supervision host and hand-back owner at a reduced time scale, against a stand-in session and pane, which is why they count as a `simulated test`.
 
@@ -75,9 +76,9 @@ The sections below say what upstream's adapter does on each harness; all of that
 | Point | What Nexus adds or changes | Claude Code | Pi | Codex CLI | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | `stop-hooks` | One opt-in line in the script Claude Code's Stop and StopFailure hooks run, and nothing in Pi's extensions or Codex's hook file | simulated test, enforced | static inspection, absent | static inspection, absent | [`tests/error-pause.test.sh`](../tests/error-pause.test.sh), [Stop hooks](#stop-hooks) |
-| `background-execution` | Nothing: no Nexus script repeats on a timer or leaves a job running, and the one wait Nexus adds, the fleet view's read of a machine, is started by a person and ended at a bound | static inspection, absent | static inspection, absent | static inspection, absent | [Background polling](#background-polling) |
+| `background-execution` | One job, in a home with the daily updates: the watcher's check starts it when a day has passed, it outlives the check and ends by itself, and it starts no session; the one other wait Nexus adds, the fleet view's read of a machine, is started by a person and ended at a bound | static inspection, absent | static inspection, absent | static inspection, absent | [Background polling](#background-polling) |
 | `watcher-re-arming` | Nothing new re-arms the watcher, and on Claude Code the error pause lengthens a wait the hook already makes and still delivers what it held | simulated test, enforced | static inspection, absent | static inspection, absent | [`tests/error-pause.test.sh`](../tests/error-pause.test.sh), [Watcher re-arming](#watcher-re-arming) |
-| `native-event-delivery` | No new channel and no polling: the update notice still arrives as upstream's own check notification | static inspection, absent | static inspection, absent | static inspection, absent | [Native event delivery](#native-event-delivery) |
+| `native-event-delivery` | No new channel: the update notice and the daily updates arrive as upstream's own check notification | static inspection, absent | static inspection, absent | static inspection, absent | [Native event delivery](#native-event-delivery) |
 | `turn-completion` | Nothing: the lines Nexus adds to upstream's files touch no turn-end wiring | static inspection, absent | static inspection, absent | static inspection, absent | [Turn completion](#turn-completion) |
 | `session-ownership` | The launcher puts no process of its own between the shell and the harness, so the session lock is owned as if the harness had been typed by hand | simulated test, enforced | simulated test, enforced | simulated test, enforced | [`tests/launcher.test.sh`](../tests/launcher.test.sh), [Session ownership](#session-ownership) |
 | `context-management` | Seven lines in the always-loaded `AGENTS.md`, one section in a ship worker's instructions when the quality layer is on, and one more skill in the listing | static inspection | static inspection | static inspection | [Context management](#context-management) |
@@ -102,7 +103,7 @@ Nexus adds one line to the script behind Claude Code's auto-arm, described under
 - Codex CLI: by default nothing runs in the background, and the model runs a bounded foreground command again and again; the opt-in native park waits in a hook instead.
 - [`watcher-continuity.md`](../../docs/watcher-continuity.md#ownership) and the [Codex park setting](../../docs/configuration.md#codex-native-stop-park-configcodex-stop-park) own these.
 
-Nexus adds none; [Background polling](#background-polling) says how that was checked.
+Nexus adds one, the daily updates' run, and only in a home that switched it on; [Background polling](#background-polling) says how the rest was checked.
 
 ### Watcher re-arming
 
@@ -122,6 +123,7 @@ On Claude Code the error pause sets how long an error-ended continuation waits b
 
 Nexus adds no channel.
 The one notification it changes is the tool update notice, which stays upstream's check notification and, with the switch on, is repeated less often.
+The daily updates report through a check registered as upstream registers any custom check.
 The fleet view is not a channel into a session: it prints its digest to the terminal of the person who ran it and writes into no session, on that machine or on another.
 
 ### Turn completion
@@ -280,19 +282,21 @@ What changes with the primary beyond that is upstream's: its supervision protoco
 
 ## Background polling
 
-Nexus adds no background polling on any harness.
+Nexus adds no background polling of its own on any harness.
 
-- No script under `nexus/bin/` or `nexus/hooks/` calls a wait, repeats on a timer, puts a command in the background or installs a scheduled job; this commit was searched for each.
+- One script puts a command in the background: the [daily updates](daily-updates.md), in a home that switched them on.
+  The watcher's round of checks, which upstream already makes, asks a local file whether a day has passed, and only then a run is started; every step of it has a bound, and it ends by itself.
+- No other script under `nexus/bin/` or `nexus/hooks/` calls a wait, repeats on a timer, puts a command in the background or installs a scheduled job; this commit was searched for each.
   Every loop in them ends with its input: the lines of a file, the arguments, or a count.
 - The update notice fix runs inside a sweep the watcher already makes.
 - The error pause changes the length of a wait that upstream's hook already makes, inside a hook run that already exists.
 - The fleet view reads each listed machine once when a person runs `nexus fleet status`, and nothing repeats it.
   Its two scripts hand each read to upstream's bounded runner, which ends it at its bound, so the command waits for a machine no longer than that and leaves nothing running.
 - The two sync workflows run once a day on the hosting service's schedule, and by hand.
-  They are the only scheduled thing Nexus adds, and they run on no machine of the owner's and in no session.
+  They run on no machine of the owner's and in no session.
 
 [`tests/responsibilities.test.sh`](../tests/responsibilities.test.sh) is evidence for a narrower thing, that Nexus starts no review, pipeline run, worker or model.
-It fails when a Nexus script, a line Nexus adds to an upstream script, or a Nexus workflow runs the pipeline, a harness, one of upstream's commands other than the three read-only views the fleet gate runs, a forge tool other than `gh api`, a `gh api` request that asks for a review or starts a run, or a program that reaches the network directly other than `ssh` in the fleet command.
+It fails when a Nexus script, a line Nexus adds to an upstream script, or a Nexus workflow runs the pipeline, a harness, one of upstream's commands other than the three read-only views the fleet gate runs and the two that register a watcher check and take it away, a forge tool other than `gh api`, a `gh api` request that asks for a review or starts a run, or a program that reaches the network directly other than `ssh` in the fleet command.
 It does not look for a wait, a timed loop or a background job, and it cannot follow a command held in a variable.
 So the first bullet above is `static inspection`, not a test.
 

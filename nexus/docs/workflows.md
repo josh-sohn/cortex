@@ -4,8 +4,8 @@ Nexus adds three workflow files to the three it inherits from Firstmate.
 This page owns what each Nexus workflow may touch, the audit of the inherited ones, what the repository's owner sets up once, what GitHub's rules for forks mean in practice, and what to do when a run fails.
 [sync.md](sync.md) owns what the sync script reads, writes and guarantees, and how a person reviews an update.
 
-Nothing on this page has run on GitHub.
-Every statement about GitHub's behavior is either quoted from GitHub's documentation as read in December 2026, or marked as untested.
+The two sync workflows first ran on GitHub on 2026-12-31, and Nexus CI runs there on every pull request; [what the first runs showed](#what-the-first-runs-showed) lists what is now known.
+Every other statement about GitHub's behavior is either quoted from GitHub's documentation as read in December 2026, or marked as untested.
 "What is checked, and how" at the end says which statements a test backs.
 
 ## The three Nexus workflows
@@ -19,6 +19,18 @@ Every statement about GitHub's behavior is either quoted from GitHub's documenta
 The two sync workflows are separate files with separate concurrency groups, and neither waits for, calls or reads anything from the other.
 A failure of one therefore cannot stop or delay the other.
 Each allows one run at a time, so two runs can never both open the same pull request.
+
+### Who opens the pull request
+
+The daily check needs one opener, and there are two:
+
+- **The primary home**, with the [daily updates](daily-updates.md) on: `nexus sync` runs there under a person's own GitHub sign-in.
+  The checks of a pull request that person opens run at once, and upstream's CI runs its full suite without a label when that person owns the repository.
+  This is the way to use where a primary home runs every day, with `NEXUS_SYNC` left unset or deleted.
+- **The two workflows here**, for a repository without such a home.
+  GitHub holds the checks of a pull request the built-in token opens until a person approves them, as [its rules](#what-githubs-rules-mean-here) say, so each one needs a person before anything is known about it.
+
+With both on nothing breaks, because each finds the other's pull request and keeps it, but a request the workflow opened first has its checks held.
 
 ### Rules they keep
 
@@ -58,7 +70,7 @@ The firstmate job has no permission to push at all, which is why it reports thro
   The runner's report goes to the log and the job summary, and each failed test file is an error annotation.
   It sets `NEXUS_TEST_REQUIRE_TOOLS=1`, so a test that would skip a case for a missing linter fails instead.
   One case does not run there: the rehearsal's case that takes a worker copy from the pool needs the pool tool, `treehouse`, which the job does not install, so that case is skipped.
-  The runner counts a skipped case apart from the cases that ran, so the report says `1 skipped` beside that file and in the total; this is read from the files at this head and, like the rest, untested on GitHub.
+  The runner counts a skipped case apart from the cases that ran, so the report says `1 skipped` beside that file and in the total.
 - `publish-check` runs the publish check with its public rules over the commits the change adds.
   It fetches the original's branch first and leaves that history out, because upstream's own commits are already public.
   Without that, a sync pull request would be refused for upstream's own test fixtures.
@@ -117,10 +129,10 @@ Replace `<owner>/<repo>` with the Nexus repository.
 5. **Enable the two scheduled workflows.**
    `gh workflow enable nexus-sync-firstmate.yml --repo <owner>/<repo>` and the same for `nexus-sync-pstack.yml`.
    `gh workflow list --all --repo <owner>/<repo>` shows each workflow's state.
-6. **Switch the sync on:** `gh variable set NEXUS_SYNC --body on --repo <owner>/<repo>`.
+6. **Switch the sync on**, unless a primary home does it: `gh variable set NEXUS_SYNC --body on --repo <owner>/<repo>`.
    `gh variable delete NEXUS_SYNC --repo <owner>/<repo>` switches it off again; so does any other value.
 7. **Run each sync workflow once by hand** and read its result, as described next.
-   This first run is also the test of the three behaviors under "Three behaviors only a live run can show".
+   For the Firstmate workflow this is also the test of the behaviors under "Three behaviors only a live run can show".
 
 ## Running one by hand
 
@@ -129,7 +141,7 @@ Replace `<owner>/<repo>` with the Nexus repository.
   `gh run list --workflow nexus-sync-firstmate.yml --repo <owner>/<repo> --limit 1` shows the run, and its summary page shows the script's result line.
 - A failed run can be started again with `gh run rerun <run-id> --failed --repo <owner>/<repo>`.
 - On a machine: `bash nexus/bin/nexus-sync.sh firstmate` or `pstack`, in a full clone of the Nexus repository whose local default branch is up to date, with `gh` signed in as someone who may open pull requests there.
-  The pull request is then yours, not the Actions bot's, so the inherited `Require no-mistakes` check applies to it and, as that workflow reads, fails.
+  The pull request is then yours, not the Actions bot's, so the inherited `Require no-mistakes` check applies to it and, as that workflow reads, fails, unless that workflow is disabled in the repository.
 - Nexus CI has no manual trigger; it runs on pull requests and on pushes to `main`.
 
 ## What GitHub's rules mean here
@@ -156,7 +168,8 @@ Replace `<owner>/<repo>` with the Nexus repository.
 
 ### Checks on the sync pull request
 
-Untested until the first live run; this is the expected sequence, built from the rules above.
+For a pull request the Firstmate workflow opened; untested until one exists, and built from the rules above.
+One that a primary home opened starts at step 2's checks, with nothing to approve and no label, which is untested as well.
 
 1. The firstmate workflow opens the pull request, and its checks wait for approval.
 2. A person approves them.
@@ -170,6 +183,20 @@ The pstack proposal's branch is this repository's own, so upstream's CI runs its
 If the rule for `main` requires status checks, a sync pull request whose checks never ran cannot be merged without an administrator's override.
 That is the safe direction, and it sends the update down the "not ready" route in [sync.md](sync.md), which works without any of this.
 
+## What the first runs showed
+
+Both sync workflows were started by hand on 2026-12-31, from the commit `77b0bef0` (live test).
+
+- With `NEXUS_SYNC` unset both jobs were skipped and the titles said why; with it `on` both ran.
+- The pstack job's token had exactly the two write permissions it asks for and read access to the metadata, and the job ended well with `nothing new`.
+- The Firstmate job read both repositories, computed its report, and was refused at its last step: `cannot open a pull request ...: Validation Failed (HTTP 422)`.
+  The request left out `maintainer_can_modify`, which GitHub then takes as true.
+  Granting that needs the right to push to the head's repository, here the original, which neither the token nor a person outside the original has; other projects report the same refusal under the name `fork_collab` (static inspection: the refused run printed no reason, because the script dropped it).
+  The script now sends `false`, and prints every reason GitHub gives.
+- Nexus CI and upstream's CI have run on pull requests from this repository's own branches and passed.
+
+Still untested: that GitHub accepts the corrected request, from the workflow or from a home, that a proposal for pstack can be pushed and opened, and the second and third behavior below.
+
 ## Three behaviors only a live run can show
 
 The design rests on three things GitHub's documentation does not settle.
@@ -177,15 +204,15 @@ Each has a fallback, and none can damage the repository when it fails, because n
 
 ### 1. The built-in token can open a pull request whose head is the original's branch
 
+The first run failed here, by all signs for the reason above; that the corrected request passes is untested.
+
 - If it fails: the firstmate run fails with `nexus-sync firstmate: cannot open a pull request on <repository>: <GitHub's reason>`, in the log, as the run's error, and in its summary.
   First rule out step 1 of the setup: there, GitHub's reason is "GitHub Actions is not permitted to create or approve pull requests".
 - What stays true: nothing was pushed, and nothing was changed.
   The failed run each day is the signal that upstream has something new, and its summary holds the whole report the script computed before the request.
 - Fallback: take upstream's commits in by the "not ready" route in [sync.md](sync.md): a branch from `main` with upstream's tip merged in, tested, and delivered as its own pull request the normal way.
   After that merge the daily run reports nothing new until upstream moves again.
-- A shorter fallback, if the check `Require no-mistakes` is not required for merging: run the script once on a machine under your own login.
-  It opens the same pull request, and the daily run then finds it by its head and base and only rewrites its body, which the token may be allowed to do even where it may not open one.
-  That too is untested.
+- The better way where a primary home runs every day: the [daily updates](daily-updates.md), which open the same pull request under a person's own sign-in.
 - Not built: a mode in which the script only reports and opens nothing.
   If this behavior fails for good, the report still reaches each run's summary, but every daily run ends as a failure; such a mode would make it a plain report.
 
@@ -226,6 +253,7 @@ This table adds the causes that lie in the repository's settings or in the workf
 | `cannot fetch ...` | The original, or pstack's repository, could not be reached | Nothing; the next daily run tries again, or run it again by hand. |
 | `cannot list the pull requests of ...` | GitHub refused or dropped a read | As above. |
 | `cannot open a pull request ...` with "not permitted to create or approve pull requests" | Step 1 of the setup has not been done | Do it, then run again. |
+| `cannot open a pull request ...` with `Fork collab can't be granted by someone without permission` | A copy of the script from before the correction above | Update it. |
 | `cannot open a pull request ...` with another reason, in the firstmate run | The first behavior above | Its fallback. |
 | `cannot push branch sync/pstack ...` | The rule for `main` also covers `sync/pstack`, or the token was denied `contents: write` | Take `sync/pstack` out of the rule; check the workflow permissions setting. |
 | `...; branch sync/pstack is back as it was` | The pstack pull request was refused after the push, and the script undid its push | Fix the cause the line names, then run again. |
@@ -250,4 +278,5 @@ It exits 0, and its line says "not ready".
 | A sync step reports the result, fails with the script's line and exit status, adds the report the script computed before failing, and refuses another repository | Simulated: the step's script is run under the runner's shell options with the sync script replaced by a stand-in, and once with the real script against stand-in repositories and a stand-in for GitHub. |
 | The Nexus CI steps select the right files, tests and commit ranges | Simulated in the same way. |
 | The inherited workflows are read-only, secret-free and pin third-party actions | Static inspection of the parsed files, on every run. |
-| GitHub accepts the files, honors the variable, grants the listed permissions, opens the pull requests and runs the checks as described | Untested: nothing here has run on GitHub. The first runs by hand, in step 7 of the setup, are that test. |
+| GitHub accepts the files, honors the variable and grants the pstack job the listed permissions | Live test: [the first runs](#what-the-first-runs-showed). |
+| GitHub opens the pull requests and runs their checks as described | Untested. |
