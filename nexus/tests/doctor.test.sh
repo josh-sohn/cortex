@@ -169,14 +169,28 @@ register_local() {  # <world> <id> <home>
     "$2" "$3" >> "$1/home/data/secondmates.md"
 }
 
+# The PATH without Grok, whose one line the doctor adds where Grok is installed:
+# a folder that holds it is replaced by links to everything else in it.
+PLAIN_PATH=
+IFS=: read -r -a path_folders <<< "$PATH"
+for folder in "${path_folders[@]}"; do
+  if [ -x "$folder/grok" ]; then
+    links=$(mktemp -d "$TMP_ROOT/links.XXXXXX")
+    ln -s "$folder"/* "$links/"
+    rm "$links/grok"
+    folder=$links
+  fi
+  PLAIN_PATH=$PLAIN_PATH:$folder
+done
+
 OUT=
 RC=
 
 # What the doctor says, whole, of a home that does not update from Nexus.
 NOT_ADOPTED='not adopted: this home has no config/self-update-source and its repository has no remote named nexus, so its updates do not come from Nexus; nexus/docs/launcher.md describes what adoption adds'
 
-doctor() {  # <world>
-  OUT=$(PATH="$FAKEBIN:$PATH" GROK_HOME="$1/grok" FM_ROOT_OVERRIDE="$1/main" FM_HOME="$1/home" "$LAUNCHER" doctor 2>&1)
+doctor() {  # <world> [<further folder of programs>]
+  OUT=$(PATH="$FAKEBIN${2:+:$2}$PLAIN_PATH" GROK_HOME="$1/grok" FM_ROOT_OVERRIDE="$1/main" FM_HOME="$1/home" "$LAUNCHER" doctor 2>&1)
   RC=$?
 }
 
@@ -495,10 +509,13 @@ test_workers_that_copy_the_main_tool_are_warned_about() {
 test_the_row_on_grok_is_named_where_grok_is_used() {
   local w
   w=$(new_world grok)
-  if ! command -v grok >/dev/null 2>&1; then
-    doctor "$w"
-    expect "neither installed nor started: no line" lacks "$OUT" "grok-row"
-  fi
+  doctor "$w"
+  expect "neither installed nor started: no line" lacks "$OUT" "grok-row"
+  mkdir "$w/programs"
+  printf '#!/bin/sh\n' > "$w/programs/grok"
+  chmod +x "$w/programs/grok"
+  doctor "$w" "$w/programs"
+  expect "installed" line_has "$OUT" "skip grok-row: " "nexus grok settings --apply"
   printf 'grok\n' > "$w/home/config/nexus-primary"
   doctor "$w"
   expect "exit $RC" [ "$RC" -eq 0 ]

@@ -8,7 +8,11 @@
 // session stands in the checkout this file is in and the screen is on there. A session anywhere
 // else, a worker's and a second mate's included, gets a short plain row.
 //
-// Written against docs.x.ai/build/features/status-line as of 2026-12-30: every field may be absent, and
+// An empty line stands above the row. Grok leaves one between its prompt and its keys and puts the
+// status line in its place, and upstream's reader of a window finds the prompt only with an empty
+// line under it.
+//
+// Written against docs.x.ai/build/features/status-line and Grok 2.0.31: every field may be absent, and
 // what is not there or not as described is left out. Whatever goes wrong, nothing but a row is
 // printed. Nothing is written.
 import { realpath } from "node:fs/promises";
@@ -20,16 +24,15 @@ import { nodeHost } from "../lib/nexus-protoss-node.ts";
 import { DARK, energyOf, LIGHT, statusRuns, widthOf, type Palette, type Run } from "../lib/nexus-protoss-screen.ts";
 import { rowText } from "../lib/nexus-protoss-terminal.ts";
 
-/** The columns Grok may keep free at the two sides of the row; its page does not say. */
-const SIDE_COLUMNS = 4;
+/** The width Grok names before it has drawn the row once. */
 const USUAL_COLUMNS = 80;
-/** The share of the window at which Grok compacts, in percent, where its settings name no other. */
+/** The share of the window at which Grok compacts, in percent, where it names no other. */
 const COMPACTS_AT = 85;
-/** The colors config/nexus-grok-colors can name. */
-const PALETTES: Readonly<Record<string, Palette>> = { dark: DARK, light: LIGHT };
+/** The colors config/nexus-grok-colors can name. Grok paints its own ground, a dark one unless its theme says otherwise. */
+const PALETTES: Readonly<Record<string, Palette | undefined>> = { dark: DARK, light: LIGHT, none: undefined };
 
 /** What Grok says of a session. */
-type Session = { model?: string | undefined; folder?: string | undefined; percentUsed?: number | undefined };
+type Session = { model?: string | undefined; folder?: string | undefined; percentUsed?: number | undefined; compactsAt?: number | undefined };
 
 function fieldOf(said: unknown, name: string): unknown {
   return typeof said === "object" && said !== null ? (said as Record<string, unknown>)[name] : undefined;
@@ -41,6 +44,10 @@ function wordsOf(said: unknown): string | undefined {
   return words === "" ? undefined : words;
 }
 
+function numberOf(said: unknown): number | undefined {
+  return typeof said === "number" ? said : undefined;
+}
+
 function sessionIn(input: string): Session {
   let said: unknown;
   try {
@@ -49,21 +56,18 @@ function sessionIn(input: string): Session {
     return {};
   }
   const folder = [fieldOf(said, "cwd"), fieldOf(fieldOf(said, "workspace"), "current_dir")].find((each) => typeof each === "string" && each !== "");
-  const percentUsed = fieldOf(fieldOf(said, "context_window"), "used_percentage");
+  const [percentUsed, compactsAt] = ["used_percentage", "auto_compact_threshold_percent"].map((name) => numberOf(fieldOf(fieldOf(said, "context_window"), name)));
   return {
     model: wordsOf(fieldOf(fieldOf(said, "model"), "display_name")),
     folder: folder as string | undefined,
-    percentUsed: typeof percentUsed === "number" ? percentUsed : undefined,
+    percentUsed,
+    compactsAt,
   };
 }
 
-/** The energy left until Grok compacts, by the share its settings file names. */
-async function energyIn({ percentUsed }: Session, host: Host): Promise<number | undefined> {
-  if (percentUsed === undefined) return undefined;
-  const folder = process.env.GROK_HOME || join((await host.env.HOME()) ?? "", ".grok");
-  const settings = (await host.read(join(folder, "config.toml"))) ?? "";
-  const named = Number(/^[ \t]*(?:session\.)?auto_compact_threshold_percent[ \t]*=[ \t]*(\d+)/m.exec(settings)?.[1] ?? COMPACTS_AT);
-  return energyOf({ tokens: percentUsed, window: 100, compactsAt: Math.max(1, named) });
+/** The energy left until Grok compacts. */
+function energyIn({ percentUsed, compactsAt = COMPACTS_AT }: Session): number | undefined {
+  return percentUsed === undefined ? undefined : energyOf({ tokens: percentUsed, window: 100, compactsAt: Math.max(1, compactsAt) });
 }
 
 /** Whether a folder is part of a checkout and not of another one inside it. */
@@ -90,14 +94,15 @@ async function nexusRow({ model }: Session, energy: number | undefined, columns:
     limits.refresh(host),
   ]);
   const runs: Run[] = statusRuns({ model, energy, limits: limits.leftOf("grok", now), board, waiting }, columns, now);
-  const palette = PALETTES[colors?.trim() ?? ""];
+  const named = colors?.trim() ?? "";
+  const palette = Object.hasOwn(PALETTES, named) ? PALETTES[named] : DARK;
   return palette === undefined ? runs.map(({ text }) => text).join("") : rowText(runs, palette);
 }
 
 const host = nodeHost(resolve(dirname(fileURLToPath(import.meta.url)), "../../../.."));
 const session = sessionIn(await textOf(process.stdin));
-const columns = (Number(process.env.COLUMNS) || USUAL_COLUMNS) - SIDE_COLUMNS;
-const energy = await energyIn(session, host);
+const columns = Number(process.env.COLUMNS) || USUAL_COLUMNS;
+const energy = energyIn(session);
 const isPrimary = session.folder !== undefined && (await isIn(host.home, session.folder, host)) && (await isScreenOn(host));
 const row = isPrimary ? await nexusRow(session, energy, columns, host) : plainRow(session, energy, columns);
-if (row !== "") console.log(row);
+if (row !== "") console.log(`\n${row}`);

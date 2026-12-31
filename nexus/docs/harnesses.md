@@ -2,7 +2,7 @@
 
 Nexus is meant to run wherever Firstmate runs.
 This page says, for each part Nexus adds, what is known about it on Claude Code, on Pi and on the Codex CLI, and how it is known.
-Every claim carries one of five labels, and no claim is `live test` unless a dated run of that harness is listed under [Live runs](#live-runs).
+Every claim carries one of five labels, and no claim is `live test` unless a dated run of that harness is listed under [Live runs](#live-runs), or for Grok, which has no column, in [its own section](#the-nexus-row-on-grok).
 Upstream's adapters are described only where Nexus meets them, and the pages linked from each section own their details.
 
 ## The labels
@@ -12,7 +12,7 @@ Upstream's adapters are described only where Nexus meets them, and the pages lin
 | `automated test` | A test in this repository runs the part's real code and checks what the row claims; the harness plays no part in that behavior, so the one test stands for all three columns. |
 | `simulated test` | A test checks it against a stand-in for the harness, such as a stub command, a hook input the test wrote or a fake terminal, which shows Nexus's side and nothing about the harness's. |
 | `static inspection` | It was read from the code, or from upstream's adapter documents and verification records, on this commit, and nothing was run for the claim. |
-| `live test` | It was run in a real session of that harness, and the run is listed under [Live runs](#live-runs). |
+| `live test` | It was run in a real session of that harness, and the run is listed under [Live runs](#live-runs), or for Grok in [its section](#the-nexus-row-on-grok). |
 | `untested assumption` | It is expected to hold, and none of the above stands behind it. |
 
 A cell may add one word after its label.
@@ -317,19 +317,30 @@ The Observatory asks the same reader first, so while Pi works it types nothing, 
 ## The Nexus row on Grok
 
 Grok is no column of the tables above: Nexus claims nothing else for it.
-The row is written against xAI's page on the status line and its settings reference as they stood on 2026-12-30, and no session of Grok has shown it.
+The row was shown by Grok 2.0.31 on 2026-12-31, on macOS and inside herdr, in throwaway homes with a settings folder of their own.
+A local stand-in with fixed answers played the model, with no sign-in, so nothing here says how one of xAI's models behaves.
 
-- `simulated test`: the command gets the JSON that page documents, whole, with each field left out in turn, and broken.
-  It shows the row at many widths, a home without a card, an old reading of the limits, the colors on and off, and the plain row of a session in another folder, a worker's, a second mate's and one with the screen off.
-- `simulated test`: the row is put into two windows of Grok 1.0.77 that upstream stores, and upstream's own window reader, `bin/fm-composer-lib.sh`, finds the same prompt and the same state in them.
+- `live test`: the row in the home's session, idle and during a run, and the plain one in a session elsewhere.
+  A card that opens while the session is idle is on the row within ten seconds, and the row fits narrower and lower windows; in a window of about ten rows Grok drops it.
+- `live test`: Grok shows the row's colors, on a dark ground of its own unless its theme is a light one.
+- `live test`: Grok gives the command the row's own width in `COLUMNS`, the point where it compacts, and its environment, so a worker's mark reaches it.
+- `live test`: upstream's own reader finds the prompt with the row in the window, and its sender puts a message into it, idle and during a run.
+  It finds the prompt only in the mode Grok calls `always-approve` and with Grok's suggestions for the next message off, with the row or without it.
+- `live test`: Grok accepts the section, and saves its settings without the section's marker lines.
+- `simulated test`: the command gets that JSON whole, with each field left out in turn, and broken.
+  It shows the row at many widths, a home without a card, an old reading of the limits, the colors of both grounds and none, and the plain row of a session in another folder, a worker's, a second mate's and one with the screen off.
+- `simulated test`: the row is put into two windows of Grok 1.0.77 that upstream stores, and upstream's window reader, `bin/fm-composer-lib.sh`, finds the same prompt and the same state in them.
 - `automated test`: the section is added to and taken out of a settings file in a temporary folder only.
-- `static inspection`: where the row stands, that a cloned repository cannot set it, that Grok compacts at 85 percent unless its settings say otherwise, and that a command which fails has its exit status shown in the row, are read on those pages.
-- `untested assumption`: that Grok hands its environment to the command, so that a worker's mark reaches it; a worker outside the home gets the plain row without it.
-- `untested assumption`: that the command can learn the window's width. The page does not say how, so it takes `COLUMNS`, or else asks the terminal, or else fits 80 columns.
+- `static inspection`: that a cloned repository cannot set the row, that a command has ten seconds, and that one which fails has its exit status shown in the row, are read in the guide Grok 2.0.31 brings along.
+- `untested assumption`: the weekly limit on the row, which needs the sign-in.
 
-The page does not say whether Grok shows colors in the row, how long the command may take, or what becomes of a row that is too long.
+While a run is under way Grok starts the command about twice a second, and each start takes about a quarter of a second.
 
-A live run has to show, in this order: the row in the home's session, the plain one in a session elsewhere, a card that opens while the session is idle, a narrower window, and the row with `dark` in `config/nexus-grok-colors`.
+The same run showed what a main session on Grok 2.0.31 has of upstream's supervision, with the row or without it.
+
+- An event wakes the session when the watcher runs as a background command of Grok's, and the turn-end guard holds a turn that would end without one.
+- Upstream takes this version for the Cursor CLI, because Grok sets `CURSOR_AGENT=1` for the commands it runs, so the session's start prints Cursor's supervision instructions and not Grok's.
+  Until upstream tells the two apart, such a session learns only from the turn-end guard that it has to start the watcher itself.
 
 ## Background polling
 
@@ -363,7 +374,7 @@ So what the list above says of waits, timers and background jobs is `static insp
 
 ## What can be claimed
 
-Only the runs listed next stand behind a `live test`.
+Only the runs listed next, and the one on Grok in [its own section](#the-nexus-row-on-grok), stand behind a `live test`.
 The rest was written on 2026-12-23 on a machine where `command -v` found Claude Code 2.1.353 and found neither `pi` nor `codex`.
 Upstream's pages carry their own live evidence for their adapters, at the versions each records; this page repeats none of it as Nexus's.
 

@@ -28,15 +28,17 @@
 # gets the model, the folder and the energy. What Grok does not say is left
 # out. A card that opened or was rewritten in the last minute is marked `new`.
 #
-# The row is without colors, because Grok's page does not say whether it shows
-# them. The word `dark` or `light` in config/nexus-grok-colors, after the
-# ground of the window, turns them on from the next row.
+# The row has the colors for Grok's own dark ground. The word `light` in
+# config/nexus-grok-colors has it take those for a light theme of Grok's, and
+# `none` no colors, from the next row.
 #
-# The row fits COLUMNS, or else the terminal's width, or else 80 columns. It
-# writes nothing, and when it cannot be drawn it prints nothing: Grok would
-# show an error in its place. What it says and what goes first in a narrow
-# window is decided in .agents/skills/nexus-protoss/. The row needs Node 22.18
-# or later, and the settings need python3.
+# The row fits COLUMNS, which Grok sets to the row's own width, or else 80
+# columns, and an empty line stands above it: without one the tools that type
+# into a window do not find Grok's prompt. It writes nothing, and when it
+# cannot be drawn it prints nothing: Grok would show an error in its place.
+# What it says and what goes first in a narrow window is decided in
+# .agents/skills/nexus-protoss/. The row needs Node 22.18 or later, and the
+# settings need python3.
 #
 # Exit status: row always 0; otherwise 0 done, 1 refused, or not there for
 # --check, and 2 usage error.
@@ -49,13 +51,9 @@ SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 CODE=$(CDPATH='' cd -P -- "$SCRIPT_DIR/../.." && pwd -P)
 
 row() {
-  local size node
+  local node
   node=$(command -v node) || exit 0
-  if [ -z "${COLUMNS:-}" ]; then
-    size=$({ stty size < /dev/tty; } 2>/dev/null) || size=
-    COLUMNS=${size#* }
-  fi
-  COLUMNS=$COLUMNS "$node" "$CODE/.agents/skills/nexus-protoss/grok/nexus-protoss-grok.ts" 2>/dev/null
+  "$node" "$CODE/.agents/skills/nexus-protoss/grok/nexus-protoss-grok.ts" 2>/dev/null
   exit 0
 }
 

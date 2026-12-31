@@ -3,8 +3,10 @@
 #
 # Run by nexus-grok.sh, whose header says what a person sees:
 #   nexus_grok.py show | check | apply | remove <the home's checkout> <Grok's settings file>
-# Only the marked section is ever written. TOML lets a table stand once in a
-# file, so a status line of the person's own is never added to or replaced.
+# Only our section is ever written. Grok drops every comment when it saves its
+# settings, the two marker lines too, so the section is also known by the
+# command it names. TOML lets a table stand once in a file, so a status line of
+# the person's own is never added to or replaced.
 import json
 import os
 import re
@@ -13,12 +15,23 @@ import sys
 
 from nexus_settings import Block, SettingsError, read, replace
 
-SECTION = Block("grok", "the Nexus row")
 REFRESH_SECONDS = 10
+# Our section without its marker lines: the table up to the next one or an empty line, with the row of some home as its command.
+UNMARKED = re.compile(r"(?:\A|\n)\[ui\.status_line\]\n(?:[^\[\n].*\n)*?command = .*/nexus/bin/nexus-grok\.sh\b.* row\W*\n(?:[^\[\n].*\n)*")
 # A status line in any of TOML's spellings, or a `ui` that is written on one line and can take no section.
 # The quotes stand as \x22 and \x27: the test that no script starts an agent reads this file as shell.
 OWN_STATUS_LINE = re.compile(r"^[^#\n]*\bstatus_line\b|^[ \t]*[\x22\x27]?ui[\x22\x27]?[ \t]*=", re.MULTILINE)
 BY_HAND = "remove its status line by hand and run this again, or leave it as it is; nothing was changed"
+
+
+class Section(Block):
+    def around(self, text):
+        marked = super().around(text)
+        unmarked = None if marked else UNMARKED.search(text)
+        return (text[:unmarked.start()], text[unmarked.end():]) if unmarked else marked
+
+
+SECTION = Section("grok", "the Nexus row")
 
 
 def section(home):
@@ -27,7 +40,7 @@ def section(home):
 
 
 def has_section(path, home):
-    return os.path.isfile(path) and SECTION.lines(section(home)) in read(path)
+    return os.path.isfile(path) and "\n".join(["", *section(home), ""]) in "\n" + read(path)
 
 
 def make(path, home):
