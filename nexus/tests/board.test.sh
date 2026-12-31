@@ -171,6 +171,10 @@ test_half_typed_text_is_safe() {
   drive 'see:needs you 0' key:n 'key:Write it down' key:enter 'see:Not sent' key:escape key:q > /dev/null
   nexus cards close first
   : > "$FAKE_CHAT/prompt"
+  cp "$MAIN/state/nexus-board.json" "$TMP_ROOT/kept"
+  printf '{"kept": {"of": "new", "words": "x"}}' > "$MAIN/state/nexus-board.json"
+  drive 'see:needs you 0' 'gone:Kept' key:q > /dev/null
+  cp "$TMP_ROOT/kept" "$MAIN/state/nexus-board.json"
   drive 'see:Kept from last time' key:enter 'see:Sent to' key:q > /dev/null
   assert_equals 'War Council: new task for Nexus -> "Write it down"' "$(submitted)" "the kept task"
   pass "text in the prompt is never touched, and the answer or task waits for the next time the board opens, until it is sent or dropped"

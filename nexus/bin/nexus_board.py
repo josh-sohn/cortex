@@ -879,7 +879,9 @@ class Memory:
         with contextlib.suppress(FileNotFoundError, ValueError, AttributeError):
             with open(self.path, encoding="utf-8") as file:
                 held = json.load(file)
-            self.kept, self.sent = held.get("kept"), held.get("sent") or {}
+            self.sent = held.get("sent") or {}
+            # One that another version wrote otherwise is not guessed at.
+            self.kept = held["kept"] if {"of", "choice", "words"} <= set(held.get("kept") or ()) else None
 
     def write(self):
         if self.kept or self.sent:
