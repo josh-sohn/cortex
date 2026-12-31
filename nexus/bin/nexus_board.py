@@ -58,6 +58,7 @@ SINK = 0.72
 COLUMNS = (("next", "GATEWAY", "next", NEXT, screens.GATE), ("working", "WARPING IN", "working", WORKING, screens.WARP),
            ("needs", "HIERARCH", "needs you", NEEDS, screens.CROWN), ("merge", "KHALA", "awaiting merge", MERGE, screens.KHALA))
 NEEDS_COLUMN = 2
+AT_PEACE = "The Khala is at peace"
 KINDS = {"new-work": "new work"}
 # What a pull request waits for, in the few words that fit beside a home's name.
 MERGE_WAITS = {"checks": "checks", "teammate": "a teammate", "owner": "you", "worker": "its probe", "nexus": "Nexus", "date": "a date"}
@@ -649,6 +650,11 @@ class Board:
             lowest = max(lowest, self.draw_cards(screen, number, x, top + 3, wide, bottom))
         self.draw_scene(screen, lowest, bottom)
 
+    def is_at_peace(self):
+        """Whether nothing needs the owner, which an unread home leaves open."""
+        shown = [home for home in self.homes() if self.archon in (None, home["id"])]
+        return bool(shown) and all(home["read"] != "unread" for home in shown)
+
     def parked_count(self):
         if not self.reading:
             return 0
@@ -668,6 +674,8 @@ class Board:
         """As many cards as fit, the chosen one among them, and how many more there are. Returns the first free row."""
         cards = self.cards[number]
         if not cards:
+            if number == NEEDS_COLUMN and self.is_at_peace():
+                screen.text(x + 2, top, screens.fitted(AT_PEACE, wide - 2), MERGE)
             return top
         titles = [screens.wrapped(card.title, wide - 4)[:2] for card in cards]
         heights = [4 + len(title) for title in titles]

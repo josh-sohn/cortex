@@ -110,7 +110,10 @@ test_what_it_shows() {
   assert_not_contains "$screen" 'An idea' "the screen while the parked are not listed"
   assert_equals "$before" "$(records)" "the records after the board was open"
   assert_absent "$FAKE_CHAT/chat" "a line in the chat"
-  pass "the board shows the four columns over all homes, names one it cannot read, counts the parked, opens a card with its background and changes no record"
+  nexus cards close chat
+  screen=$(drive 'see:needs you 0' print key:tab key:tab 'see:The Khala is at peace' key:q)
+  assert_not_contains "$screen" 'at peace' "the empty column while a home is not read"
+  pass "the board shows the four columns over all homes, names one it cannot read, counts the parked, opens a card with its background, says so when nothing needs the owner, and changes no record"
 }
 
 test_an_answer_is_one_line_in_the_chat() {
