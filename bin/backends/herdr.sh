@@ -384,7 +384,7 @@ fm_backend_herdr_workspace_label() {
 fm_backend_herdr_cli() {  # <session> <herdr-subcommand-and-args...>
   local session=$1 rc=0 err failed_bin selected_bin client_bin
   shift
-  [ -z "${NEXUS_HERDR_LABELS:-}" ] || [ "${1:-}" != workspace ] || { nexus_herdr_labels_workspace "$session" "$@"; return $?; } # nexus:IP8
+  [ -z "${NEXUS_HERDR_LABELS:-}" ] || case "${1:-}" in workspace | api) nexus_herdr_labels_workspace "$session" "$@"; return $? ;; esac # nexus:IP8
   client_bin=$(fm_backend_herdr_cli_client "$session")
   # stderr is buffered (stdout streams untouched) so a protocol_mismatch
   # refusal can be recognized and retried once on a compatible client; see
@@ -415,7 +415,7 @@ fm_backend_herdr_cli() {  # <session> <herdr-subcommand-and-args...>
   return "$rc"
 }
 
-# nexus:IP8 - Nexus's own names for the home workspaces, loaded only when present.
+# nexus:IP8 - Nexus's own names for home and task workspaces, loaded only when present.
 NEXUS_HERDR_LABELS=
 # shellcheck source=nexus/bin/nexus-herdr-labels-lib.sh
 [ ! -f "$FM_BACKEND_HERDR_ROOT/nexus/bin/nexus-herdr-labels-lib.sh" ] || { . "$FM_BACKEND_HERDR_ROOT/nexus/bin/nexus-herdr-labels-lib.sh" && NEXUS_HERDR_LABELS=1; }
