@@ -11,7 +11,9 @@
 # inside the task's data folder; a relaunch, a scout and a secondmate launch
 # are never touched and never read a quality setting; a
 # malformed setting and the strict refusal stop the launch before anything is
-# started; and a home with no private layer, a home whose mode is off, and a
+# started; a worker, first launched or relaunched, ship or scout, starts on a
+# tool or model provider other than Claude Code only where the home's list of
+# allowed tools lets its project go there; and a home with no private layer, a home whose mode is off, and a
 # copy of this code without the Nexus file all launch exactly as the launch
 # script does without its Nexus line, line or no line.
 #
@@ -22,8 +24,8 @@
 # temporary folder handed over through NEXUS_PRIVATE_DIR or
 # NEXUS_PRIVATE_POINTER, so no test home ever holds config/nexus-private.
 #
-# The hook is never told which harness is launching, so every case that
-# launches a worker runs three times: with the launch script's codex, claude
+# What the hook does with the quality section does not depend on the harness it
+# is told of, so every case about it that launches a worker runs three times: with the launch script's codex, claude
 # and pi command templates in turn, named by the home's config/crew-harness,
 # each time from an empty work folder. A template only builds the command the
 # fake terminal is handed. The pi template looks for its executable first, so
@@ -664,9 +666,10 @@ unit_case() {
   cp "$UNIT_FILE" "$TMP_ROOT/unit/$1/brief.before"
 }
 
-run_hook_as() {  # <private> <kind> <relaunch> <mode>
+run_hook_as() {  # <private> <kind> <relaunch> <mode> [<harness> [<model> [<raw-launch>]]]
   run_hook "$1" --kind "$2" --relaunch "$3" --task unit-task --instructions "$UNIT_FILE" \
-    --task-data "$UNIT_DATA" --mode "$4" --project /projects/payments
+    --task-data "$UNIT_DATA" --mode "$4" --project /projects/payments \
+    --harness "${5:-codex}" --model "${6:-}" --raw-launch "${7:-0}"
 }
 
 test_every_other_kind_and_relaunch_is_a_silent_no_op() {
@@ -682,6 +685,169 @@ test_every_other_kind_and_relaunch_is_a_silent_no_op() {
   cmp -s "$TMP_ROOT/unit/kinds/brief.before" "$UNIT_FILE" || fail "a kind that is not a first ship launch changed the instruction file"
   assert_equals 'brief.md' "$(ls "$UNIT_DATA")" "a kind that is not a first ship launch wrote into the task data folder"
   pass "every kind but ship, and every relaunch: the hook exits 0 in silence without reading a setting or writing a file"
+}
+
+# --- which tool a project's worker may start on ----------------------------
+
+ALLOWED_LIST='# our own projects
+payments  pi/some-provider grok codex/some-provider
+website claude'
+
+test_the_list_decides_tool_and_provider() {
+  local list harness model raw want label
+  unit_case allowed "$STANDARD_TASK"
+  list="$UNIT_HOME/config/nexus-allowed-tools"
+  # Without a list every tool starts, as it did before there was one.
+  run_hook_as - scout 0 '' pi other-provider/some-model
+  assert_equals "0||" "$STATUS|$OUT|$ERR" "no list: the hook should exit 0 in silence"
+  printf '%s\n' "$ALLOWED_LIST" > "$list"
+  while IFS='|' read -r harness model raw want; do
+    label="$harness, model '$model', raw $raw"
+    run_hook_as - scout 0 '' "$harness" "$model" "$raw"
+    if [ -z "$want" ]; then
+      assert_equals "0||" "$STATUS|$OUT|$ERR" "$label: the hook should exit 0 in silence"
+      continue
+    fi
+    assert_equals "1|" "$STATUS|$OUT" "$label: the hook should refuse"
+    assert_equals "error: nexus-spawn-hook: launch of unit-task stopped: project payments may not go to $want; $list allows it Claude Code and pi/some-provider grok codex/some-provider" \
+      "$ERR" "$label: the refusal"
+  done <<'CASES'
+claude||0|
+claude|some-model|1|
+pi|some-provider/some-model|0|
+pi|some-provider/family/some-model|0|
+grok||0|
+grok|some-model|0|
+grok|any-provider/some-model|1|
+pi|other-provider/some-model|0|pi with provider other-provider
+pi|some-provider-two/some-model|0|pi with provider some-provider-two
+pi|some-model|0|pi with no model provider named
+pi|/some-model|0|pi with no model provider named
+pi||0|pi with no model provider named
+pi|some-provider/some-model|1|pi with no model provider named
+pi-signed|some-provider/some-model|0|pi-signed with provider some-provider
+opencode|some-provider/some-model|0|opencode with provider some-provider
+CASES
+  assert_equals 'brief.md' "$(ls "$UNIT_DATA")" "the check wrote into the task data folder"
+
+  # A project the list does not name, and one it keeps on Claude Code.
+  printf 'website claude\n' > "$list"
+  run_hook_as - ship 1 local-only grok
+  assert_equals "1|error: nexus-spawn-hook: launch of unit-task stopped: project payments may not go to grok with no model provider named; $list does not name it, so it stays on Claude Code" \
+    "$STATUS|$ERR" "a project the list does not name"
+  printf 'payments claude\n' > "$list"
+  run_hook_as - ship 0 local-only grok
+  assert_equals "1|error: nexus-spawn-hook: launch of unit-task stopped: project payments may not go to grok with no model provider named; $list keeps it on Claude Code" \
+    "$STATUS|$ERR" "a project kept on Claude Code"
+  run_hook_as - ship 0 local-only claude
+  assert_equals "0||" "$STATUS|$OUT|$ERR" "a project kept on Claude Code should start there"
+  # The rule is about a project, and a secondmate has none.
+  run_hook_as - secondmate 0 '' grok
+  assert_equals "0||" "$STATUS|$OUT|$ERR" "a secondmate launch should meet no rule"
+  pass "the list decides by tool and by provider: an allowed launch is silent, a refused one names the project, the tool and the file, and Claude Code always starts"
+}
+
+test_an_unusable_list_stops_every_other_tool() {
+  local list content why n=0
+  unit_case unusable "$STANDARD_TASK"
+  list="$UNIT_HOME/config/nexus-allowed-tools"
+  while IFS='|' read -r content why; do
+    n=$((n + 1))
+    printf '%b\n' "$content" > "$list"
+    run_hook_as - ship 0 local-only pi some-provider/some-model
+    expect_code 1 "$STATUS" "list $n ($content): the launch should stop"
+    assert_equals "error: nexus-spawn-hook: launch of unit-task stopped: $list $why, so project payments cannot go to pi until it is fixed" \
+      "$ERR" "list $n ($content): the message"
+    run_hook_as - ship 0 local-only claude
+    assert_equals "0||" "$STATUS|$OUT|$ERR" "list $n ($content): a launch on Claude Code should not depend on it"
+  done <<'CASES'
+payments pi\nwebsite|line 2 names no tool for project website
+payments pi\npayments grok|line 2 names project payments a second time
+payments pi *|line 1 must hold a project followed by tools written as <tool> or <tool>/<provider>, and claude without a provider
+payments pi, grok|line 1 must hold a project followed by tools written as <tool> or <tool>/<provider>, and claude without a provider
+payments pi/|line 1 must hold a project followed by tools written as <tool> or <tool>/<provider>, and claude without a provider
+payments pi/a/b|line 1 must hold a project followed by tools written as <tool> or <tool>/<provider>, and claude without a provider
+payments claude/some-provider pi|line 1 must hold a project followed by tools written as <tool> or <tool>/<provider>, and claude without a provider
+CASES
+  rm "$list"
+  ln -s "$UNIT_HOME/nowhere" "$list"
+  run_hook_as - ship 0 local-only pi some-provider/some-model
+  expect_code 1 "$STATUS" "a list that is a link to nothing should stop the launch"
+  assert_contains "$ERR" "$list is not a readable regular file" "a link to nothing should be named"
+  pass "a list that cannot be read as one stops every launch on another tool than Claude Code, naming the line"
+}
+
+test_a_second_mate_home_follows_its_primary() {
+  local primary="$TMP_ROOT/unit/primary"
+  unit_case mate-list "$STANDARD_TASK"
+  mkdir -p "$primary/config"
+  printf 'payments grok\n' > "$primary/config/nexus-allowed-tools"
+  printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' "$primary" > "$UNIT_HOME/.fm-secondmate-parent"
+  run_hook_as - ship 0 local-only grok
+  assert_equals "0||" "$STATUS|$OUT|$ERR" "the primary's list allows grok"
+  run_hook_as - ship 0 local-only pi some-provider/some-model
+  assert_equals 1 "$STATUS" "the primary's list does not allow pi"
+  assert_contains "$ERR" "$primary/config/nexus-allowed-tools allows it Claude Code and grok" "the refusal should name the primary's list"
+  printf 'payments pi\n' > "$UNIT_HOME/config/nexus-allowed-tools"
+  run_hook_as - ship 0 local-only pi some-provider/some-model
+  assert_equals "0||" "$STATUS|$OUT|$ERR" "a list of the home's own should win"
+  pass "a second mate's home follows its primary's list, and its own when it has one"
+}
+
+# The real launch script, with each tool's own command and a stand-in for the
+# tool itself.
+test_launches_follow_the_list() {
+  local id="$ID_PREFIX-tools" harness flags
+  for harness in claude pi grok; do
+    TEMPLATE=$harness
+    case $harness in
+      claude) flags='' ;;
+      pi) flags='--model some-provider/some-model' ;;
+      grok) flags='--model some-model' ;;
+    esac
+    make_case tools "$id" local-only "$STANDARD_TASK"
+    printf 'project pi/some-provider grok\n' > "$HOME_DIR/config/nexus-allowed-tools"
+    # shellcheck disable=SC2086 # The flags are split on purpose.
+    launch "$ROOT" - "$id" "$PROJECT_DIR" --mode local-only --yolo off --harness "$harness" $flags
+    expect_code 0 "$STATUS" "$harness, allowed: the launch should succeed"$'\n'"$OUT"
+    assert_contains "$OUT" "spawned $id harness=$harness" "$harness, allowed: no worker was reported"
+
+    # A relaunch follows the list as it stands by then.
+    printf 'other pi grok\n' > "$HOME_DIR/config/nexus-allowed-tools"
+    relaunch - "$id"
+    if [ "$harness" = claude ]; then
+      expect_code 0 "$STATUS" "claude: a relaunch needs no entry"$'\n'"$OUT"
+    else
+      expect_code 1 "$STATUS" "$harness: a relaunch the list no longer allows should stop"$'\n'"$OUT"
+      assert_contains "$OUT" "project project may not go to $harness with " "$harness: the relaunch's refusal"
+    fi
+
+    make_case tools "$id" local-only "$STANDARD_TASK"
+    printf 'other pi grok\n' > "$HOME_DIR/config/nexus-allowed-tools"
+    # shellcheck disable=SC2086 # The flags are split on purpose.
+    launch "$ROOT" - "$id" "$PROJECT_DIR" --mode local-only --yolo off --harness "$harness" $flags
+    if [ "$harness" = claude ]; then
+      expect_code 0 "$STATUS" "claude: a project the list does not name should start there"$'\n'"$OUT"
+      continue
+    fi
+    expect_code 1 "$STATUS" "$harness, not allowed: the launch should stop"$'\n'"$OUT"
+    assert_contains "$OUT" "project project may not go to $harness with " "$harness, not allowed: the refusal"
+    assert_contains "$OUT" "$HOME_DIR/config/nexus-allowed-tools does not name it, so it stays on Claude Code" \
+      "$harness, not allowed: the refusal should name the file"
+    assert_nothing_started "$id" "$harness, not allowed"
+  done
+
+  # A launch command written out by the caller names its model where no script
+  # reads it.
+  TEMPLATE=pi
+  make_case tools "$id" local-only "$STANDARD_TASK"
+  printf 'project pi/some-provider\n' > "$HOME_DIR/config/nexus-allowed-tools"
+  launch "$ROOT" - "$id" "$PROJECT_DIR" 'pi --model other-provider/some-model' --model some-provider/some-model --mode local-only --yolo off
+  expect_code 1 "$STATUS" "a written-out command should stop"$'\n'"$OUT"
+  assert_contains "$OUT" "project project may not go to pi with no model provider named" "a written-out command's refusal"
+  assert_nothing_started "$id" "a written-out command"
+  TEMPLATE=codex
+  pass "the launch script starts a worker on Claude Code, Pi and Grok where the list allows it, and starts nothing where it does not, at a first launch and at a relaunch"
 }
 
 # --- every file the section names is one the worker may read ----------------
@@ -1079,7 +1245,8 @@ test_home_and_project_lines_select_the_mode() {
   printf '%s\n' "$p" > "$TMP_ROOT/unit/lines-pointer/pointer-config/nexus-private"
   OUT=$(FM_HOME="$UNIT_HOME" FM_CONFIG_OVERRIDE="$TMP_ROOT/unit/lines-pointer/pointer-config" \
     "$BASH" "$HOOK" --kind ship --relaunch 0 --task unit-task --instructions "$UNIT_FILE" \
-    --task-data "$UNIT_DATA" --mode no-mistakes --project /projects/payments 2>&1)
+    --task-data "$UNIT_DATA" --mode no-mistakes --project /projects/payments \
+    --harness codex --model '' --raw-launch 0 2>&1)
   STATUS=$?
   expect_code 0 "$STATUS" "a pointer in the config folder should be followed: $OUT"
   assert_contains "$OUT" '(mode auto from home main)' "the pointer in the config folder was not followed"
@@ -1091,14 +1258,14 @@ test_usage() {
   run_hook - --help
   expect_code 0 "$STATUS" "--help should exit 0"
   assert_contains "$OUT" 'Usage: nexus-spawn-hook.sh --kind <kind> --relaunch <0|1> --task <id>' "--help should print the usage"
-  assert_equals '# nexus-spawn-hook.sh - adds the quality section to a ship worker'"'"'s instructions when the worker is first launched.' \
+  assert_equals '# nexus-spawn-hook.sh - stops a worker'"'"'s launch on a tool its project may not go to, and adds the quality section to a ship worker'"'"'s instructions.' \
     "$(sed -n '2p' "$HOOK")" "line 2 should be the one-sentence summary the launcher prints"
   run_hook - --kind ship --relaunch 0
   expect_code 2 "$STATUS" "a missing option should be a usage error"
   assert_contains "$ERR" 'nexus-spawn-hook: --task is required' "a missing option should be named"
-  run_hook - --kind ship --relaunch maybe --task t --instructions "$UNIT_FILE" --task-data "$UNIT_DATA" --mode local-only --project /p
+  run_hook - --kind ship --relaunch maybe --task t --instructions "$UNIT_FILE" --task-data "$UNIT_DATA" --mode local-only --project /p --harness claude --model '' --raw-launch 0
   expect_code 2 "$STATUS" "a bad --relaunch value should be a usage error"
-  run_hook - --kind ship --relaunch 0 --task t --instructions "$UNIT_FILE" --task-data relative/dir --mode local-only --project /p
+  run_hook - --kind ship --relaunch 0 --task t --instructions "$UNIT_FILE" --task-data relative/dir --mode local-only --project /p --harness claude --model '' --raw-launch 0
   expect_code 2 "$STATUS" "a relative --task-data should be a usage error"
   cmp -s "$TMP_ROOT/unit/usage/brief.before" "$UNIT_FILE" || fail "a usage error changed the instruction file"
   pass "usage: --help prints the header, and a missing or malformed option is refused with status 2"
@@ -1141,6 +1308,10 @@ LAUNCH_CASES='
 '
 HOOK_CASES='
   test_every_other_kind_and_relaunch_is_a_silent_no_op
+  test_the_list_decides_tool_and_provider
+  test_an_unusable_list_stops_every_other_tool
+  test_a_second_mate_home_follows_its_primary
+  test_launches_follow_the_list
   test_every_named_path_is_inside_the_task_data
   test_a_second_first_launch_keeps_the_section
   test_the_stop_for_the_line_names_where_it_looked

@@ -32,6 +32,7 @@ It is advice when it is text in a worker's instructions: a worker can skip it, a
 | With the quality layer off, a worker's instructions are byte for byte Firstmate's | Code: the [launch hook](spawn-hook.md) | Nexus |
 | The quality section is added once, at a ship worker's first launch | Code: the launch hook and the [quality script](quality-script.md) | Nexus |
 | The level is the one the task text declares in its `Quality:` line, which must give a reason, raised to the configured minimum; a ship launch without such a line is stopped, and nothing else in the task text is read for the level | Code requires the line and applies the minimum; whether the declared level fits the task, and whether its reason is a good one, nothing checks | Nexus |
+| In a home with a list of allowed tools, a worker starts on a tool or model provider other than Claude Code only where the list lets its project go there | Code: the [launch hook](spawn-hook.md#which-work-may-go-to-which-tool) | Nexus |
 | Under `strict`, a high-level task in a delivery mode that does not run the pipeline is refused at launch | Code: the launch hook | Nexus |
 | Under `auto`, the same task is launched with a notice | Advice, to whoever launches it | Nexus |
 | A worker raises its level when the code touches a listed surface or the script rates its diff high, records the raise as a line in its evidence file and names it in its report | Advice | The quality practices |

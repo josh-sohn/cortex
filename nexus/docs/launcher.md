@@ -40,6 +40,8 @@ A `nexus-<name>-lib.sh` file is a library that other scripts source, so the laun
 It prints one `pass`, `fail` or `skip` line per check and exits non-zero when any check fails.
 Its `starts:` line shows the command `nexus` starts in this home, with the stored arguments.
 A `warn` line is about how the home starts its tools; it stands in the way of no update and leaves the exit status as it is.
+One warns when `nexus` starts another tool than Claude Code and Firstmate's `config/crew-harness` names none, because workers then copy the main tool: `echo claude > config/crew-harness` keeps them on Claude Code.
+Others name a [list of allowed tools](spawn-hook.md#which-work-may-go-to-which-tool) that cannot be read and a second-mate home that list does not reach.
 It verifies:
 
 - the home's `config/self-update-source` names the remote `nexus` and Nexus's branch;

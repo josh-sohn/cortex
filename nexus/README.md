@@ -45,7 +45,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-private.sh`](bin/nexus-private.sh) | `nexus private` |
 | [`bin/nexus-publish-check.sh`](bin/nexus-publish-check.sh) | `nexus publish-check` |
 | [`bin/nexus-quality.sh`](bin/nexus-quality.sh) | `nexus quality` |
-| [`bin/nexus-spawn-hook.sh`](bin/nexus-spawn-hook.sh) | `nexus spawn-hook`; run by `bin/fm-spawn.sh` at a ship worker's first launch |
+| [`bin/nexus-spawn-hook.sh`](bin/nexus-spawn-hook.sh) | `nexus spawn-hook`; run by `bin/fm-spawn.sh` at a worker's launch |
 | [`bin/nexus-status.sh`](bin/nexus-status.sh) | `nexus status` |
 | [`bin/nexus-sync.sh`](bin/nexus-sync.sh) | `nexus sync` |
 | [`bin/nexus-waiting.sh`](bin/nexus-waiting.sh) | `nexus waiting` |
@@ -53,6 +53,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-cards-lib.sh`](bin/nexus-cards-lib.sh) | sourced by the cards and waiting commands, and asked by their Python modules |
 | [`bin/nexus_cards.py`](bin/nexus_cards.py) | run by the cards and waiting commands: the cards and what is done with them |
 | [`bin/nexus_columns.py`](bin/nexus_columns.py) | imported by `bin/nexus_cards.py`: what is next, working and awaiting merge, over every home |
+| [`bin/nexus-allowed-tools-lib.sh`](bin/nexus-allowed-tools-lib.sh) | sourced by the launch hook and the doctor, which read which project's work may go to which tool |
 | [`bin/nexus-error-pause-lib.sh`](bin/nexus-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
 | [`bin/nexus-fleet-lib.sh`](bin/nexus-fleet-lib.sh) | sourced by the fleet and status commands, which read the machine list |
 | [`bin/nexus-herdr-labels-lib.sh`](bin/nexus-herdr-labels-lib.sh) | sourced by `bin/backends/herdr.sh` and the command that renames a workspace |
@@ -129,7 +130,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`docs/quality-texts.md`](docs/quality-texts.md): the quality texts a worker reads.
 - [`docs/responsibilities.md`](docs/responsibilities.md): what Firstmate, Nexus, the quality practices and the validation pipeline each own, and which guarantees are enforced by code.
 - [`docs/second-mates.md`](docs/second-mates.md): what moves a second-mate home, what is done in each home, what never changes, the names herdr shows for the homes, and what to do with a home that lags, has diverged or is busy.
-- [`docs/spawn-hook.md`](docs/spawn-hook.md): the launch hook that adds the quality section to a ship worker's instructions.
+- [`docs/spawn-hook.md`](docs/spawn-hook.md): the launch hook, which keeps a project's work on the tools allowed for it and adds the quality section to a ship worker's instructions.
 - [`docs/status.md`](docs/status.md): `nexus status` and what each of its lines means.
 - [`docs/sync.md`](docs/sync.md): the upstream sync and how a person reviews an update.
 - [`docs/update-notice.md`](docs/update-notice.md): the update notice repeat fix.
