@@ -42,6 +42,7 @@ Its `starts:` line shows the command `nexus` starts in this home, with the store
 A `warn` line is about how the home starts its tools; it stands in the way of no update and leaves the exit status as it is.
 One warns when `nexus` starts another tool than Claude Code and Firstmate's `config/crew-harness` names none, because workers then copy the main tool: `echo claude > config/crew-harness` keeps them on Claude Code.
 Others name a [list of allowed tools](spawn-hook.md#which-work-may-go-to-which-tool) that cannot be read and a second-mate home that list does not reach.
+Where Grok is installed, or `nexus` starts it, a `grok-row` line says whether Grok's settings show [the Nexus row](#the-nexus-row-on-grok); it is a `skip` when they do not.
 It verifies:
 
 - the home's `config/self-update-source` names the remote `nexus` and Nexus's branch;
@@ -134,7 +135,7 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 Switch it on with `echo protoss > config/nexus-theme` in the home, and off by deleting that file.
 A session that is running follows at `/reload-plugins`; a new one starts with it.
 
-The screen is a [mod for Claude Code](../../.agents/skills/nexus-protoss/hooks/register.ts), and Pi has [its own layer](#the-protoss-screen-on-pi) over the same texts and pictures; another harness never shows it.
+The screen is a [mod for Claude Code](../../.agents/skills/nexus-protoss/hooks/register.ts), and Pi has [its own layer](#the-protoss-screen-on-pi) over the same texts and pictures; Grok shows [one row](#the-nexus-row-on-grok) of it, and another harness nothing.
 It stays out of every other window: a worker's and a second mate's sessions carry the same files, and [the reading of the home](../../.agents/skills/nexus-protoss/lib/nexus-protoss-home.ts) says how they are told from the primary's.
 Its colors are for a dark window, and darker ones are used when Claude Code's `theme` is a light one.
 With the theme `auto` it can learn of a light window only from the terminal's `COLORFGBG`, so on a light terminal that does not set it, choose a light theme in `/config`.
@@ -173,15 +174,54 @@ What differs from Claude Code:
 A session that is running follows a change of the setting at `/reload`.
 The extension is written against Pi 1.12.0, and no Pi has shown it yet; [harnesses](harnesses.md#the-protoss-screen-on-pi) says what is proved.
 
+### The Nexus row on Grok
+
+Grok lets a command fill one row of its window, its status line, and has no place for the start picture, the psi orb, the alert or the working words.
+So a primary that runs on Grok shows one row, printed by [`nexus grok row`](../bin/nexus-grok.sh):
+
+```text
+◈ NEXUS  Grok 4.7   ◉ OBSERVATORY  ctrl+b a ◉   needs you 2  3 PRs to review   energy ▰▰▰▰▰▰▰▱▱▱ 72%   weekly limit 59% left
+```
+
+- After the Observatory stands how many cards are open and the title of the newest, or `The Khala is at peace`.
+  For a minute after a card opened or was rewritten, the row names that card instead, marked `new`.
+- Energy ends where Grok compacts: at `auto_compact_threshold_percent` in Grok's own settings file, or at 85 percent without it.
+- The weekly limit is xAI's, from [the home's file](#the-limits).
+- A narrow window loses the time of the reset, the day, the weekly limit, the title, the bar, the energy, the Observatory, and the number of cards last; a `new` title outlasts all but that number.
+- Grok hides the row on its welcome screen, and runs the command again after activity and every ten seconds.
+- What Grok does not say is left out, and a row that cannot be drawn is empty.
+
+Grok has one such setting for every session on the machine, in `~/.grok/config.toml`.
+Only the main session of the home that was switched on gets the Nexus row, with `protoss` in its `config/nexus-theme`.
+Every other session, a worker's and a second mate's included, gets a plain row with the model, the folder and the energy.
+
+Switch it on in the primary's home, and start Grok again:
+
+```sh
+nexus grok settings           # shows the one section and changes nothing
+nexus grok settings --apply   # adds it, after a copy of the file
+nexus grok settings --remove  # takes it out again
+```
+
+`--apply` can be run again, and moves the row to this home when another one had it.
+It keeps a linked file a link, and leaves a file alone that has a status line of its own.
+Grok can write that file itself; if it drops the two marker lines, the section reads as the person's own from then on and is removed by hand.
+
+The row has no colors, because Grok's page does not say whether it shows them.
+To try them, write `dark` or `light`, after the ground of the window, into the home's `config/nexus-grok-colors`: the next row has them.
+When codes such as `[38;2;` stand in the row instead, delete the file.
+
+No Grok has shown the row yet; [harnesses](harnesses.md#the-nexus-row-on-grok) says what is proved.
+
 ### The limits
 
 [`nexus limits arm`](../bin/nexus-limits.sh) has the home's watcher read what is used of the Claude, ChatGPT and xAI plans' weekly and five hour limits at each of its rounds of checks, every five minutes, into one file, `state/nexus-limits.json`.
 Every screen reads that file, so all of them show the same numbers.
-A screen leaves out a plan that could not be read, and every reading older than half an hour, so with the watcher stopped the limits go from Pi's status line and never stand there wrong.
+A screen leaves out a plan that could not be read, and every reading older than half an hour, so with the watcher stopped the limits go from Pi's status line and Grok's row and never stand there wrong.
 
 The numbers come from `quota-axi`, with the sign-ins that are there and without renewing one; no model is asked.
 `nexus limits` shows what the file holds, and `nexus limits disarm` ends the readings and deletes it.
-Without it the Claude Code line shows its own readings, as it always does, and Pi's shows no limit.
+Without it the Claude Code line shows its own readings, as it always does, and Pi's and Grok's show no limit.
 
 ## The cards and the four columns
 

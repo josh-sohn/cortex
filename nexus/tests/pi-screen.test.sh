@@ -18,7 +18,8 @@
 #
 # The type check reads Pi's published types. It is the one case that needs the
 # network, to download the packages with `npm pack` into a temporary folder,
-# where nothing of them runs but the compiler. It runs where
+# where nothing of them runs but the compiler. The row on Grok, which shares the
+# files that know no tool, is checked with it. It runs where
 # NEXUS_TEST_PI_TYPES, or NEXUS_TEST_REQUIRE_TOOLS as in Nexus CI, is set to 1.
 set -u
 
@@ -115,17 +116,17 @@ test_the_types_of_pi() {
   done
   mkdir -p "$dir/.pi/extensions" "$dir/.agents/skills/nexus-protoss"
   cp "$ROOT/.pi/extensions/nexus-protoss.ts" "$dir/.pi/extensions/"
-  cp -R "$ROOT/.agents/skills/nexus-protoss/lib" "$dir/.agents/skills/nexus-protoss/"
+  cp -R "$ROOT/.agents/skills/nexus-protoss/lib" "$ROOT/.agents/skills/nexus-protoss/grok" "$dir/.agents/skills/nexus-protoss/"
   echo '{"type":"module"}' > "$dir/package.json"
   jq -n '{compilerOptions: {allowImportingTsExtensions: true, module: "NodeNext", moduleResolution: "NodeNext", noEmit: true, skipLibCheck: true,
     strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, erasableSyntaxOnly: true, target: "ES2023", types: ["node"]},
-    files: [".pi/extensions/nexus-protoss.ts"]}' > "$dir/tsconfig.json"
-  node "$dir/node_modules/typescript/lib/tsc.js" -p "$dir/tsconfig.json" > "$dir/found" || fail "the types of Pi $PI_VERSION refuse the extension: $(cat "$dir/found")"
+    files: [".pi/extensions/nexus-protoss.ts", ".agents/skills/nexus-protoss/grok/nexus-protoss-grok.ts"]}' > "$dir/tsconfig.json"
+  node "$dir/node_modules/typescript/lib/tsc.js" -p "$dir/tsconfig.json" > "$dir/found" || fail "the types of Pi $PI_VERSION refuse the extension, or those of Node the row on Grok: $(cat "$dir/found")"
   # A compiler that finds no types takes everything, so it has to refuse a method Pi does not have.
   sed -i.bak 's/ctx\.getContextUsage()/ctx.getNoSuchThing()/' "$dir/.pi/extensions/nexus-protoss.ts"
   ! node "$dir/node_modules/typescript/lib/tsc.js" -p "$dir/tsconfig.json" > "$dir/found" || fail "the type check does not see Pi's types"
   assert_grep "Property 'getNoSuchThing' does not exist" "$dir/found" "what the type check refuses"
-  pass "the extension and what it imports pass a strict type check against the types Pi $PI_VERSION publishes"
+  pass "the extension and what it imports pass a strict type check against the types Pi $PI_VERSION publishes, and so does the row on Grok against those of Node"
 }
 
 test_the_extension_against_the_stand_in

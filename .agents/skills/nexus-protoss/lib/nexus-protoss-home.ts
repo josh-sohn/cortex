@@ -9,11 +9,12 @@
 //
 // The cards. `nexus waiting watched` names the paths that change when a card or a home does. A
 // look at their times every few seconds starts nothing; only a change has `nexus waiting list`
-// read the titles again.
+// read the titles again. A tool that starts the screen anew for each row has no last look to compare
+// with, so it asks for the list each time, with when each card was written.
 //
 // The limits. nexus/bin/nexus-limits.sh writes state/nexus-limits.json on the watcher's rounds, and
 // says what is in it.
-import { boardKeys, limitsOf, parseCards, parseCounts, THEME_WORD, type Card, type Counts, type Limits, type Reading } from "./nexus-protoss-screen.ts";
+import { boardKeys, limitsOf, parseCards, parseCounts, THEME_WORD, type Card, type Counts, type Limits, type Reading, type Waiting } from "./nexus-protoss-screen.ts";
 
 /** The variables the screen asks for. Each has a reader of its own, because Claude Code wants every name spelled out where it is read. */
 type Variable = "FM_TASK_ID" | "HOME" | "XDG_CONFIG_HOME" | "HERDR_CONFIG_PATH";
@@ -116,6 +117,26 @@ export class CardWatch {
   /** A turn began: no card is new any more. */
   turnBegan(): void {
     this.newIds = new Set();
+  }
+}
+
+/** How long a card is new for a tool that keeps nothing between two rows. */
+const NEW_MS = 60_000;
+
+/** The open cards for a single row: the one opened or rewritten last while it is new, or else the newest. Nothing where they cannot be read. */
+export async function readWaiting(host: Host): Promise<Waiting | undefined> {
+  try {
+    const cards = (await runScript(host, "nexus-waiting.sh", "list", "--written"))
+      .split("\n")
+      .flatMap((line) => {
+        const [, written, title = ""] = /^[^\t]+\t(\d+)\t(.*)$/.exec(line) ?? [];
+        return title.trim() === "" ? [] : [{ writtenAt: Number(written) * 1000, title: title.trim() }];
+      });
+    const last = cards.reduce<(typeof cards)[number] | undefined>((one, other) => (one !== undefined && one.writtenAt > other.writtenAt ? one : other), undefined);
+    const isNew = last !== undefined && (await host.now()) - last.writtenAt < NEW_MS;
+    return { count: cards.length, title: (isNew ? last : cards.at(-1))?.title, isNew };
+  } catch {
+    return undefined;
   }
 }
 

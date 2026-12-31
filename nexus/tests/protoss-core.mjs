@@ -6,7 +6,7 @@ const lib = (name) => import(`../../.agents/skills/nexus-protoss/lib/nexus-proto
 const { NEXUS_PICTURES, ORB_COLUMNS, ORB_ROWS, orbPicture } = await lib("pictures");
 const { needsDrawing, startDrawing } = await lib("drawings");
 const { drawingRows, rowText } = await lib("terminal");
-const { CardWatch, isScreenOn, LimitsWatch, readBoardKeys, readCounts } = await lib("home");
+const { CardWatch, isScreenOn, LimitsWatch, readBoardKeys, readCounts, readWaiting } = await lib("home");
 const {
   alertRuns, AT_PEACE, boardKeys, DARK, energyOf, LIGHT, limitsOf, needsLines, needsRow, parseCards, parseCounts, resetDay, startLines, statusRuns,
   widthOf, workingWord,
@@ -53,6 +53,47 @@ await check("a narrow status line loses the five hour limit, the time of the res
     `${NAME}${BOARD_NAME}`,
     NAME,
   ]);
+});
+
+await check("the open cards in the line lose the title between the weekly limit and the bar and the number last, and a title takes the columns that are free", () => {
+  const seen = (waiting) => {
+    const lines = [];
+    for (let columns = 180; columns >= 18; columns -= 1) {
+      const line = text(statusRuns({ ...session, effort: undefined, limits: { weekly: { left: 62 } }, waiting }, columns, NOW));
+      assert.ok(widthOf(line) <= columns, `${columns}: ${line}`);
+      if (lines.at(-1) !== line) lines.push(line);
+    }
+    return lines;
+  };
+  const BOARD = "   ◉ OBSERVATORY  ctrl+b a ◉";
+  const WEEKLY = "   weekly limit 62% left";
+  const short = { count: 2, title: "Which drive?" };
+  assert.deepEqual(seen({ ...short, isNew: false }), [
+    `${BOARD}   needs you 2  Which drive?${ENERGY}${WEEKLY}`,
+    `${BOARD}   needs you 2  Which drive?${ENERGY}`,
+    `${BOARD}   needs you 2${ENERGY}`,
+    `${BOARD}   needs you 2   energy 50%`,
+    `${BOARD}   needs you 2`,
+    "   needs you 2",
+    "",
+  ].map((rest) => `${NAME}${rest}`));
+  assert.deepEqual(seen({ ...short, isNew: true }), [
+    `${BOARD}   needs you 2  new Which drive?${ENERGY}${WEEKLY}`,
+    `${BOARD}   needs you 2  new Which drive?${ENERGY}`,
+    `${BOARD}   needs you 2  new Which drive?   energy 50%`,
+    `${BOARD}   needs you 2  new Which drive?`,
+    "   needs you 2  new Which drive?",
+    "   needs you 2",
+    "",
+  ].map((rest) => `${NAME}${rest}`));
+  const long = seen({ count: 1, title: "Leave the second chat out of the demo next week?", isNew: false });
+  assert.ok(long.includes(`${NAME}${BOARD}   needs you 1  Leave the second cha⋯${ENERGY}`));
+  assert.ok(long.every((line) => !/needs you 1  .{1,16}⋯/.test(line)));
+  assert.equal(seen({ count: 0, isNew: false })[0], `${NAME}${BOARD}   ${AT_PEACE}${ENERGY}${WEEKLY}`);
+});
+
+await check("a line without a model or an energy leaves them out", () => {
+  assert.equal(text(statusRuns({ limits: {}, board: "f8" }, 80, NOW)), "◈ NEXUS   ◉ OBSERVATORY  f8 ◉");
 });
 
 await check("the sign of a running turn outlasts every other part of a narrow line", () => {
@@ -247,6 +288,15 @@ await check("the limits are the plan's own in the home's file, for half an hour,
   assert.deepEqual(await left(file({ at: at(0), weekly }), "grok"), {});
   assert.deepEqual(await left(file({ at: at(0), weekly }), undefined), {});
   for (const wrong of [undefined, "", "not json", "null", "[]", '{"providers":null}', '{"providers":{"codex":7}}']) assert.deepEqual(await left(wrong, "codex"), {}, wrong);
+});
+
+await check("a row by itself names the card written last while that is new, or else the newest one, and nothing where the cards cannot be read", async () => {
+  const waiting = (list) => readWaiting(hostWith({}, {}, async (path, ...given) => (assert.deepEqual([path, ...given], ["/home/nexus/nexus/bin/nexus-waiting.sh", "list", "--written"]), list)));
+  const ago = (seconds) => NOW / 1000 - seconds;
+  assert.deepEqual(await waiting(`a\t${ago(59)}\tone\nb\t${ago(600)}\ttwo\n`), { count: 2, title: "one", isNew: true });
+  assert.deepEqual(await waiting(`a\t${ago(60)}\tone\nb\t${ago(600)}\ttwo\tand a tab\n`), { count: 2, title: "two\tand a tab", isNew: false });
+  assert.deepEqual(await waiting("a\tone\n"), { count: 0, title: undefined, isNew: false });
+  assert.equal(await readWaiting(hostWith({}, {}, async () => Promise.reject(new Error("no")))), undefined);
 });
 
 await check("a script that fails leaves out the counts, and the cards unread", async () => {

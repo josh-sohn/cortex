@@ -2,9 +2,10 @@
 //
 // Nothing in this folder knows the tool. Each tool has a thin layer that reads its session and
 // draws what these files return: ../hooks/ for Claude Code, .pi/extensions/nexus-protoss.ts for
-// Pi. The files stand here because Claude Code loads none from outside a mod's own folder.
-// nexus-protoss-home.ts reads the home, nexus-protoss-drawings.ts puts words beside the
-// pictures, and nexus-protoss-terminal.ts makes terminal text of both.
+// Pi, ../grok/ for Grok. The files stand here because Claude Code loads none from outside a mod's
+// own folder. nexus-protoss-home.ts reads the home, nexus-protoss-node.ts does for it what a tool
+// does not do itself, nexus-protoss-drawings.ts puts words beside the pictures, and
+// nexus-protoss-terminal.ts makes terminal text of both.
 //
 // The primary's window is also read by the tools that type into it, through
 // bin/fm-composer-lib.sh. Two rules keep every text here out of their way:
@@ -113,16 +114,34 @@ function limitRuns(name: string, { left }: Limit): Run[] {
   ];
 }
 
+/** The open cards, for a line that is all the screen there is: how many, and the one it names. `title` is absent without a card. */
+export type Waiting = { count: number; title?: string | undefined; isNew: boolean };
+
 /**
- * What the status line can say. `board` holds the keys that open the board. `running` is the sign
- * by which the tools that read this window know a running turn, while the line has to carry it.
+ * What the status line can say; a part that is not known is absent. `board` holds the keys that
+ * open the board. `waiting` is for a tool that shows the open cards nowhere else. `running` is the
+ * sign by which the tools that read this window know a running turn, while the line has to carry it.
  */
-export type Status = { model: string; effort?: string | undefined; energy: number; limits: Limits; board?: string | undefined; running?: string | undefined };
+export type Status = {
+  model?: string | undefined;
+  effort?: string | undefined;
+  energy?: number | undefined;
+  limits: Limits;
+  board?: string | undefined;
+  waiting?: Waiting | undefined;
+  running?: string | undefined;
+};
 
 const signRuns = (sign: string): Run[] => [{ text: sign, paint: "plain", isDim: true }];
 
 /** The parts of the status line, in the order they go when it does not fit. */
-const PARTS = ["fiveHour", "time", "effort", "day", "weekly", "bar", "energy", "board"] as const;
+const PARTS = ["fiveHour", "time", "effort", "day", "weekly", "title", "bar", "energy", "board", "count"] as const;
+type Part = (typeof PARTS)[number];
+/** The same while a card is new: its title is the alert, and outlasts all but the number. */
+const PARTS_WHILE_NEW: readonly Part[] = [...PARTS.filter((part) => part !== "title" && part !== "count"), "title", "count"];
+
+/** The fewest columns the title of a card is cut to in the status line; with less room another part goes. */
+const LEAST_TITLE = 20;
 
 /** The name of the board between two eyes, and the keys that open it. */
 function boardRuns(keys: string): Run[] {
@@ -133,15 +152,25 @@ function boardRuns(keys: string): Run[] {
   ];
 }
 
-function statusWith(parts: ReadonlySet<(typeof PARTS)[number]>, status: Status, now: number): Run[] {
-  const { energy, limits: { weekly, fiveHour }, board } = status;
-  const runs: Run[] = [
-    { text: "◈ NEXUS", paint: "gold" },
-    { text: `  ${status.model}`, paint: "plain" },
-  ];
+/** How many cards are open and the title of one, or that there is none. */
+function waitingRuns({ count, title, isNew }: Waiting, hasTitle: boolean): Run[] {
+  if (count === 0) return hasTitle ? NOTHING : [];
+  const head = needsHead(count);
+  if (!hasTitle || title === undefined) return head;
+  return [...head, { text: "  ", paint: "plain" }, ...(isNew ? NEW_MARK : []), { text: title, paint: "plain" }];
+}
+
+function statusWith(parts: ReadonlySet<Part>, status: Status, now: number): Run[] {
+  const { model, energy, limits: { weekly, fiveHour }, board, waiting } = status;
+  const runs: Run[] = [{ text: "◈ NEXUS", paint: "gold" }];
+  if (model !== undefined) runs.push({ text: `  ${model}`, paint: "plain" });
   if (status.effort !== undefined && parts.has("effort")) runs.push({ text: ` ${status.effort}`, paint: "plain", isDim: true });
   if (board !== undefined && parts.has("board")) runs.push(GAP, ...boardRuns(board));
-  if (parts.has("energy")) {
+  if (waiting !== undefined && parts.has("count")) {
+    const said = waitingRuns(waiting, parts.has("title"));
+    if (said.length > 0) runs.push(GAP, ...said);
+  }
+  if (energy !== undefined && parts.has("energy")) {
     const steps = Math.floor(energy / BAR_STEPS);
     runs.push(GAP, { text: "energy ", paint: "blue" });
     if (parts.has("bar")) {
@@ -165,9 +194,15 @@ function statusWith(parts: ReadonlySet<(typeof PARTS)[number]>, status: Status, 
 
 /** The status line's one row, with as many of its parts as fit. */
 export function statusRuns(status: Status, columns: number, now: number): Run[] {
-  for (let gone = 0; gone < PARTS.length; gone += 1) {
-    const runs = statusWith(new Set(PARTS.slice(gone)), status, now);
-    if (runsWidth(runs) <= columns) return runs;
+  const { waiting } = status;
+  const order = waiting?.isNew ? PARTS_WHILE_NEW : PARTS;
+  for (let gone = 0; gone < order.length; gone += 1) {
+    const parts = new Set(order.slice(gone));
+    const title = parts.has("title") ? waiting?.title : undefined;
+    const withTitle = (words: string) => statusWith(parts, waiting && title !== undefined ? { ...status, waiting: { ...waiting, title: words } } : status, now);
+    // A title takes the columns the other parts leave.
+    const room = columns - runsWidth(withTitle(""));
+    if (room >= Math.min(widthOf(title ?? ""), LEAST_TITLE)) return withTitle(fitted(title ?? "", room));
   }
   const least = statusWith(new Set(), status, now);
   if (status.running === undefined || runsWidth(least) <= columns) return least;
@@ -218,6 +253,11 @@ function cutTo(text: string, columns: number): string {
   return `${kept.trimEnd()}${CUT}`;
 }
 
+/** The text whole where it fits, or else cut. */
+function fitted(text: string, columns: number): string {
+  return widthOf(text) <= columns ? text : cutTo(text, columns);
+}
+
 /** What the screen says in place of the cards while none is open. */
 export const AT_PEACE = "The Khala is at peace";
 const NOTHING: Run[] = [{ text: AT_PEACE, paint: "blue" }];
@@ -225,6 +265,9 @@ const NOTHING: Run[] = [{ text: AT_PEACE, paint: "blue" }];
 function needsHead(count: number): Run[] {
   return [{ text: `needs you ${count}`, paint: "red", isBold: true }];
 }
+
+/** Stands before the title of a card that just opened. */
+const NEW_MARK: Run[] = [{ text: "new ", paint: "red", isBold: true }];
 
 /** The rows the open cards take at most, the number above them included. */
 const MOST_LINES = 5;
@@ -238,9 +281,9 @@ export function needsLines(cards: readonly Card[], newIds: ReadonlySet<string>, 
   if (cards.length === 0) return [NOTHING];
   const head = [needsHead(cards.length)];
   const pieces = cards.map(({ id, title }): Run[] => {
-    const mark: Run[] = newIds.has(id) ? [{ text: "new ", paint: "red", isBold: true }] : [];
+    const mark: Run[] = newIds.has(id) ? NEW_MARK : [];
     const room = columns - runsWidth(mark);
-    return [...mark, { text: widthOf(title) <= room ? title : cutTo(title, room), paint: "plain" }];
+    return [...mark, { text: fitted(title, room), paint: "plain" }];
   });
   for (let shown = pieces.length; shown > 0; shown -= 1) {
     const more: Run[][] = shown < pieces.length ? [[{ text: `+${pieces.length - shown} more`, paint: "plain" }]] : [];
@@ -261,7 +304,7 @@ export function alertRuns(cards: readonly Card[], columns: number): Run[] {
   const more = cards.length > 1 ? `${BETWEEN}+${cards.length - 1} more` : "";
   const title = cards[0]?.title ?? "";
   const room = columns - widthOf(`${head.text}  ${more}`);
-  return [head, { text: `  ${widthOf(title) <= room ? title : cutTo(title, room)}${more}`, paint: "plain" }];
+  return [head, { text: `  ${fitted(title, room)}${more}`, paint: "plain" }];
 }
 
 /** "6 archons, 4 probes and 1 observer on duty", without those that nobody is. */

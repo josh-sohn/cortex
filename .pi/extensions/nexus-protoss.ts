@@ -13,11 +13,8 @@
 // Written against Pi 1.12.0. That version ends on a row wider than the window, so every row is cut
 // by Pi's own measure too. The tools that type into this window know a running turn by RUNNING,
 // which its own working row no longer says; the status line says it for as long as a run lasts.
-import { execFile } from "node:child_process";
-import { access, readFile, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
 import { parseColor, truncateToWidth, visibleWidth, type Component, type TUI } from "@earendil-works/pi-tui";
 import { needsDrawing, PICTURE_GAP, startDrawing } from "../../.agents/skills/nexus-protoss/lib/nexus-protoss-drawings.ts";
@@ -29,9 +26,9 @@ import {
   LimitsWatch,
   readBoardKeys,
   readCounts,
-  SCRIPT_TIMEOUT_MS,
   type Host,
 } from "../../.agents/skills/nexus-protoss/lib/nexus-protoss-home.ts";
+import { nodeHost } from "../../.agents/skills/nexus-protoss/lib/nexus-protoss-node.ts";
 import {
   alertRuns,
   DARK,
@@ -58,28 +55,8 @@ const ROWS_SHARE = 4;
 const ALERT_COLUMNS = 60;
 const LEAST_ALERT_COLUMNS = 24;
 
-const runFile = promisify(execFile);
-
-/** What Pi does for the screen. The home is the checkout this file is in. */
-function hostOf(): Host {
-  const home = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-  const variable = (name: string) => async () => process.env[name];
-  return {
-    home,
-    env: {
-      FM_TASK_ID: variable("FM_TASK_ID"),
-      HOME: variable("HOME"),
-      XDG_CONFIG_HOME: variable("XDG_CONFIG_HOME"),
-      HERDR_CONFIG_PATH: variable("HERDR_CONFIG_PATH"),
-    },
-    exists: (path) => access(path).then(() => true, () => false),
-    read: (path) => readFile(path, "utf8").catch(() => undefined),
-    changedAt: (path) => stat(path).then(({ mtimeMs }) => mtimeMs, () => undefined),
-    run: async (path, ...given) =>
-      (await runFile(path, given, { cwd: home, env: { ...process.env, FM_HOME: home }, timeout: SCRIPT_TIMEOUT_MS })).stdout,
-    now: async () => Date.now(),
-  };
-}
+/** The home is the checkout this file is in. */
+const HOME = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 const paletteOf = (theme: Theme): Palette => (theme.appearance === "light" ? LIGHT : DARK);
 
@@ -267,7 +244,7 @@ export default function (pi: ExtensionAPI): void {
   pi.on("session_start", async (_event, ctx) => {
     end();
     if (ctx.mode !== "tui") return;
-    const [own, ui, host] = [session, ctx.ui, hostOf()];
+    const [own, ui, host] = [session, ctx.ui, nodeHost(HOME)];
     if (!(await isScreenOn(host)) || own !== session) return;
     screen = new Screen(pi, ui, host);
     screen.open(ctx);

@@ -176,7 +176,7 @@ RC=
 NOT_ADOPTED='not adopted: this home has no config/self-update-source and its repository has no remote named nexus, so its updates do not come from Nexus; nexus/docs/launcher.md describes what adoption adds'
 
 doctor() {  # <world>
-  OUT=$(PATH="$FAKEBIN:$PATH" FM_ROOT_OVERRIDE="$1/main" FM_HOME="$1/home" "$LAUNCHER" doctor 2>&1)
+  OUT=$(PATH="$FAKEBIN:$PATH" GROK_HOME="$1/grok" FM_ROOT_OVERRIDE="$1/main" FM_HOME="$1/home" "$LAUNCHER" doctor 2>&1)
   RC=$?
 }
 
@@ -492,6 +492,24 @@ test_workers_that_copy_the_main_tool_are_warned_about() {
   finish "a main tool other than Claude Code with no tool named for the workers is warned about, and nothing else is"
 }
 
+test_the_row_on_grok_is_named_where_grok_is_used() {
+  local w
+  w=$(new_world grok)
+  if ! command -v grok >/dev/null 2>&1; then
+    doctor "$w"
+    expect "neither installed nor started: no line" lacks "$OUT" "grok-row"
+  fi
+  printf 'grok\n' > "$w/home/config/nexus-primary"
+  doctor "$w"
+  expect "exit $RC" [ "$RC" -eq 0 ]
+  expect "not there" line_has "$OUT" "skip grok-row: " "nexus grok settings --apply"
+  mkdir "$w/grok"
+  GROK_HOME=$w/grok "$LAUNCHER" grok settings --apply > /dev/null
+  doctor "$w"
+  expect "there" has "$OUT" "pass grok-row: "
+  finish "the doctor says whether Grok's settings show the Nexus row, only where Grok is installed or started"
+}
+
 test_allowed_tools_list_is_read_and_reaches_the_homes() {
   local w list id
   w=$(new_world allowed)
@@ -729,6 +747,7 @@ test_integration_check_fails
 test_what_nexus_starts_is_shown
 test_workers_that_copy_the_main_tool_are_warned_about
 test_allowed_tools_list_is_read_and_reaches_the_homes
+test_the_row_on_grok_is_named_where_grok_is_used
 test_watched_tools_without_a_source_are_named
 test_provenance_check_fails
 test_lineage_fetched_ahead_passes

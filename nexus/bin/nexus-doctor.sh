@@ -89,6 +89,11 @@
 #   warn secondmate     the list does not reach a registered local home: it has
 #                       no list of its own and no parent record leading here.
 #
+# and, where Grok is installed or nexus starts it, one about the Nexus row:
+#   pass grok-row       Grok's settings file has the section that shows the row
+#                       of this home; a skip when it does not. nexus-grok.sh
+#                       owns the section and the file.
+#
 # A remote's address is read as git uses it (url.<base>.insteadOf applied)
 # and compared with a recorded repository in bin/fm-role-lib.sh's normalized
 # form: lowercase host/owner/repo without .git, or for a local path the
@@ -588,6 +593,19 @@ check_allowed_tools() {
   done < "$REGISTRY"
 }
 
+# --- the row on Grok -------------------------------------------------------
+
+check_grok_row() {
+  if ! command -v grok >/dev/null 2>&1; then
+    nexus_primary_read_harness "$FM_HOME/config" && [ "$NEXUS_PRIMARY_HARNESS" = grok ] || return 0
+  fi
+  if "$SCRIPT_DIR/nexus-grok.sh" settings --check 2>/dev/null; then
+    report pass grok-row "Grok's settings have the section that shows the Nexus row of this home"
+  else
+    report skip grok-row "Grok's settings do not have the section that shows the Nexus row of this home; \`nexus grok settings --apply\` adds it"
+  fi
+}
+
 read_provenance
 choose_layout
 show_start
@@ -602,6 +620,7 @@ check_integration_points
 check_tools
 check_crew_harness
 check_allowed_tools
+check_grok_row
 
 SUMMARY="summary: $PASSED passed, $FAILED failed, $SKIPPED skipped"
 [ "$WARNED" -eq 0 ] || SUMMARY="$SUMMARY, $WARNED warned"
