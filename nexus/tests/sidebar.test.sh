@@ -90,6 +90,8 @@ task() {
   [ -z "$4" ] || printf '%s\n' "$4" > "$WORLD/$1/state/$2.status"
 }
 sidebar() { env FM_HOME="$HOME_DIR" CLAUDE_CONFIG_DIR="$WORLD/claude" FAKE_WORLD="$WORLD" PATH="$TMP_ROOT/bin:$PATH" "$BASH" "$COMMAND" "$@" 2>&1; }
+# cards <words>: the real nexus cards, whose files the sidebar reads.
+cards() { local said; said=$(env FM_HOME="$HOME_DIR" "$BASH" "$ROOT/nexus/bin/nexus-cards.sh" "$@" 2>&1) || fail "nexus cards $1: $said"; }
 sync_well() { local said; said=$(sidebar sync) || fail "$1: the sync failed: $said"; [ -z "$said" ] || fail "$1: the sync said: $said"; }
 reports() { grep -c 'report-metadata' "$WORLD/calls" || true; }
 
@@ -198,8 +200,7 @@ test_a_card_needs_the_owner() {
   workspace nexus idle
   task main job-a "Live tickets" "done [at=1]: $PR/1"
   task main job-b "Watch the channel" ''
-  mkdir "$HOME_DIR/state/nexus-cards"
-  echo '{"key": "which-tickets", "hold": "job-a"}' > "$HOME_DIR/state/nexus-cards/which-tickets.json"
+  cards add <<< '{"key": "which-tickets", "kind": "question", "title": "Which tickets?", "hold": "job-a", "background": [["My pick", "These"]], "options": [{"value": "these", "label": "These", "effect": "They stay", "pick": true}]}'
   echo '{"key": "job-b", "hold": "", "again_at": "2999-01-01T00:00:00Z"}' > "$HOME_DIR/state/nexus-cards/job-b.json"
   sync_well "with cards"
   assert_equals $'stuck=Live tickets, nexus\nidle=Watch the channel, nexus' "$(lower)" "a task whose hold has a card, and one whose card is put off"
@@ -214,10 +215,9 @@ test_a_card_needs_the_owner() {
 
 test_names() {
   world names
-  mkdir "$HOME_DIR/state/nexus-names"
   workspace nexus idle
   task main given "APP-3: The backlog's title" ''
-  echo "The given name" > "$HOME_DIR/state/nexus-names/given"
+  cards name given "The given name"
   task main long "APP-4: A title that goes on for a good while longer than that https://example.com/x" ''
   task main no-title-here '' ''
   sync_well "the names"
