@@ -145,7 +145,8 @@ def next_card(entry):
 
 def working_card(entry):
     waits = entry["waits_for"]
-    words = [ago(entry["since"]), "at work" if not waits else "being checked" if waits["on"] == "job" else f"waits for {waits['text']}"]
+    now = {"job": "being checked", "paused": "paused"}.get(waits["on"], f"waits for {waits['text']}") if waits else "at work"
+    words = [ago(entry["since"]), now]
     return Card(1, entry, "● " + ("observer" if entry["kind"] == "scout" else "probe"), WORKING, " · ".join(filter(None, words)))
 
 
