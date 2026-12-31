@@ -251,7 +251,7 @@ async function drawAll($: Engine): Promise<string[]> {
 const ON = { [SWITCH]: "protoss\n" };
 const ALL_STOCK = Array.from({ length: 7 }, () => STOCK);
 /** The top of the psi orb. */
-const ORB = /⣠⡴⠞⠛⠛⠳⢦⣄/;
+const ORB = /⢀⣴⠞⠛⠛⠳⣦⡀/;
 
 describe("the switch", () => {
   const OFF: [string, Record<string, string>, Record<string, string>][] = [
@@ -428,7 +428,7 @@ describe("the open cards", () => {
     await $.session.start(START);
     await made.clock.advance(3_000);
     expect(await drawn()).toMatch(ORB);
-    expect(await drawn()).toContain(`⠋ ${AT_PEACE}${STOCK}`);
+    expect(await drawn()).toContain(`⠟⠁${AT_PEACE}${STOCK}`);
     expect(needsLines([], new Set(), 80, 9)).toEqual([[{ text: AT_PEACE, paint: "blue" }]]);
     expect(await drawn({ bodyColumns: 39 })).toBe(`${AT_PEACE}${STOCK}`);
     made.waiting.stdout = CARDS;
@@ -439,7 +439,7 @@ describe("the open cards", () => {
     made.waiting.stdout = "";
     made.times.set(FOLDERS[0] ?? "", 2);
     await made.clock.advance(3_000);
-    expect(await drawn()).toContain(`⠋ ${AT_PEACE}${STOCK}`);
+    expect(await drawn()).toContain(`⠟⠁${AT_PEACE}${STOCK}`);
   });
 
   test("are not said to be none before they could be read", async ($, on) => {
@@ -447,7 +447,7 @@ describe("the open cards", () => {
     made.waiting = { exitCode: 1, stdout: "" };
     await $.session.start(START);
     await made.clock.advance(3_000);
-    expect(textOf(await $.ui.render(abovePrompt()))).toContain(`⠞⠋ ${STOCK}`);
+    expect(textOf(await $.ui.render(abovePrompt()))).toContain(`⡴⠟⠁${STOCK}`);
     expect(textOf(await $.ui.render(abovePrompt({ bodyColumns: 39 })))).toBe(STOCK);
   });
 
@@ -560,7 +560,7 @@ describe("the open cards", () => {
     await clock.advance(3_000);
     const ROW = `needs you 2   Leave the chat app out? · Which shared drive?${STOCK}`;
     const drawn = async (more: Record<string, unknown>) => textOf(await $.ui.render(abovePrompt(more)));
-    expect(await drawn({ maxRows: 4 })).toBe(ROW);
+    expect(await drawn({ maxRows: 3 })).toBe(ROW);
     expect(await drawn({ bodyColumns: 39 })).toBe(`needs you 2   Leave the chat⋯ · +1 more${STOCK}`);
     expect(await drawn({ isWorking: true })).toMatch(ORB);
     await $.ui.render(promptHint(true));
@@ -640,9 +640,9 @@ describe("the pictures", () => {
       orbPicture(energy, false).rows.flat().reduce((sum, { text, color }) => sum + (color !== undefined && wanted.includes(color) ? text.length : 0), 0);
     const energies = [100, 90, 50, 20, 19, 0];
     const counts = (...wanted: readonly string[]) => energies.map((energy) => cellsOf(energy, ...wanted));
-    expect(counts(RIM, CURRENT, CORE, EMPTY, ...LOW)).toEqual([44, 44, 44, 44, 44, 44]);
-    expect(counts(EMPTY)).toEqual([0, 4, 20, 36, 36, 36]);
-    expect(counts(CORE)).toEqual([2, 2, 2, 0, 0, 0]);
+    expect(counts(RIM, CURRENT, CORE, EMPTY, ...LOW)).toEqual([32, 32, 32, 32, 32, 32]);
+    expect(counts(EMPTY)).toEqual([0, 4, 16, 24, 24, 24]);
+    expect(counts(CORE)).toEqual([4, 4, 2, 0, 0, 0]);
     expect(counts(...LOW)).toEqual([0, 0, 0, 0, 8, 8]);
     expect(allColors(orbPicture(50, true)).has(EMPTY)).toBe(false);
   });

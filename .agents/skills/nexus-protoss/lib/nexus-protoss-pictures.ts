@@ -165,19 +165,17 @@ export const NEXUS_PICTURES: readonly Picture[] = [LARGE, MIDDLE, SMALL].map(pic
 
 /** The psi orb: two currents that curl around a bright core, with dark between them, in braille dots. */
 const ORB = [
-  " ⣠⡴⠞⠛⠛⠳⢦⣄ ",
-  "⣰⠏⢀⡴⠛⠛⠳⣦⠹⣆",
-  "⣿ ⠸⠇⢾⡷⢰⡆ ⣿",
-  "⠹⣆⠻⢦⣤⣤⠞⠁⣰⠏",
-  " ⠙⠳⢦⣤⣤⡴⠞⠋ ",
+  "⢀⣴⠞⠛⠛⠳⣦⡀",
+  "⣾⠁⣴⢋⡉⢀⠈⣷",
+  "⢿⡀⠁⣈⣡⠟⢀⡿",
+  "⠈⠻⢦⣤⣤⡴⠟⠁",
 ];
-/** What each of its cells is: `r` the rim, `c` a current, `C` the core. */
+/** What each of its cells is: `r` the rim, `c` a current, `C` one with a dot of the core. */
 const ORB_PARTS = [
-  " rrrrrrrr ",
-  "rrccccccrr",
-  "r ccCCcc r",
-  "rrccccccrr",
-  " rrrrrrrr ",
+  "rrrrrrrr",
+  "rrcCCcrr",
+  "rrcCCcrr",
+  "rrrrrrrr",
 ];
 
 type OrbColors = { empty: string; r: string; c: string; C: string };
@@ -192,7 +190,7 @@ const ORB_COLORS = {
   },
 } as const satisfies Record<"dark" | "light", Record<"full" | "low", OrbColors>>;
 
-export const ORB_COLUMNS = 10;
+export const ORB_COLUMNS = 8;
 export const ORB_ROWS = ORB.length;
 /** A cell of braille is four rows of dots. */
 const DOT_ROWS = 4;

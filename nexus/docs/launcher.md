@@ -74,11 +74,10 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 
 ```text
 ✳ Consulting the Khala… (12s · ↓ 300 tokens)
- ⣠⡴⠞⠛⠛⠳⢦⣄
-⣰⠏⢀⡴⠛⠛⠳⣦⠹⣆
-⣿ ⠸⠇⢾⡷⢰⡆ ⣿   needs you 2
-⠹⣆⠻⢦⣤⣤⠞⠁⣰⠏   new 3 PRs to review · Drive sync tonight
- ⠙⠳⢦⣤⣤⡴⠞⠋
+⢀⣴⠞⠛⠛⠳⣦⡀
+⣾⠁⣴⢋⡉⢀⠈⣷   needs you 2
+⢿⡀⠁⣈⣡⠟⢀⡿   new 3 PRs to review · Drive sync tonight
+⠈⠻⢦⣤⣤⡴⠟⠁
 ────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────
