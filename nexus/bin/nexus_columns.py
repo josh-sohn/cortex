@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# nexus_columns.py - reads the four columns of the Nexus board from every home's own records, at each call and without writing any.
+# nexus_columns.py - reads the four columns of the Observatory from every home's own records, at each call and without writing any.
 #
 # Used by nexus/bin/nexus_cards.py, and importable by a script beside it:
 #   read_board(primary) -> Board
