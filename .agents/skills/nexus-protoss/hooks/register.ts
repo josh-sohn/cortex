@@ -30,9 +30,9 @@ import {
   boardKeys,
   clockText,
   closesTurn,
-  colorsOf,
   compactionPoint,
   durationText,
+  effortOf,
   energyOf,
   modelName,
   needsLines,
@@ -87,6 +87,12 @@ let hasDraft = false;
 let board: string | undefined;
 /** Where the chat compacts, for the model and window it was asked for. */
 let compaction: { of: string; at: Promise<number | undefined> } | undefined;
+/**
+ * What the header says of the model. It is drawn anew when the effort changes, but names only one
+ * that somebody set. For the model's own there is the one the last turn ran at.
+ */
+let header = "";
+let turnEffort: string | undefined;
 /** Whether this session has a terminal of its own to draw in. */
 let hasScreen = false;
 let timer: { cancel(): void } | undefined;
@@ -249,8 +255,9 @@ function row($: EngineInterface, e: RenderInput, runs: readonly Run[]): RenderEl
     wrap: "truncate-end",
     children: runs.map((run) =>
       Text({
-        ...colorsOf(run.paint, palette),
+        ...(run.paint !== "plain" && { color: palette[run.paint] }),
         bold: run.isBold === true,
+        dimColor: run.isDim === true,
         children: run.text,
       }),
     ),
@@ -324,17 +331,31 @@ export const register: Register = (on) => {
     return next(e);
   });
 
+  on("classic.Stop", async ($, e, next) => {
+    if ((await isOn($)) && e.agent_id === undefined && e.effort?.level !== turnEffort) {
+      turnEffort = e.effort?.level;
+      $.ui.invalidate("ui.render");
+    }
+    return next(e);
+  });
+
   on("ui.render", { component: "StatusLine" }, async ($, e, next) => {
     if (!(await isOn($))) return next(e);
     const model = modelName(await $.session.model());
     const now = await $.clock.now();
     const limits = parseLimits((await $.session.usage()).rateLimits, now);
-    return row($, e, statusRuns({ model, energy: await energyNow($), limits, cards: cards.length, board }, e.props.columns, now));
+    const status = { model, effort: effortOf(header, model) ?? turnEffort, energy: await energyNow($), limits, board };
+    return row($, e, statusRuns(status, e.props.columns, now));
   });
 
   on("ui.render", { component: "Welcome" }, async ($, e, next) => {
     // A copy of the header belongs to another session, or to a text without pictures.
     if (!(await isOn($)) || e.surface !== "terminal" || !e.props.isLive) return next(e);
+    if (e.props.model !== header) {
+      header = e.props.model;
+      turnEffort = undefined;
+      $.ui.invalidate("ui.render");
+    }
     const lines = startLines(counts, cards.length);
     const words = Math.max(...lines.map((line) => line.reduce((width, run) => width + widthOf(run.text), 0)));
     const { columns, rows } = e.viewport ?? { columns: 0, rows: 0 };
@@ -383,13 +404,13 @@ export const register: Register = (on) => {
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     if (!(await isOn($)) || e.surface !== "terminal" || e.props.hasSurvey) return next(e);
     hasCorner = e.viewport?.isFullscreen === true;
-    if (cards.length === 0) return next(e);
     const room = e.props.bodyColumns - DOME_COLUMNS - PICTURE_GAP;
     // While a turn runs behind a draft, the working word is the only sign of it, and the tools
     // that read this window look for it in the last twelve rows. Any row here could push it out.
     if (e.props.isWorking && hasDraft) return next(e);
-    if (room < DOME_WORDS || e.props.maxRows < DOME_ROWS) return row($, e, needsRow(cards, e.props.bodyColumns));
-    const lines = needsLines(cards, newIds, room, e.props.maxRows);
+    const isRead = readAt !== undefined;
+    if (room < DOME_WORDS || e.props.maxRows < DOME_ROWS) return isRead ? row($, e, needsRow(cards, e.props.bodyColumns)) : next(e);
+    const lines = isRead ? needsLines(cards, newIds, room, e.props.maxRows) : [];
     return beside($, e, domePicture(await energyNow($), palette.isLight), lines);
   });
 };

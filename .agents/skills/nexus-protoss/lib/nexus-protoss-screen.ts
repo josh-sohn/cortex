@@ -13,16 +13,14 @@ export const THEME_WORD = "protoss";
 /** Stands where words were cut. */
 export const CUT = "⋯";
 
-/** Which color a run of text takes; `plain` is the terminal's own, and `badge` dark on a gold ground. */
-export type Paint = "gold" | "blue" | "red" | "plain" | "badge";
-export type Run = { text: string; paint: Paint; isBold?: true };
-export type Palette = Record<"gold" | "blue" | "red", string> & { isLight: boolean };
+/** Which color a run of text takes; `plain` is the terminal's own. */
+export type Paint = "gold" | "blue" | "red" | "plain";
+export type Run = { text: string; paint: Paint; isBold?: true; isDim?: true };
+export type Palette = Record<Exclude<Paint, "plain">, string> & { isLight: boolean };
 
 /** For a dark ground, and darker ones that can be read on a light ground. Red is what needs the owner. */
 const DARK: Palette = { gold: "#ffd75f", blue: "#5fafff", red: "#ff6b6b", isLight: false };
 const LIGHT: Palette = { gold: "#875f00", blue: "#005faf", red: "#af0000", isLight: true };
-/** The badge brings its own ground, so it is the same on both. */
-const BADGE = { color: "#0b0f1a", backgroundColor: "#ffd75f" };
 
 /**
  * The colors for Claude Code's `theme` setting. `auto` does not say which ground Claude Code
@@ -36,18 +34,20 @@ export function paletteFor(theme: unknown, colorFgBg: string | undefined): Palet
   return /;(7|15)$/.test(colorFgBg ?? "") ? LIGHT : DARK;
 }
 
-/** The colors of a run on a ground. */
-export function colorsOf(paint: Paint, palette: Palette): { color?: string; backgroundColor?: string } {
-  if (paint === "plain") return {};
-  return paint === "badge" ? BADGE : { color: palette[paint] };
-}
-
 /** `claude-opus-5-6` as a person writes it, `Opus 5.6`; any other id as it is. */
 export function modelName(id: string): string {
   const parts = /claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?![\d])/.exec(id);
   if (parts === null) return id;
   const [, family = "", major = "", minor] = parts;
   return `${family.charAt(0).toUpperCase()}${family.slice(1)} ${major}${minor === undefined ? "" : `.${minor}`}`;
+}
+
+/**
+ * The effort in what Claude Code's header says of the session's model, `Opus 5.6 with xhigh effort`.
+ * Nothing for a model without one, or where the header speaks of another model.
+ */
+export function effortOf(header: string, model: string): string | undefined {
+  return header.startsWith(model) ? / with (\S+) effort$/.exec(header)?.[1] : undefined;
 }
 
 const COUNT_NAMES = ["archons", "probes", "observers"] as const;
@@ -146,17 +146,19 @@ function limitRuns(name: string, { left }: Limit): Run[] {
   ];
 }
 
-/** What the status line can say; `board` holds the keys that open the board, and `cards` how many wait on it. */
-export type Status = { model: string; energy: number; limits: Limits; cards: number; board?: string | undefined };
+/** What the status line can say; `board` holds the keys that open the board. */
+export type Status = { model: string; effort?: string | undefined; energy: number; limits: Limits; board?: string | undefined };
 
 /** The parts of the status line, in the order they go when it does not fit. */
-const PARTS = ["fiveHour", "time", "day", "weekly", "bar", "boardWords", "energy", "board"] as const;
+const PARTS = ["fiveHour", "time", "effort", "day", "weekly", "bar", "energy", "board"] as const;
 
-/** The badge of the board, one piece that reads as a button, or its shortest form. */
-function badgeRun(keys: string, cards: number, hasWords: boolean): Run {
-  const waiting = cards === 0 ? "" : `${cards} ${cards === 1 ? "needs" : "need"} you  `;
-  const words = hasWords ? `${waiting}${keys} to open` : keys;
-  return { text: ` ◈ OBSERVATORY  ${words} `, paint: "badge", isBold: true };
+/** The name of the board between two eyes, and the keys that open it. */
+function boardRuns(keys: string): Run[] {
+  return [
+    { text: "◉ OBSERVATORY", paint: "gold", isBold: true },
+    { text: `  ${keys} `, paint: "plain" },
+    { text: "◉", paint: "gold", isBold: true },
+  ];
 }
 
 function statusWith(parts: ReadonlySet<(typeof PARTS)[number]>, status: Status, now: number): Run[] {
@@ -165,7 +167,8 @@ function statusWith(parts: ReadonlySet<(typeof PARTS)[number]>, status: Status, 
     { text: "◈ NEXUS", paint: "gold" },
     { text: `  ${status.model}`, paint: "plain" },
   ];
-  if (board !== undefined && parts.has("board")) runs.push(GAP, badgeRun(board, status.cards, parts.has("boardWords")));
+  if (status.effort !== undefined && parts.has("effort")) runs.push({ text: ` ${status.effort}`, paint: "plain", isDim: true });
+  if (board !== undefined && parts.has("board")) runs.push(GAP, ...boardRuns(board));
   if (parts.has("energy")) {
     const steps = Math.floor(energy / BAR_STEPS);
     runs.push(GAP, { text: "energy ", paint: "blue" });
@@ -198,14 +201,14 @@ export function statusRuns(status: Status, columns: number, now: number): Run[] 
 
 /**
  * The keys that open the board, from the block it adds to herdr's settings file: a key pressed
- * alone, as `option+a`, or else the one after the prefix set there or herdr's own, as `ctrl+b a`.
+ * alone, as `opt + a`, or else the one after the prefix set there or herdr's own, as `ctrl+b a`.
  * Nothing without the block.
  */
 export function boardKeys(settings: string, isMac: boolean): string | undefined {
   const block = /^# >>> nexus board\b[^]*?^# <<< nexus board$/m.exec(settings)?.[0] ?? "";
   const keys = [...block.matchAll(/^key\s*=\s*"([^"]+)"/gm)].map(([, key = ""]) => key);
   const alone = keys.find((key) => !key.startsWith("prefix+"));
-  if (alone !== undefined) return isMac ? alone.replace(/\balt\+/, "option+") : alone;
+  if (alone !== undefined) return (isMac ? alone.replace(/\balt\+/, "opt+") : alone).split("+").join(" + ");
   const prefix = /^prefix\s*=\s*"([^"]+)"/m.exec(settings)?.[1] ?? "ctrl+b";
   return keys[0]?.replace("prefix+", `${prefix} `);
 }
@@ -239,6 +242,9 @@ function cutTo(text: string, columns: number): string {
   return `${kept.trimEnd()}${CUT}`;
 }
 
+/** What stands in place of the cards while none is open. */
+const NOTHING: Run[] = [{ text: "nothing needs you", paint: "plain", isDim: true }];
+
 function needsHead(count: number): Run[] {
   return [{ text: `needs you ${count}`, paint: "red", isBold: true }];
 }
@@ -252,6 +258,7 @@ const BETWEEN = " · ";
  * side as far as they fit, and how many more there are where the rows end. `newIds` are marked.
  */
 export function needsLines(cards: readonly Card[], newIds: ReadonlySet<string>, columns: number, rows: number): Run[][] {
+  if (cards.length === 0) return [NOTHING];
   const head = [needsHead(cards.length)];
   const pieces = cards.map(({ id, title }): Run[] => {
     const mark: Run[] = newIds.has(id) ? [{ text: "new ", paint: "red", isBold: true }] : [];
@@ -308,6 +315,7 @@ const SHORTEST_ITEM = 8;
 
 /** The open cards in one row, where there is no room for the dome: whole titles while they fit, then how many more there are. */
 export function needsRow(cards: readonly Card[], columns: number): Run[] {
+  if (cards.length === 0) return NOTHING;
   const items = cards.map((card) => card.title);
   const head = needsHead(items.length);
   const room = columns - runsWidth(head) - widthOf(GAP.text);

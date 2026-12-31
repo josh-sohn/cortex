@@ -7,9 +7,9 @@ import {
   alertRuns,
   boardKeys,
   closesTurn,
-  colorsOf,
   compactionPoint,
   durationText,
+  effortOf,
   energyOf,
   modelName,
   needsLines,
@@ -148,6 +148,7 @@ function world(on: On, files: Record<string, string>, env: Record<string, string
   on("session.start", async (_$, e) => ({ cwd: e.cwd }));
   on("command.run", async () => ({ text: "Reloaded" }));
   on("turn.start", async (_$, e) => ({ turnId: e.turnId }));
+  on("classic.Stop", async () => ({}));
   on("session.info", async () => ({ value: { platform: "macos" } as never }));
   on("session.model", async () => ({ value: "claude-opus-5-6" }));
   on("session.usage", async (_$, e) => {
@@ -331,22 +332,42 @@ describe("the status line", () => {
     expect(made.calls.filter((call) => call === "breakdown").length).toBe(2);
   });
 
-  test("holds the board's badge, with the open cards and the keys, while it is switched on and herdr has them", async ($, on) => {
-    const { files, waiting } = world(on, { ...ON, [HERDR]: HERDR_SETTINGS }, { HOME: "/home/nexus", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "60" });
+  test("names the board between two eyes, with its keys, while it is switched on and herdr has them", async ($, on) => {
+    const { files } = world(on, { ...ON, [HERDR]: HERDR_SETTINGS }, { HOME: "/home/nexus", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "60" });
     const reload = { command: "reload-plugins", args: "", origin: { kind: "composer" as const }, presentation: { isFullscreen: false, columns: 80 } };
     const line = async () => textOf(await $.ui.render(statusLine(180)));
-    waiting.stdout = CARDS;
     await $.session.start(START);
     expect(await line()).toBe(FULL_ROW);
     files.set(BOARD, "");
     await $.command.run(reload);
-    expect(await line()).toBe(FULL_ROW.replace(NAME, `${NAME}    ◈ OBSERVATORY  2 need you  ctrl+s a to open `));
+    expect(await line()).toBe(FULL_ROW.replace(NAME, `${NAME}   ◉ OBSERVATORY  ctrl+s a ◉`));
     files.set(HERDR, WITH_KEY_ALONE);
     await $.command.run(reload);
-    expect(await line()).toContain("  option+a to open ");
+    expect(await line()).toContain("   ◉ OBSERVATORY  opt + a ◉   ");
     files.delete(HERDR);
     await $.command.run(reload);
     expect(await line()).toBe(FULL_ROW);
+  });
+
+  test("says the effort after the model as the header has it, dim, and follows it", async ($, on) => {
+    const { calls } = world(on, ON);
+    await $.session.start(START);
+    const line = async () => textOf(await $.ui.render(statusLine(180)));
+    const redraws = () => calls.filter((call) => call === "redraw").length;
+    expect(await line()).toBe(FULL_ROW);
+    const before = redraws();
+    await $.ui.render(welcome(120, 60, { model: "Opus 5.6 with xhigh effort" }));
+    await $.ui.render(welcome(120, 60, { model: "Opus 5.6 with xhigh effort" }));
+    expect(redraws()).toBe(before + 1);
+    expect(await line()).toBe(FULL_ROW.replace(NAME, `${NAME} xhigh`));
+    await $.ui.render(welcome(120, 60, { model: "Opus 5.6 with low effort" }));
+    await $.ui.render(welcome(120, 60, { model: "Opus 5.6 with max effort", isLive: false }));
+    expect(await line()).toBe(FULL_ROW.replace(NAME, `${NAME} low`));
+    // The header names no effort that nobody set. The turns run at the model's own.
+    await $.ui.render(welcome());
+    expect(await line()).toBe(FULL_ROW);
+    await $.classic.Stop({ stop_hook_active: false, effort: { level: "medium" } });
+    expect(await line()).toBe(FULL_ROW.replace(NAME, `${NAME} medium`));
   });
 
   test("takes the colors of the ground", async ($, on) => {
@@ -381,21 +402,33 @@ describe("the working words", () => {
 });
 
 describe("the open cards", () => {
-  test("stand beside the shield dome, newest first, and nothing is drawn without one", async ($, on) => {
+  test("stand beside the shield dome, newest first, and one dim line says when nothing is open", async ($, on) => {
     const made = world(on, ON);
+    const drawn = async (more: Record<string, unknown> = {}) => textOf(await $.ui.render(abovePrompt(more)));
     await $.session.start(START);
     await made.clock.advance(3_000);
-    expect(textOf(await $.ui.render(abovePrompt()))).toBe(STOCK);
+    expect(await drawn()).toMatch(DOME);
+    expect(await drawn()).toContain(`▔nothing needs you${STOCK}`);
+    expect(JSON.stringify(await $.ui.render(abovePrompt()))).toMatch(/"dimColor":true[^{]*"nothing needs you"|"nothing needs you"[^{]*"dimColor":true/);
+    expect(await drawn({ bodyColumns: 39 })).toBe(`nothing needs you${STOCK}`);
     made.waiting.stdout = CARDS;
     made.times.set(FOLDERS[1] ?? "", 2);
     await made.clock.advance(3_000);
-    const drawn = textOf(await $.ui.render(abovePrompt()));
-    expect(drawn).toMatch(DOME);
-    expect(drawn).toContain("needs you 2new Leave the chat app out? · new Which shared drive?");
+    expect(await drawn()).toMatch(DOME);
+    expect(await drawn()).toContain("needs you 2new Leave the chat app out? · new Which shared drive?");
     made.waiting.stdout = "";
     made.times.set(FOLDERS[0] ?? "", 2);
     await made.clock.advance(3_000);
-    expect(textOf(await $.ui.render(abovePrompt()))).toBe(STOCK);
+    expect(await drawn()).toContain(`▔nothing needs you${STOCK}`);
+  });
+
+  test("are not said to be none before they could be read", async ($, on) => {
+    const made = world(on, ON);
+    made.waiting = { exitCode: 1, stdout: "" };
+    await $.session.start(START);
+    await made.clock.advance(3_000);
+    expect(textOf(await $.ui.render(abovePrompt()))).toContain(`▔${STOCK}`);
+    expect(textOf(await $.ui.render(abovePrompt({ bodyColumns: 39 })))).toBe(STOCK);
   });
 
   test("are read again only when a folder or the registry changed", async ($, on) => {
@@ -598,9 +631,10 @@ describe("the pictures", () => {
 describe("the texts", () => {
   const text = (runs: readonly Run[]) => runs.map((run) => run.text).join("");
   const limits = { weekly: { left: 62, resetsAt: NOW + 72 * HOUR_MS }, fiveHour: { left: 80 } };
-  const session = { model: "Opus 5.6", energy: 50, limits, cards: 2, board: "ctrl+b a" };
+  const session = { model: "Opus 5.6", effort: "xhigh", energy: 50, limits, board: "ctrl+b a" };
 
-  test("a narrow status line loses the five hour limit, the time and the day of the reset, the weekly limit, the bar, the words of the badge, the energy, the badge, and never its width", () => {
+  test("a narrow status line loses the five hour limit, the time of the reset, the effort, the day, the weekly limit, the bar, the energy, the board, and never its width", () => {
+    const BOARD_NAME = "   ◉ OBSERVATORY  ctrl+b a ◉";
     const seen: string[] = [];
     for (let columns = 180; columns >= 18; columns -= 1) {
       const line = text(statusRuns(session, columns, NOW));
@@ -609,15 +643,15 @@ describe("the texts", () => {
     }
     expect(seen).toEqual([
       ...[
-        `${ENERGY}   weekly limit 62% left, resets Fri ${clock(72)}   5 hour limit 80% left`,
-        `${ENERGY}   weekly limit 62% left, resets Fri ${clock(72)}`,
-        `${ENERGY}   weekly limit 62% left, resets Fri`,
-        `${ENERGY}   weekly limit 62% left`,
-        ENERGY,
-        "   energy 50%",
-      ].map((rest) => `${NAME}    ◈ OBSERVATORY  2 need you  ctrl+b a to open ${rest}`),
-      `${NAME}    ◈ OBSERVATORY  ctrl+b a    energy 50%`,
-      `${NAME}    ◈ OBSERVATORY  ctrl+b a `,
+        ` xhigh${BOARD_NAME}${ENERGY}   weekly limit 62% left, resets Fri ${clock(72)}   5 hour limit 80% left`,
+        ` xhigh${BOARD_NAME}${ENERGY}   weekly limit 62% left, resets Fri ${clock(72)}`,
+        ` xhigh${BOARD_NAME}${ENERGY}   weekly limit 62% left, resets Fri`,
+        `${BOARD_NAME}${ENERGY}   weekly limit 62% left, resets Fri`,
+        `${BOARD_NAME}${ENERGY}   weekly limit 62% left`,
+        `${BOARD_NAME}${ENERGY}`,
+        `${BOARD_NAME}   energy 50%`,
+      ].map((rest) => `${NAME}${rest}`),
+      `${NAME}${BOARD_NAME}`,
       "◈ NEXUS  Opus 5.6",
     ]);
   });
@@ -638,7 +672,7 @@ describe("the texts", () => {
     expect(reading(50, "soon")).toEqual({ weekly: { left: 50 } });
     expect(reading(50, at(0))).toEqual({});
     expect([resetDay(NOW + 72 * HOUR_MS, NOW), resetDay(NOW + 24 * HOUR_MS, NOW)]).toEqual(["Fri", undefined]);
-    const soon = { ...session, limits: { weekly: { left: 62, resetsAt: NOW + 4 * HOUR_MS } }, board: undefined };
+    const soon = { ...session, limits: { weekly: { left: 62, resetsAt: NOW + 4 * HOUR_MS } }, board: undefined, effort: undefined };
     expect(text(statusRuns(soon, 110, NOW))).toBe(`${UP_TO_ENERGY}   weekly limit 62% left, resets ${clock(4)}`);
   });
 
@@ -697,22 +731,27 @@ describe("the texts", () => {
     ]);
   });
 
-  test("the badge is one bold piece, dark on gold on either ground, and counts the open cards", () => {
-    const badge = (cards: number) => statusRuns({ ...session, cards }, 180, NOW).filter((run) => run.paint === "badge");
-    expect(badge(0)).toEqual([{ text: " ◈ OBSERVATORY  ctrl+b a to open ", paint: "badge", isBold: true }]);
-    expect(badge(1)[0]?.text).toBe(" ◈ OBSERVATORY  1 needs you  ctrl+b a to open ");
-    expect(statusRuns({ ...session, board: undefined }, 180, NOW).some((run) => run.paint === "badge")).toBe(false);
-    const [dark, light] = ["dark", "light"].map((theme) => colorsOf("badge", paletteFor(theme, undefined)));
-    expect(dark).toEqual({ color: "#0b0f1a", backgroundColor: "#ffd75f" });
-    expect(light).toEqual(dark);
+  test("the board is bold gold between two eyes, and its keys in the ordinary color", () => {
+    expect(statusRuns(session, 180, NOW).slice(4, 7)).toEqual([
+      { text: "◉ OBSERVATORY", paint: "gold", isBold: true },
+      { text: "  ctrl+b a ", paint: "plain" },
+      { text: "◉", paint: "gold", isBold: true },
+    ]);
+    expect(text(statusRuns({ ...session, board: undefined }, 180, NOW))).not.toContain("◉");
   });
 
   test("the keys of the board are the ones of its block: one pressed alone, or the one after the prefix herdr has", () => {
     expect(boardKeys(HERDR_SETTINGS, true)).toBe("ctrl+s a");
     expect(boardKeys(HERDR_SETTINGS.replace(/^prefix/m, "# prefix"), true)).toBe("ctrl+b a");
-    expect([true, false].map((isMac) => boardKeys(WITH_KEY_ALONE, isMac))).toEqual(["option+a", "alt+a"]);
+    expect([true, false].map((isMac) => boardKeys(WITH_KEY_ALONE, isMac))).toEqual(["opt + a", "alt + a"]);
+    expect(boardKeys(WITH_KEY_ALONE.replace("alt+a", "f8"), true)).toBe("f8");
     expect(boardKeys(HERDR_SETTINGS.replace("# >>> nexus board", "# >>> nexus sidebar"), true)).toBe(undefined);
     expect(boardKeys("", true)).toBe(undefined);
+  });
+
+  test("the effort is the one the header has for the same model", () => {
+    const header = (text: string) => effortOf(text, "Opus 5.6");
+    expect(["Opus 5.6 with high effort", "Opus 5.6 (1M context) with xhigh effort", "Opus 5.6", "Haiku 5.5 with low effort", ""].map(header)).toEqual(["high", "xhigh", undefined, undefined, undefined]);
   });
 
   test("models, words, colors and lengths", () => {

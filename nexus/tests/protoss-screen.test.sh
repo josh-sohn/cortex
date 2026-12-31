@@ -8,7 +8,7 @@
 # case runs their real readers, bin/fm-composer-lib.sh, over the same screens
 # of Claude Code 2.1.358 taken with the screen on and with it off, and holds
 # each reader to one answer for both. A capture is a whole tmux window of 34
-# rows, styling kept; `narrow` is 56 columns, `tiny` 34, the others 120.
+# rows, styling kept; `narrow` is 56 columns, `tiny` 34, `idle` 170, the others 120.
 # `cards` means two open cards, `crowded` twelve, `start` the picture a chat
 # starts with, and `alert` a card that has just opened, `alert-inline` in the
 # layout that is not fullscreen. `working-typed` has a
@@ -69,9 +69,10 @@ test_the_captures_show_every_drawing() {
   done <<'EOF'
 start|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 start|En taro Adun, Hierarch.
+idle|◈ NEXUS  Opus 5.6 medium  
 idle|weekly limit 62% left, resets Sat
-idle| ◈ OBSERVATORY  ctrl+b a to open 
-idle-cards| ◈ OBSERVATORY  2 need you  ctrl+b a to open 
+idle|   ◉ OBSERVATORY  ctrl+b a ◉   energy
+idle|   nothing needs you
 idle-cards|⢰⠋  ╱╲  ⠙⡆   needs you 2
 idle-cards|⠏   ╲╱   ⠹   3 PRs to review · Drive sync tonight
 alert|needs you  Send it as a PDF?
@@ -79,7 +80,7 @@ alert-inline|needs you  Send it as a PDF?
 working-crowded|· +4 more
 ended-cards-tiny|needs you 2
 EOF
-  pass "the captures show the picture, the limits, the badge of the board, the shield dome, the alert, the crowded list and the one row"
+  pass "the captures show the picture, the effort, the limits, the board, the shield dome with and without a card, the alert, the crowded list and the one row"
 }
 
 test_the_readers_answer_the_same() {
