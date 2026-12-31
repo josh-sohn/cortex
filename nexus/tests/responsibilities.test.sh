@@ -33,7 +33,7 @@
 # each with exactly the one argument listed for it, and the caller may run
 # ssh. A third file, the message checks' command, may put its own check on the
 # watcher and take it off, with the two upstream commands for that and exactly
-# its own name (MESSAGES below). All three stay held to every other rule, and so
+# its own names, the present and the first one (MESSAGES below). All three stay held to every other rule, and so
 # does every other file.
 # A command is found wherever the shell would run one: in a substitution, a
 # pipeline, a subshell, a condition, a loop, a case branch, a function body,
@@ -110,7 +110,7 @@ FLEET_GATE_READS='fm-inbox.sh:status fm-inbox.sh:ready fm-fleet-snapshot.sh:--co
 FLEET_CALLER='nexus/bin/nexus-fleet.sh'
 FLEET_CALLER_REMOTE='ssh'
 MESSAGES='nexus/bin/nexus-messages.sh'
-MESSAGES_RUNS='fm-check-register.sh:nexus-messages fm-check-unregister.sh:nexus-messages'
+MESSAGES_RUNS='fm-check-register.sh:nexus-message-checks fm-check-unregister.sh:nexus-message-checks fm-check-unregister.sh:nexus-messages'
 
 FAILURES=0
 ok() { printf 'ok - %s\n' "$1"; }
@@ -1237,8 +1237,10 @@ caller_fixture_flagged | marks_as "and in the fleet gate" "$FLEET_GATE"
 
 marks_as "the message checks may put their own check on the watcher and take it off, and are flagged for anything else" "$MESSAGES" << 'FIXTURE'
 #!/usr/bin/env bash
-FM_STATE_OVERRIDE=$FM_HOME/state "$CODE/bin/fm-check-register.sh" nexus-messages > /dev/null
+FM_STATE_OVERRIDE=$FM_HOME/state "$CODE/bin/fm-check-register.sh" nexus-message-checks > /dev/null
+"$CODE/bin/fm-check-unregister.sh" nexus-message-checks
 "$CODE/bin/fm-check-unregister.sh" nexus-messages
+"$CODE/bin/fm-check-register.sh" nexus-messages # flag
 "$CODE/bin/fm-check-register.sh" another-check # flag
 "$CODE/bin/fm-check-register.sh" "$ID" # flag
 "$CODE/bin/fm-send.sh" fm-task hello # flag

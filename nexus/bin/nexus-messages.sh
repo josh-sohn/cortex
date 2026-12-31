@@ -37,8 +37,9 @@
 # and under `## Ignore` each `#name` is one that is not, unless it names the
 # owner. config/nexus-messages-writing may say more on how a draft is written.
 #
-# The clock is the home's watcher, which runs state/nexus-messages.check.sh
-# every 5 minutes; there is no process of its own. A check is a short separate
+# The clock is the home's watcher, which runs state/nexus-message-checks.check.sh
+# every 5 minutes; there is no process of its own. That name is not the
+# command's, because the cleanup of a task deletes the check of the task's name. A check is a short separate
 # session of Claude Code on the owner's plan that can only read:
 # nexus/bin/nexus_reader.py says how that is held, nexus/bin/nexus_messages.py
 # what is asked, taken and kept, and nexus/bin/nexus_sources.py what each
@@ -56,6 +57,10 @@ SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 CODE=$(CDPATH='' cd -P -- "$SCRIPT_DIR/../.." && pwd -P)
 FM_HOME=${FM_HOME:-$CODE}
 ID=nexus-messages
+CHECK=nexus-message-checks
+# What the first version of `arm` called the check, and the line that tells it is ours.
+OLD_CHECK=nexus-messages
+WRITTEN="# Written by $PROG arm: starts the message checks that are due."
 
 die() {
   echo "$PROG: $*" >&2
@@ -74,10 +79,10 @@ engine() {
 }
 
 arm() {
-  local shim=$FM_HOME/state/$ID.check.sh draft
-  draft=$(umask 077 && mktemp "$FM_HOME/state/.$ID.XXXXXX") || die "cannot write in $FM_HOME/state"
+  local shim=$FM_HOME/state/$CHECK.check.sh draft
+  draft=$(umask 077 && mktemp "$FM_HOME/state/.$CHECK.XXXXXX") || die "cannot write in $FM_HOME/state"
   if ! printf '%s\n' '#!/usr/bin/env bash' \
-    "# Written by $PROG arm: starts the message checks that are due." \
+    "$WRITTEN" \
     "[ -e $(printf '%q' "$FM_HOME/config/$ID") ] || exit 0" \
     "export FM_HOME=$(printf '%q' "$FM_HOME")" \
     "exec bash $(printf '%q' "$SCRIPT_DIR/$PROG") tick" > "$draft" ||
@@ -85,16 +90,23 @@ arm() {
     rm -f -- "$draft"
     die "cannot write $shim"
   fi
-  if ! FM_STATE_OVERRIDE=$FM_HOME/state "$CODE/bin/fm-check-register.sh" nexus-messages > /dev/null; then
+  if ! FM_STATE_OVERRIDE=$FM_HOME/state "$CODE/bin/fm-check-register.sh" nexus-message-checks > /dev/null; then
     rm -f -- "$shim"
     die "the watcher's list of checks refused it"
   fi
+  drop_old_check
   echo "armed: the home's watcher starts the checks"
   [ -e "$FM_HOME/config/$ID" ] || echo "they do nothing until there is a $FM_HOME/config/$ID"
 }
 
+drop_old_check() {
+  grep -qxF -- "$WRITTEN" "$FM_HOME/state/$OLD_CHECK.check.sh" 2> /dev/null || return 0
+  FM_STATE_OVERRIDE=$FM_HOME/state "$CODE/bin/fm-check-unregister.sh" nexus-messages > /dev/null || die "the check of the first version could not be taken off the watcher"
+}
+
 disarm() {
-  FM_STATE_OVERRIDE=$FM_HOME/state "$CODE/bin/fm-check-unregister.sh" nexus-messages > /dev/null || die "the check could not be taken off the watcher"
+  FM_STATE_OVERRIDE=$FM_HOME/state "$CODE/bin/fm-check-unregister.sh" nexus-message-checks > /dev/null || die "the check could not be taken off the watcher"
+  drop_old_check
   rm -rf -- "$FM_HOME/state/$ID"
   echo "disarmed: no check runs, and the rows, markers and corrections are deleted; open cards stay"
 }

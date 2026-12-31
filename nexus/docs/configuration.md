@@ -131,5 +131,5 @@ These are written by Nexus's own code and are not settings.
 | `state/nexus-sidebar.json`, with a lock beside it | `nexus sidebar sync`, for the window of the Nexus in [the sidebar](second-mates.md#the-sidebar) | The window closes and comes back with the next sync. |
 | `state/nexus-waiting` | `nexus cards` and `nexus waiting` in the primary's home, for the row above the prompt of the [Protoss screen](launcher.md#the-protoss-screen) | The row is empty until `nexus waiting list` or the next change of a card writes it again. |
 | `state/nexus-messages/` | [`nexus messages`](launcher.md#the-messages): per source how far it is read, the rows of the last 7 days, and the last 30 messages the owner put in another place | The rows are gone, and the next check looks 3 days back. |
-| `state/nexus-messages.check.sh`, with its trust record | `nexus messages arm`; removed by `nexus messages disarm` | The watcher starts no check. |
+| `state/nexus-message-checks.check.sh`, with its trust record | `nexus messages arm`; removed by `nexus messages disarm` | The watcher starts no check. |
 | `data/<task-id>/quality.record` and `data/<task-id>/quality/` | The [launch hook](spawn-hook.md), at a ship worker's first launch | They describe a section already in the worker's instructions; nothing reads them at a later launch. |

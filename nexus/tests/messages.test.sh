@@ -467,20 +467,27 @@ test_on_and_off_the_watcher() {
   messages_fresh
   slack direct D1 Ana 9 'Can you look?'
   sorted 'Can you' needs
+  # The check as the first version named it, and one of a task that has the same name.
+  local old=$MAIN/state/nexus-messages.check.sh
+  printf '#!/usr/bin/env bash\necho mine\n' > "$old"
   messages arm > /dev/null || fail "the checks could not be put on the watcher"
+  assert_present "$old" "the check of a task with the name"
+  cp "$MAIN/state/nexus-message-checks.check.sh" "$old"
+  messages arm > /dev/null || fail "the checks could not be put on the watcher again"
+  assert_absent "$old" "the check of the first version"
   (
     set +u
     # shellcheck source=bin/fm-pr-lib.sh
     . "$ROOT/bin/fm-pr-lib.sh"
     # shellcheck source=bin/fm-check-lib.sh
     . "$ROOT/bin/fm-check-lib.sh"
-    fm_custom_check_registered "$MAIN/state" nexus-messages
+    fm_custom_check_registered "$MAIN/state" nexus-message-checks
   ) || fail "the watcher would not run the check"
-  assert_equals '' "$(HOME=$TMP_ROOT/user PATH=$TMP_ROOT/bin:$PATH bash "$MAIN/state/nexus-messages.check.sh" 2>&1)" "what the watcher hears"
+  assert_equals '' "$(HOME=$TMP_ROOT/user PATH=$TMP_ROOT/bin:$PATH bash "$MAIN/state/nexus-message-checks.check.sh" 2>&1)" "what the watcher hears"
   until_true "the card" has_cards 1
   until_true "the markers" are_read
   messages disarm > /dev/null || fail "the checks could not be taken off"
-  assert_equals '1 ' "$(cards) $(find "$MAIN/state" -name '*nexus-messages*')" "the open card, and what is left of the checks"
+  assert_equals '1 ' "$(cards) $(find "$MAIN/state" -name '*nexus-message*')" "the open card, and what is left of the checks"
   pass "the checks go on the watcher and off it, and leave nothing but the open cards"
 }
 
