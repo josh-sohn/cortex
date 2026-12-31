@@ -72,7 +72,7 @@ test_the_tab_has_three_groups() {
   fresh
   screen=$(drive 'see:needs you 1' 'see:✉ Slack' key:tab 'see:NEEDS YOU' 'see:Slack read to' print key:down 'see:› ▸ Monthly' key:enter 'see:Ben Example, #app' \
     print key:enter 'gone:Ben Example' key:end key:enter 'see:A poll about lunch' print key:end key:enter 'see:FROM SLACK' print key:escape 'gone:FROM SLACK' \
-    key:home key:enter 'see:They show up tonight.' 'see:from Slack' print key:escape key:q ended)
+    key:home key:enter 'see:They show up tonight.' 'see:from Slack' print key:escape 'gone:They show up tonight.' key:q ended)
   assert_contains "$screen" '✉ Messages 1' "the tab"
   for words in 'NEEDS YOU 1' 'A customer asks when the files show up, Slack' 'card 1' 'WORTH KNOWING 1' '2 messages' 'NOTHING FOR YOU' '▸ 1 message: small talk 1' \
     '▾ Monthly report' 'A colleague found a mistake in it' '▾ 1 message' 'What it is' 'https://example.slack.com/archives/C2/' '“When do our files' 'Gmail not read yet'; do
@@ -116,7 +116,7 @@ test_the_conversation_and_the_link() {
   local screen
   fresh
   screen=$(drive 'see:needs you 1' key:tab 'see:Monthly' key:down key:m 'see:Reading it now' 'see:When will it be ready?' print key:escape 'gone:THE WHOLE' \
-    key:home key:enter 'see:They show up tonight.' key:m 'see:Hello' key:escape 'see:They show up tonight.' key:o quiet:0.5 key:escape key:q ended)
+    key:home key:enter 'see:They show up tonight.' key:m 'see:Hello' key:escape 'see:They show up tonight.' key:o quiet:0.5 key:escape 'gone:They show up tonight.' key:q ended)
   assert_contains "$screen" 'Owner Example, ' "the conversation"
   assert_not_contains "$screen" $'\033[31m' "a color somebody wrote"
   assert_contains "$(cat "$TMP_ROOT/opened")" 'https://example.slack.com/archives/D1/p' "the link that was opened"
@@ -184,7 +184,7 @@ test_the_settings() {
   assert_contains "$screen" 'connected, read to' "how a source is"
   assert_equals 'slack=10 gmail=30 linear=0' "$(grep -E '^(slack|gmail|linear)=' "$switch" | tr '\n' ' ' | sed 's/ $//')" "the settings"
   rm "$switch"
-  assert_contains "$(drive 'see:needs you 1' key:E 'see:SETTINGS' print key:escape key:q ended)" 'nexus messages setup' "the settings without the switch"
+  assert_contains "$(drive 'see:needs you 1' key:E 'see:SETTINGS' print key:escape 'gone:SETTINGS' key:q ended)" 'nexus messages setup' "the settings without the switch"
   pass "the settings show how often each source is read and change it"
 }
 
