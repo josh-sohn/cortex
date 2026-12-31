@@ -95,9 +95,10 @@ config_files_read() {
   } | code | grep -o -E '[Cc][Oo][Nn][Ff][Ii][Gg][^/[:space:]]*/nexus-[a-z0-9-]*[a-z0-9]' | sed 's|.*/|config/|' | sort -u
 }
 
-# expanded <file>: the NEXUS_ variables its text expands, one per line.
+# expanded <file>: the NEXUS_ variables its text expands, or takes out of
+# Python's os.environ, one per line.
 expanded() {
-  grep -o -E '[$][{]?NEXUS_[A-Z0-9_]+' "$1" | sed -E 's/^[$][{]?//' | sort -u
+  grep -o -E "([$][{]?|environ([.]get[(]|[[])[\"'])NEXUS_[A-Z0-9_]+" "$1" | grep -o -E 'NEXUS_[A-Z0-9_]+' | sort -u
 }
 
 # assigned <file>: the NEXUS_ variables its text assigns: NAME=, NAME+=, or a
@@ -242,6 +243,8 @@ The variable `NEXUS_GONE` does something.'
     'limit=${NEXUS_NEW_THING:-10}'
   rejects_script "a script that defaults a variable from its own earlier value is rejected" "NEXUS_SELF_DEFAULT is not named" \
     'NEXUS_SELF_DEFAULT="${NEXUS_SELF_DEFAULT:-5}"'
+  rejects_script "a Python script that reads a new variable is rejected" "NEXUS_FROM_PYTHON is not named" \
+    'LIMIT = os.environ.get("NEXUS_FROM_PYTHON") or 10'
   accepts_script "a variable a script assigns itself is not a setting" \
     'NEXUS_INTERNAL=1
 echo "$NEXUS_INTERNAL"

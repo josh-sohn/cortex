@@ -92,6 +92,7 @@ Nexus scripts also honor four of Firstmate's variables, one of herdr's and one o
 | Variable | Read by | Meaning |
 | --- | --- | --- |
 | `NEXUS_TEST_REQUIRE_TOOLS` | `nexus/tests/workflows.test.sh`; Nexus CI sets it to `1` | A case that would skip for a missing linter fails instead. |
+| `NEXUS_HERDR_SECONDS` | `nexus cards` and `nexus board`; `nexus/tests/cards.test.sh` sets it | How many seconds herdr has to list its agents before the records alone decide, `1` without it. |
 | `NEXUS_REHEARSAL_INSTALLED`, `NEXUS_REHEARSAL_LAGGING` | The [rehearsal](cutover.md), when its test file is run directly | The commits the disposable homes start from; the fixture's header owns them. |
 | `NEXUS_REHEARSAL_KEEP` | The same | `1` keeps the temporary folder. |
 

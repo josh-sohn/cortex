@@ -59,7 +59,9 @@ CODE = os.path.dirname(os.path.dirname(BIN))
 PRIMARY_ID = "nexus"
 NAME_LIMIT = 40
 READ_SECONDS = 10
-HERDR_SECONDS = 1
+# After this long without herdr's answer the records alone decide, and a worker
+# that is gone counts as one at work. A test gives its stand-in longer.
+HERDR_SECONDS = float(os.environ.get("NEXUS_HERDR_SECONDS") or 1)
 # How old a saved reading may be, as bin/fm-contributions.sh has it.
 READING_SECONDS = 900
 
