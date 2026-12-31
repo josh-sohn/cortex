@@ -89,6 +89,10 @@ elif words[:2] == ["pane", "run"]:
     if model.pop("deaf", 0) == 0:
         model["runs"] = words[3]
     save()
+elif words[:2] == ["pane", "process-info"] and model.pop("unready", 0):
+    # A pane that was only just made.
+    save()
+    print(json.dumps({"result": {"process_info": {"shell_pid": None, "foreground_processes": [{"pid": 7, "argv": None}]}}}))
 elif words[:2] == ["pane", "process-info"]:
     argv = shlex.split(model.get("runs", "exec -sh"))
     # `exec` puts the program in the shell's place.
@@ -448,9 +452,9 @@ test_the_window_is_kept() {
   assert_contains "$(jq -r .runs "$WORLD/model.json")" nexus_base.py "what runs in the window after a restart"
   # Somebody closes it.
   model 'del(.runs, .workspaces[0]) | .panes |= map(select(.workspace_id != "base"))'
-  model '.deaf = 1'
+  model '.deaf = 1 | .unready = 1'
   sync_well "after it was closed"
-  assert_contains "$(jq -r .runs "$WORLD/model.json")" nexus_base.py "what runs in the window when its shell lost the command once"
+  assert_contains "$(jq -r .runs "$WORLD/model.json")" nexus_base.py "what runs in the window when its shell was not ready and then lost the command"
   assert_equals "nexus-base|nexus|my notes" "$(labels)" "the workspaces after the window was closed"
   # Something of somebody's runs in it.
   model '.runs = "vi notes"'

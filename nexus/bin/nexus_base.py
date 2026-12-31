@@ -234,8 +234,9 @@ def draw(view, columns, rows, primary):
     top = int(ring - layout.inside / 2)
     y = 2 * top + NEXUS_HEIGHT * size / 2
     for degree in range(720):
-        angle = math.radians(degree / 2)
-        canvas.point(middle + layout.wide * math.cos(angle), 2 * (ring + layout.high * math.sin(angle)), ORBIT)
+        # Flat at its four ends, where rounding would leave a single point.
+        across, down = (max(-0.99, min(0.99, turn(math.radians(degree / 2)))) for turn in (math.cos, math.sin))
+        canvas.point(middle + layout.wide * across, 2 * (ring + layout.high * down), ORBIT)
     for home, _, x, row, _ in boxes:
         reach = x - middle, 2 * row + ORB_HEIGHT * size / 2 - y
         length = math.hypot(*reach)

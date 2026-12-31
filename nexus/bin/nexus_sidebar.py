@@ -596,14 +596,12 @@ def start_program(herdr, pane, command, is_new):
 
 def what_runs(herdr, pane):
     """What the pane's terminal belongs to: "ours", nothing but its own "shell", or "other"."""
-    try:
-        found = herdr.call("pane", "process-info", "--pane", pane)["result"]["process_info"]
-        in_front = found["foreground_processes"]
-        if any(os.path.basename(word) == os.path.basename(BASE_PROGRAM) for process in in_front for word in process["argv"]):
-            return "ours"
-        return "shell" if [process["pid"] for process in in_front] == [found["shell_pid"]] else "other"
-    except (KeyError, TypeError):
-        raise SidebarError("herdr's word on what runs in pane %s does not have the expected form" % pane)
+    found = ((herdr.call("pane", "process-info", "--pane", pane) or {}).get("result") or {}).get("process_info") or {}
+    in_front = found.get("foreground_processes") or []
+    if any(os.path.basename(word) == os.path.basename(BASE_PROGRAM) for process in in_front for word in process.get("argv") or []):
+        return "ours"
+    # A pane that was only just made has no complete answer yet: that is "other".
+    return "shell" if in_front and [process.get("pid") for process in in_front] == [found.get("shell_pid")] else "other"
 
 
 def write_view(path, view):
