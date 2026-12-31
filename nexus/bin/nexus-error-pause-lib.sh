@@ -101,7 +101,11 @@
 #                                 flag, after the scope and identity gates and
 #                                 before the claim, so an ordinary Stop that
 #                                 defers to a parked firing still resets the
-#                                 count
+#                                 count. Upstream's own opt-in turn-failure
+#                                 stop runs first, so a firing it ends is not
+#                                 counted here, except when that firing has to
+#                                 take over a dead session's lock, where the
+#                                 stop comes later.
 #
 # It reads the hook's STATE, CONFIG, HOOK_EVENT_NAME, PAYLOAD and
 # STOPFAIL_REWAKE_MARKER, sets STOPFAIL_REWAKE_COOLDOWN for the firing that
