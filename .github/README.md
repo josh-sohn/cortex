@@ -11,7 +11,7 @@ Nexus's three largest additions come first, and [`nexus/README.md`](../nexus/REA
 - a quality layer that adds engineering guidance to a worker's instructions at the risk level its task declares, by a script and with no model call of its own;
 - an upstream sync that proposes each Firstmate change for review and never merges one on its own.
 
-Beside them it adds two opt-in reliability changes, a private layer with its publish check, a launcher with a doctor and a status report, a read-only fleet view of several machines, and herdr labels that name the homes' and tasks' workspaces.
+Beside them it adds two opt-in reliability changes, a private layer with its publish check, a launcher with a doctor and a status report, a read-only fleet view of several machines, herdr labels that name the homes' and tasks' workspaces, and an optional screen for the primary's Claude Code window with a list of what is waiting for its owner.
 
 Nexus keeps its files under `nexus/` wherever GitHub and the agent harnesses allow, and marks each of its few edits to upstream files.
 
