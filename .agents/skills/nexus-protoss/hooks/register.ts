@@ -27,17 +27,19 @@ import type { EngineInterface, Register, RenderElement, RenderInput } from "clau
 import { NEXUS_PICTURES, PYLON_COLUMNS, PYLON_ROWS, pylonPicture, type Picture } from "../lib/nexus-protoss-pictures";
 import {
   alertRuns,
+  clockText,
   closesTurn,
   compactionPoint,
   durationText,
   energyOf,
-  isLowEnergy,
+  isLow,
   modelName,
   needsLines,
   needsRow,
   paletteFor,
   parseCards,
   parseCounts,
+  parseLimits,
   startLines,
   statusRuns,
   THEME_WORD,
@@ -49,8 +51,6 @@ import {
   type Run,
 } from "../lib/nexus-protoss-screen";
 
-/** How often the working ones are counted, and how long one count may take. */
-const COUNTS_EVERY_MS = 30_000;
 /** How often the cards are looked at, and how long after a read that failed they are read again. */
 const CARDS_EVERY_MS = 3_000;
 const CARDS_RETRY_MS = 30_000;
@@ -67,7 +67,6 @@ const ROWS_BESIDE_START = 16;
 let activation: Promise<boolean> | undefined;
 let palette: Palette = paletteFor(undefined, undefined);
 let counts: Counts = {};
-let isCounting = false;
 let cards: Card[] = [];
 /** The paths to look at for a change of the cards, and what they looked like when the cards were read. */
 let watched: string[] = [];
@@ -87,7 +86,7 @@ let hasDraft = false;
 let compaction: { of: string; at: Promise<number | undefined> } | undefined;
 /** Whether this session has a terminal of its own to draw in. */
 let hasScreen = false;
-let timers: { cancel(): void }[] = [];
+let timer: { cancel(): void } | undefined;
 let turnStartedAt: number | undefined;
 /** When each turn that ended in front of this module did, by its closing line's id. */
 const endedAt = new Map<string, number>();
@@ -135,20 +134,9 @@ async function runScript($: EngineInterface, name: string, ...given: string[]): 
   return run.stdout;
 }
 
-/** Counts who is working. A count that fails leaves the numbers out rather than the last ones in. */
+/** Counts who is working, for the start of a chat. A count that fails leaves the numbers out rather than the last ones in. */
 async function refreshCounts($: EngineInterface): Promise<void> {
-  if (isCounting) return;
-  isCounting = true;
-  let read: Counts = {};
-  try {
-    read = parseCounts(await runScript($, "nexus-working.sh"));
-  } catch {
-    // Left out, as the function says.
-  } finally {
-    isCounting = false;
-  }
-  if (JSON.stringify(read) === JSON.stringify(counts)) return;
-  counts = read;
+  counts = await runScript($, "nexus-working.sh").then(parseCounts, () => ({}));
   $.ui.invalidate("ui.render");
 }
 
@@ -232,15 +220,12 @@ async function energyNow($: EngineInterface): Promise<number> {
   return energyOf({ tokens: context.tokens, window: context.window, compactsAt: await compaction.at });
 }
 
-/** Runs the timers while the screen is on in a session that has one, and none otherwise. */
+/** Looks at the cards while the screen is on in a session that has one, and at nothing otherwise. */
 async function watch($: EngineInterface): Promise<void> {
-  for (const timer of timers) timer.cancel();
-  timers = [];
+  timer?.cancel();
+  timer = undefined;
   if (!hasScreen || !(await isOn($))) return;
-  timers = [
-    $.clock.every(COUNTS_EVERY_MS, () => void refreshCounts($)),
-    $.clock.every(CARDS_EVERY_MS, () => void refreshCards($)),
-  ];
+  timer = $.clock.every(CARDS_EVERY_MS, () => void refreshCards($));
   void refreshCounts($);
   void refreshCards($);
 }
@@ -295,8 +280,13 @@ export const register: Register = (on) => {
     return result;
   });
 
+  on("command.run", { command: "clear" }, async ($, e, next) => {
+    if (await isOn($)) void refreshCounts($);
+    return next(e);
+  });
+
   on("session.measure", async ($, e, next) => {
-    if ((await isOn($)) && e.changed.includes("context")) $.ui.invalidate("ui.render");
+    if ((await isOn($)) && (e.changed.includes("context") || e.changed.includes("rateLimits"))) $.ui.invalidate("ui.render");
     return next(e);
   });
 
@@ -321,7 +311,9 @@ export const register: Register = (on) => {
   on("ui.render", { component: "StatusLine" }, async ($, e, next) => {
     if (!(await isOn($))) return next(e);
     const model = modelName(await $.session.model());
-    return row($, e, statusRuns({ model, energy: await energyNow($), counts }, e.props.columns));
+    const now = await $.clock.now();
+    const limits = parseLimits((await $.session.usage()).rateLimits, now);
+    return row($, e, statusRuns({ model, energy: await energyNow($), limits }, e.props.columns, now));
   });
 
   on("ui.render", { component: "Welcome" }, async ($, e, next) => {
@@ -349,7 +341,7 @@ export const register: Register = (on) => {
     const now = await $.clock.now();
     if (!endedAt.has(e.requestId) && closesTurn(turnStartedAt, e.props.durationMs, now)) endedAt.set(e.requestId, now);
     const ended = endedAt.get(e.requestId);
-    const done = ended === undefined ? "" : ` · done ${new Date(ended).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+    const done = ended === undefined ? "" : ` · done ${clockText(new Date(ended))}`;
     const { Text } = $.ui.resolve(e);
     return Text({ dimColor: true, wrap: "truncate-end", children: `✻ Warped in ${durationText(e.props.durationMs)}${done}` });
   });
@@ -383,6 +375,6 @@ export const register: Register = (on) => {
     if (isTight || room < PYLON_WORDS || e.props.maxRows < PYLON_ROWS) return row($, e, needsRow(cards, e.props.bodyColumns));
     const energy = await energyNow($);
     const lines = needsLines(cards, newIds, room, e.props.maxRows);
-    return beside($, e, pylonPicture(energy, isLowEnergy(energy)), lines);
+    return beside($, e, pylonPicture(energy, isLow(energy)), lines);
   });
 };

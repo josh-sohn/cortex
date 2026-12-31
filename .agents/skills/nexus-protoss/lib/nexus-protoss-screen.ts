@@ -90,40 +90,79 @@ export function energyOf({ tokens = 0, window, compactsAt = window }: Context): 
   return Math.min(100, Math.max(0, Math.round(100 * (1 - tokens / compactsAt))));
 }
 
-/** Whether so little energy is left that it is shown in red. */
-export function isLowEnergy(energy: number): boolean {
-  return energy < 20;
+/** Whether so little of something is left, in percent, that it is shown in red. */
+export function isLow(left: number): boolean {
+  return left < 20;
+}
+
+/** What is left of a usage limit, in percent, and when it is whole again. */
+export type Limit = { left: number; resetsAt?: number };
+export type Limits = { weekly?: Limit; fiveHour?: Limit };
+
+/** The limits in Claude Code's own readings. One whose reset has passed was read of the window before. */
+export function parseLimits(readings: readonly { kind: string; percentUsed: number; resetsAt?: string }[], now: number): Limits {
+  const limitOf = (kind: string): Limit | undefined => {
+    const reading = readings.find((each) => each.kind === kind);
+    if (reading === undefined) return undefined;
+    const left = Math.min(100, Math.max(0, Math.round(100 - reading.percentUsed)));
+    const resetsAt = Date.parse(reading.resetsAt ?? "");
+    if (Number.isNaN(resetsAt)) return { left };
+    return resetsAt > now ? { left, resetsAt } : undefined;
+  };
+  const weekly = limitOf("seven_day");
+  const fiveHour = limitOf("five_hour");
+  return { ...(weekly && { weekly }), ...(fiveHour && { fiveHour }) };
+}
+
+const DAY_MS = 86_400_000;
+
+/** `Fri` for a time more than a day away, `4:30 PM` for one before that. */
+export function resetText(resetsAt: number, now: number): string {
+  const moment = new Date(resetsAt);
+  if (resetsAt - now > DAY_MS) return moment.toLocaleDateString("en-US", { weekday: "short" });
+  return clockText(moment);
+}
+
+/** A time of the day as `4:30 PM`. */
+export function clockText(moment: Date): string {
+  return moment.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
 const BAR_STEPS = 10;
 const GAP: Run = { text: "   ", paint: "plain" };
 
+function limitRuns(name: string, { left }: Limit): Run[] {
+  return [
+    { text: `${name} `, paint: "blue" },
+    { text: `${left}%`, paint: isLow(left) ? "red" : "gold" },
+    { text: " left", paint: "plain" },
+  ];
+}
+
 /**
- * The status line's one row: the name, the model, the energy left, and
- * who is working. What does not fit goes, the counts first, from the right, then the bar, then
- * the energy.
+ * The status line's one row: the name, the model, the energy left, and what is left of the
+ * weekly and the five hour limit. What does not fit goes: the five hour limit, when the weekly
+ * one resets, the weekly limit, the bar, the energy.
  */
-export function statusRuns(
-  session: { model: string; energy: number; counts: Counts },
-  columns: number,
-): Run[] {
+export function statusRuns(session: { model: string; energy: number; limits: Limits }, columns: number, now: number): Run[] {
+  const { energy, limits } = session;
   const name: Run[] = [
     { text: "◈ NEXUS", paint: "gold" },
     { text: `  ${session.model}`, paint: "plain" },
   ];
-  const isLow = isLowEnergy(session.energy);
-  const steps = Math.floor(session.energy / BAR_STEPS);
+  const steps = Math.floor(energy / BAR_STEPS);
   const label: Run = { text: "energy ", paint: "blue" };
-  const number: Run = { text: `${session.energy}%`, paint: isLow ? "red" : "gold" };
-  const bar: Run = { text: `${"▰".repeat(steps)}${"▱".repeat(BAR_STEPS - steps)} `, paint: isLow ? "red" : "blue" };
-  const choices: Run[][] = [name, [...name, GAP, label, number], [...name, GAP, label, bar, number]];
-  for (const countName of COUNT_NAMES) {
-    const count = session.counts[countName];
-    if (count === undefined) continue;
-    const fuller = choices[choices.length - 1] ?? name;
-    choices.push([...fuller, GAP, { text: `${countName} `, paint: "blue" }, { text: String(count), paint: "gold" }]);
+  const number: Run = { text: `${energy}%`, paint: isLow(energy) ? "red" : "gold" };
+  const bar: Run = { text: `${"▰".repeat(steps)}${"▱".repeat(BAR_STEPS - steps)} `, paint: isLow(energy) ? "red" : "blue" };
+  let fullest: Run[] = [...name, GAP, label, bar, number];
+  const choices: Run[][] = [name, [...name, GAP, label, number], fullest];
+  const add = (...more: Run[]) => choices.push((fullest = [...fullest, ...more]));
+  if (limits.weekly !== undefined) {
+    add(GAP, ...limitRuns("weekly limit", limits.weekly));
+    if (limits.weekly.resetsAt !== undefined) add({ text: `, resets ${resetText(limits.weekly.resetsAt, now)}`, paint: "plain" });
   }
-  return [...choices].reverse().find((runs) => runsWidth(runs) <= columns) ?? name;
+  if (limits.fiveHour !== undefined) add(GAP, ...limitRuns("5 hour limit", limits.fiveHour));
+  return choices.reverse().find((runs) => runsWidth(runs) <= columns) ?? name;
 }
 
 /** A card that waits for the owner. */
