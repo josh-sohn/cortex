@@ -19,14 +19,16 @@
 #   paused         any other declared wait
 #   working        anything else, a wait or question that ended included
 #   -              no status yet
-# <turn> is busy, idle, unknown or dead, from the task's turn record. <url> is
-# the pull request a `done` names, or `-`.
+# <turn> is busy, idle, unknown or dead, from the task's turn record, or closed
+# when its window was closed on purpose. <url> is the pull request a `done`
+# names, or `-`.
 #
 # nexus_cards_reads_as_busy succeeds when the tools that type into the
 # primary's window would take the words for a turn that is still running.
 #
 # The owners asked are bin/fm-secondmate-registry-lib.sh, bin/fm-classify-lib.sh,
-# bin/fm-busy-lib.sh and bin/fm-composer-lib.sh. Nothing here writes a record.
+# bin/fm-busy-lib.sh, bin/fm-composer-lib.sh and nexus-close-finished-lib.sh.
+# Nothing here writes a record.
 
 NEXUS_CARDS_CODE=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 
@@ -91,6 +93,8 @@ nexus_cards_facts() {  # <home>
   . "$NEXUS_CARDS_CODE/bin/fm-classify-lib.sh"
   # shellcheck source=bin/fm-busy-lib.sh
   . "$NEXUS_CARDS_CODE/bin/fm-busy-lib.sh"
+  # shellcheck source=/dev/null
+  . "$NEXUS_CARDS_CODE/nexus/bin/nexus-close-finished-lib.sh"
   for meta in "$state"/*.meta; do
     [ -f "$meta" ] || continue
     id=${meta##*/}
@@ -106,6 +110,7 @@ nexus_cards_facts() {  # <home>
     case $kind in ship | scout) ;; *) continue ;; esac
     _nexus_cards_said "$state/$id.status"
     turn=$(fm_busy_classify "$backend" '' "$harness" "$id" "$state")
+    ! nexus_close_is_closed_in "$1" "$id" || turn=closed
     printf '%s\t%s\t%s\t%s\n' "$id" "$SAID" "${turn%% *}" "$URL"
   done
 }

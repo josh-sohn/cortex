@@ -74,19 +74,6 @@ engine() {
     "$python" -B "$SCRIPT_DIR/nexus_sidebar.py" "$@"
 }
 
-is_closed() {  # <home> <task>
-  local FM_HOME=$1
-  [ -f "$1/state/$2.review-park" ] || return 1
-  (
-    unset FM_CONFIG_OVERRIDE
-    # shellcheck source=/dev/null
-    . "$CODE_ROOT/bin/fm-backend.sh"
-    # shellcheck source=nexus/bin/nexus-close-finished-lib.sh
-    . "$SCRIPT_DIR/nexus-close-finished-lib.sh"
-    nexus_close_is_closed "$1/state" "$2"
-  ) >/dev/null 2>&1
-}
-
 # facts_home <id> <home>: the home's line, then one line per ship, scout or
 # second mate that herdr runs in this session, with 0x1f between the fields:
 #   home <id> <home> read|unread
@@ -120,7 +107,7 @@ facts_home() {
     done 2>/dev/null < "$meta"
     case $kind in ship | scout | secondmate) ;; *) continue ;; esac
     [ "$backend" = herdr ] && [ "$session" = "$SESSION" ] || continue
-    ! is_closed "$home" "$task" || continue
+    ! nexus_close_is_closed_in "$home" "$task" || continue
     current=$(status_current_line "$home/state/$task.status" "$kind" 2>/dev/null)
     verb=$(status_line_verb "$current")
     job=-
@@ -136,6 +123,8 @@ facts() {
   . "$CODE_ROOT/bin/fm-classify-lib.sh"
   # shellcheck source=bin/fm-secondmate-registry-lib.sh
   . "$CODE_ROOT/bin/fm-secondmate-registry-lib.sh"
+  # shellcheck source=/dev/null
+  . "$SCRIPT_DIR/nexus-close-finished-lib.sh"
   facts_home '' "$FM_HOME"
   [ -f "$FM_HOME/data/secondmates.md" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
