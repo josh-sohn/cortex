@@ -31,9 +31,7 @@
 #
 # The home is FM_HOME, which defaults to the repository this file is in. Every
 # command writes in that home alone; list, show and check read the homes its
-# data/secondmates.md names on this machine as well. After a change in the
-# primary's home, state/nexus-waiting there, the list the Protoss screen reads,
-# is written again with the titles of all open cards, oldest first.
+# data/secondmates.md names on this machine as well.
 #
 # The other three columns are never stored. nexus/bin/nexus_columns.py reads
 # them from the homes' own records at each call and its header says which
