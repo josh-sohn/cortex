@@ -136,7 +136,7 @@ Slack is read every 5 minutes, Gmail every hour and Linear every 2 hours, on wee
 After a night, a weekend or a closed laptop the next check goes on from where the last one ended, at most 7 days back; the first one of all looks back a day.
 A check of Slack reads one page of each search, the oldest messages first, so a full Monday morning takes several checks.
 A check that found nothing says nothing and costs the primary no turn.
-With [the Observatory](second-mates.md#the-observatory) on, its last tab lists the messages.
+With [the Observatory](second-mates.md#the-observatory) on, its tab Messages lists them.
 
 ### Switching the messages on and off
 

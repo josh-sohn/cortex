@@ -108,7 +108,7 @@ test_the_conversation_and_the_link() {
   fresh
   screen=$(drive 'see:needs you 1' key:tab 'see:lunch' key:down key:m 'see:Reading it now' 'see:When will it be ready?' print key:escape 'gone:THE WHOLE' \
     key:end key:enter 'see:They show up tonight.' key:m 'see:Hello' key:escape 'see:They show up tonight.' key:o quiet:0.5 key:escape key:q ended)
-  assert_contains "$screen" 'Owner Example' "the conversation"
+  assert_contains "$screen" 'Owner Example, ' "the conversation"
   assert_not_contains "$screen" $'\033[31m' "a color somebody wrote"
   assert_contains "$(cat "$TMP_ROOT/opened")" 'https://example.slack.com/archives/D1/p' "the link that was opened"
   assert_equals '' "$(grep -rl 'When will it be ready' "$MAIN")" "where the conversation is kept"
@@ -153,11 +153,14 @@ PY
 }
 
 test_an_answer_holds_no_word_of_the_message() {
-  local sum key
+  local sum key screen
   fresh
   sum=$(printf 'They show up tonight.' | shasum -a 256 | cut -c1-12)
   key=$(basename "$(find "$CARDS" -name '*.json')" .json)
-  drive 'see:needs you 1' key:1 'see:The exact text a yes sends' "see:Observatory: Slack message [$key] -> Send this reply" key:enter 'see:Sent to' key:q ended > /dev/null
+  screen=$(drive 'see:needs you 1' key:1 'see:The exact text a yes sends' "see:Observatory: Slack message [$key] -> Send this reply" print key:enter \
+    'see:Sent to' key:q ended)
+  assert_contains "$screen" 'https://example.slack.com/archives/D1/' "the card"
+  assert_not_contains "$(sed -n '/The exact text a yes sends/,/Send this reply/p' <<< "$screen")" 'https://' "what stands under the exact text"
   assert_equals "Observatory: Slack message [$key] -> Send this reply (draft $sum)" "$(submitted)" "the line in the chat"
   assert_equals 'They show up tonight.' "$(messages draft "$key" "$sum" | jq -r .draft)" "the draft that line stands for"
   pass "an answer names the message by its source and key and the exact draft, and nothing else of it"

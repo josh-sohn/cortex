@@ -338,10 +338,10 @@ class Board:
             asked = ago(entry["asked_at"])
             rows = [(f"“{entry['quote']}”", None), ("", None)] if entry["quote"] else []
             rows += [tuple(reversed(row)) for row in entry["background"]]
-            if entry["draft"]:
-                rows += [("", None), ("The exact text a yes sends:", None), (entry["draft"], "")]
             if entry["link"]:
                 rows.append((entry["link"], "Link"))
+            if entry["draft"]:
+                rows += [("", None), ("The exact text a yes sends:", None), (entry["draft"], "")]
             whom = inbox.source_of(entry).title if inbox.is_message(entry) else self.display(card.home)
             dialog = Dialog(card.tag.upper(), NEEDS, f"from {whom}" + (f" · asked {asked} ago" if asked else ""),
                             card.title, rows, entry["options"], "or answer in your own words…", card)

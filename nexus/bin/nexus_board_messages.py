@@ -215,7 +215,7 @@ class Messages:
                 dialog.rows = [(words, None)]
                 return
             dialog.rows = [row for who, when, words in result for row in
-                           ((words or "(no words)", " ".join(filter(None, (who, local(when))))), ("", None))]
+                           (("", None), (words or "(no words)", ", ".join(filter(None, (who, local(when))))))][1:]
             # The newest is what he wants to see first.
             dialog.scroll = 10**6
         elif words:

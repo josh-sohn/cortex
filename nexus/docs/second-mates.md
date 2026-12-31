@@ -217,7 +217,7 @@ With `config/nexus-board` in the primary's home, the prefix and then `a`, or `al
 - The arrows or `h` `j` `k` `l` move, enter opens a card with its background, a number or the arrows choose an option, and enter sends the answer.
   The mouse does the same.
 - `n` takes a new task in one line, with the home it goes to; tab shows one home after the other; `?` lists every key.
-- When [the messages](launcher.md#the-messages) are read, the last tab lists those of the last 7 days with where each went.
+- When [the messages](launcher.md#the-messages) are read, the tab Messages lists those of the last 7 days with where each went.
   There, and on the card of a message, `m` shows the whole conversation, `o` opens it where it was written, `w` moves it to another place and `a` acknowledges it, which deletes its row and closes its card; `A` does that for every row that needs nothing.
   A card that is no message needs an answer.
 - A column longer than the window scrolls with the chosen card and says how many more there are.
