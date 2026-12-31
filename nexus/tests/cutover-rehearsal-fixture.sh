@@ -11,7 +11,7 @@
 #        folder, TEST_ADDRESS_LINK, with WORLD.
 #
 # Sourcing isolates the shell first. It clears every variable that could point
-# a script at a real home, terminal session or git repository, gives git a
+# a script at a real home, settings file, terminal session or git repository, gives git a
 # configuration of its own, moves HOME and the pool root into WORLD, and puts
 # stubs for the terminal-session tools, the agents and the network clients
 # first on PATH. A stub fails and records its call in $WORLD/stub-calls, so a
@@ -77,7 +77,7 @@
 # heard of is exactly the one that would reach a real home.
 while IFS= read -r rehearsal_name; do
   unset "$rehearsal_name"
-done < <(compgen -v | grep -E '^(FM_|GIT_|HERDR_|TMUX|ZELLIJ|REX_|TREEHOUSE_|TASKS_AXI_|TERM_PROGRAM)')
+done < <(compgen -v | grep -E '^(FM_|GIT_|HERDR_|TMUX|ZELLIJ|REX_|TREEHOUSE_|TASKS_AXI_|TERM_PROGRAM|WEZTERM_|XDG_CONFIG_HOME$|CLAUDE_CONFIG_DIR$)')
 unset rehearsal_name
 
 export GIT_CONFIG_NOSYSTEM=1
