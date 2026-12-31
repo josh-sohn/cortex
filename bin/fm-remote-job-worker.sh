@@ -215,7 +215,7 @@ worker_recover_quarantine() { # <account-home>
 # at once, and the slower one would then delete the lock the faster one has just
 # taken, leaving both serving one queue. So only one may remove at a time, and it
 # judges the lock again first; a lock that changed is left for the caller to
-# re-read.
+# re-read (nexus:IP18).
 worker_remove_dead_lock() { # <account-home>
   local account_home=$1 mutex="$FM_REMOTE_JOB_STATE/worker.reclaim" status=0
   fm_remote_job_reload_lock_acquire "$mutex" || return 1

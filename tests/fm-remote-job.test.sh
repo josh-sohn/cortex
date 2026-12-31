@@ -27,8 +27,7 @@ STALL_REPLACEMENT_PID=
 STALL_JOB_GROUP=
 QUIET_WORKER_PID=
 SCAN_LANE_PID=
-RECLAIM_SLOW_PID=
-RECLAIM_FAST_PID=
+RECLAIM_STATE=
 mkdir -p "$REMOTE_ROOT/bin" "$REMOTE_HOME" "$ACCOUNT_HOME" "$RUNTIME_BIN"
 # worker.pid records the serving child, not its restart supervisor, so stopping
 # that pid alone leaves the supervisor to respawn - the leak
@@ -43,7 +42,7 @@ cleanup_remote_job_fixture() {
   [ -z "$QUIET_WORKER_PID" ] || kill -KILL "$QUIET_WORKER_PID" 2>/dev/null || true
   [ -z "$SCAN_LANE_PID" ] || kill -KILL "$SCAN_LANE_PID" 2>/dev/null || true
   local stall_pid
-  for stall_pid in "$STALL_WORKER_PID" "$STALL_REPLACEMENT_PID" "$RECLAIM_SLOW_PID" "$RECLAIM_FAST_PID"; do
+  for stall_pid in "$STALL_WORKER_PID" "$STALL_REPLACEMENT_PID"; do
     [ -n "$stall_pid" ] || continue
     kill -KILL "$stall_pid" 2>/dev/null || true
     wait "$stall_pid" 2>/dev/null || true
@@ -51,6 +50,9 @@ cleanup_remote_job_fixture() {
   [ -z "$STALL_JOB_GROUP" ] || kill -KILL -- "-$STALL_JOB_GROUP" 2>/dev/null || true
   if [ -f "$STATE_ROOT/worker.pid" ]; then
     fm_remote_job_stop_worker_tree "$(cat "$STATE_ROOT/worker.pid")" || true
+  fi
+  if [ -n "$RECLAIM_STATE" ] && [ -f "$RECLAIM_STATE/worker.pid" ]; then
+    fm_remote_job_stop_worker_tree "$(cat "$RECLAIM_STATE/worker.pid")" || true
   fi
   rm -rf -- "$TMP_ROOT"
 }
@@ -993,10 +995,11 @@ sleep 0.5
 assert_absent "$HOLD_SIDE_EFFECT" "the active command kept running after an unowned TERM"
 pass "TERM after ownership loss still stops the active command tree"
 
-# Two workers reclaim one dead lock. The first is held just before it removes the
-# lock it judged dead, while the second gets every chance to take ownership;
-# whichever order they end up in, only one may keep serving, or the other
-# reclaims its running jobs as orphans.
+# Two callers each start a worker for a queue whose lock has a dead owner. The
+# first worker is held just before it removes that lock, while the second gets
+# every chance to take ownership. If both end up serving, one reclaims the
+# other's running job as an orphan and publishes 125 in place of its result
+# (nexus:IP19).
 RECLAIM_HOME="$TMP_ROOT/reclaim-account"
 RECLAIM_STATE="$TMP_ROOT/reclaim-jobs"
 RECLAIM_BIN="$TMP_ROOT/reclaim-bin"
@@ -1004,10 +1007,8 @@ RECLAIM_HELD="$TMP_ROOT/reclaim-held"
 RECLAIM_RELEASE="$TMP_ROOT/reclaim-release"
 mkdir -p "$RECLAIM_HOME" "$RECLAIM_BIN"
 chmod 700 "$RECLAIM_HOME"
-(
-  FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE"
-  fm_remote_job_prepare_state "$RECLAIM_HOME"
-) || fail "the dead-lock fixture state could not be prepared"
+FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" fm_remote_job_prepare_state "$RECLAIM_HOME" \
+  || fail "the dead-lock fixture state could not be prepared"
 (umask 077; mkdir "$RECLAIM_STATE/worker.lock"
   for field in pid start command; do printf '999999999\n' > "$RECLAIM_STATE/worker.lock/$field"; done)
 touch -t 200001010000 "$RECLAIM_STATE/worker.lock"
@@ -1023,52 +1024,35 @@ exec '$(command -v rm)' "\$@"
 SH
 chmod +x "$RECLAIM_BIN/rm"
 # shellcheck disable=SC2031 # Cadence fixture PATH changes stayed in their subshells.
-HOME="$RECLAIM_HOME" FM_ROOT_OVERRIDE="$REMOTE_ROOT" FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" \
-  FM_REMOTE_JOB_PLATFORM_OVERRIDE=Linux PATH="$RECLAIM_BIN:$PATH" \
-  "$REMOTE_ROOT/bin/fm-remote-job-worker.sh" --serve > "$TMP_ROOT/reclaim-slow.out" 2>&1 &
-RECLAIM_SLOW_PID=$!
+PATH="$RECLAIM_BIN:$PATH" FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" \
+  fm_remote_job_ensure_worker "$REMOTE_ROOT" "$RECLAIM_HOME" &
+RECLAIM_FIRST_CALLER=$!
 for _ in $(seq 1 300); do
   [ -e "$RECLAIM_HELD" ] && break
   sleep 0.05
 done
 assert_present "$RECLAIM_HELD" "the first worker never tried to remove the dead lock"
-HOME="$RECLAIM_HOME" FM_ROOT_OVERRIDE="$REMOTE_ROOT" FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" \
-  FM_REMOTE_JOB_PLATFORM_OVERRIDE=Linux \
-  "$REMOTE_ROOT/bin/fm-remote-job-worker.sh" --serve > "$TMP_ROOT/reclaim-fast.out" 2>&1 &
-RECLAIM_FAST_PID=$!
-# The second worker owns the lock here only if removal is not exclusive, so this
+FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" fm_remote_job_ensure_worker "$REMOTE_ROOT" "$RECLAIM_HOME" &
+RECLAIM_SECOND_CALLER=$!
+# The second worker gets ready here only if removal is not exclusive, so this
 # wait ends early on the bug and runs out on correct code.
 for _ in $(seq 1 60); do
   [ -f "$RECLAIM_STATE/worker.ready" ] && break
   sleep 0.05
 done
 : > "$RECLAIM_RELEASE"
-for _ in $(seq 1 300); do
-  kill -0 "$RECLAIM_SLOW_PID" 2>/dev/null || break
-  kill -0 "$RECLAIM_FAST_PID" 2>/dev/null || break
-  sleep 0.05
-done
-RECLAIM_SERVING=
-for pid in "$RECLAIM_SLOW_PID" "$RECLAIM_FAST_PID"; do
-  ! kill -0 "$pid" 2>/dev/null || RECLAIM_SERVING="$RECLAIM_SERVING $pid"
-done
-case "$RECLAIM_SERVING" in
-  ' '*' '*) fail "two workers kept serving one queue after reclaiming the same dead lock" ;;
-  '') fail "no worker survived the dead-lock reclaim: $(cat "$TMP_ROOT/reclaim-slow.out" "$TMP_ROOT/reclaim-fast.out")" ;;
-esac
-for _ in $(seq 1 300); do
-  [ -f "$RECLAIM_STATE/worker.ready" ] && break
-  sleep 0.05
-done
-[ " $(cat "$RECLAIM_STATE/worker.lock/pid" 2>/dev/null || true)" = "$RECLAIM_SERVING" ] \
-  || fail "the surviving worker does not own the reclaimed lock"
-for pid in "$RECLAIM_SLOW_PID" "$RECLAIM_FAST_PID"; do
-  kill -TERM "$pid" 2>/dev/null || true
-  wait "$pid" 2>/dev/null || true
-done
-RECLAIM_SLOW_PID=
-RECLAIM_FAST_PID=
-pass "two workers reclaiming one dead lock leave exactly one owner"
+wait "$RECLAIM_FIRST_CALLER" || fail "the first caller got no ready worker"
+wait "$RECLAIM_SECOND_CALLER" || fail "the second caller got no ready worker"
+FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" FM_REMOTE_JOB_TIMEOUT=1 fm_remote_job_stage \
+  "$RECLAIM_HOME" "$REMOTE_ROOT" "$REMOTE_HOME" fm-timeout-job.sh < /dev/null > /dev/null
+FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" fm_remote_job_wait "$RECLAIM_HOME" "$FM_REMOTE_JOB_ID" \
+  || fail "$FM_REMOTE_JOB_ERROR"
+[ "$FM_REMOTE_JOB_EXIT" -eq 124 ] \
+  || fail "a second worker took over the running job (exit $FM_REMOTE_JOB_EXIT): $(cat "$FM_REMOTE_JOB_STDERR")"
+fm_remote_job_stop_worker_tree "$(cat "$RECLAIM_STATE/worker.pid")" \
+  || fail "the surviving worker did not stop"
+RECLAIM_STATE=
+pass "two workers reclaiming one dead lock leave exactly one serving"
 
 OWNER_HOME="$TMP_ROOT/replacement-owner-account"
 OWNER_STATE="$TMP_ROOT/replacement-owner-jobs"

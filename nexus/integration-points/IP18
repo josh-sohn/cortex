@@ -1,0 +1,1 @@
+bin/fm-remote-job-worker.sh	nexus:IP18	Only one worker at a time may remove a dead owner's lock, and it looks again first, so two workers started at once cannot both serve one queue and end each other's running jobs	nexus/tests/integration-points.test.sh
