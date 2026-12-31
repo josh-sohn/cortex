@@ -70,14 +70,16 @@ test_the_captures_show_every_drawing() {
 start|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
 start|En taro Adun, Hierarch.
 idle|weekly limit 62% left, resets Sat
-idle|Observatory ctrl+b a
-idle-cards| ▀▀▀▀▀    3 PRs to review · Drive sync tonight
+idle| ◈ OBSERVATORY  ctrl+b a to open 
+idle-cards| ◈ OBSERVATORY  2 need you  ctrl+b a to open 
+idle-cards|⢰⠋  ╱╲  ⠙⡆   needs you 2
+idle-cards|⠏   ╲╱   ⠹   3 PRs to review · Drive sync tonight
 alert|needs you  Send it as a PDF?
 alert-inline|needs you  Send it as a PDF?
 working-crowded|· +4 more
 ended-cards-tiny|needs you 2
 EOF
-  pass "the captures show the picture, the limits, the keys of the board, the pylon, the alert, the crowded list and the one row"
+  pass "the captures show the picture, the limits, the badge of the board, the shield dome, the alert, the crowded list and the one row"
 }
 
 test_the_readers_answer_the_same() {

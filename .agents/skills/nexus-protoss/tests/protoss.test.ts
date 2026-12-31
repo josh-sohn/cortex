@@ -2,11 +2,12 @@
 // over a mocked environment, clock, file system, process and drawing surface.
 import type { On } from "claude-code";
 import { describe, expect, mock, test, type Engine, type MockClock } from "claude-code/testing";
-import { NEXUS_PICTURES, pylonPicture, type Picture } from "../lib/nexus-protoss-pictures";
+import { domePicture, NEXUS_PICTURES, type Picture } from "../lib/nexus-protoss-pictures";
 import {
   alertRuns,
   boardKeys,
   closesTurn,
+  colorsOf,
   compactionPoint,
   durationText,
   energyOf,
@@ -54,6 +55,8 @@ const HERDR_SETTINGS = [
   "# <<< nexus board",
   "",
 ].join("\n");
+/** The same with a second key that needs no prefix. */
+const WITH_KEY_ALONE = HERDR_SETTINGS.replace("# <<<", '[[keys.command]]\nkey = "alt+a"\n# <<<');
 
 type World = {
   clock: MockClock;
@@ -145,6 +148,7 @@ function world(on: On, files: Record<string, string>, env: Record<string, string
   on("session.start", async (_$, e) => ({ cwd: e.cwd }));
   on("command.run", async () => ({ text: "Reloaded" }));
   on("turn.start", async (_$, e) => ({ turnId: e.turnId }));
+  on("session.info", async () => ({ value: { platform: "macos" } as never }));
   on("session.model", async () => ({ value: "claude-opus-5-6" }));
   on("session.usage", async (_$, e) => {
     if (e.breakdown !== undefined) made.calls.push("breakdown");
@@ -242,8 +246,8 @@ async function drawAll($: Engine): Promise<string[]> {
 
 const ON = { [SWITCH]: "protoss\n" };
 const ALL_STOCK = Array.from({ length: 7 }, () => STOCK);
-/** The rows of the pylon as text, without its words. */
-const PYLON = /[▀▄]/;
+/** The top of the shield dome. */
+const DOME = /⢀⡴⠒⠛⠛⠒⢦⡀/;
 
 describe("the switch", () => {
   const OFF: [string, Record<string, string>, Record<string, string>][] = [
@@ -327,18 +331,22 @@ describe("the status line", () => {
     expect(made.calls.filter((call) => call === "breakdown").length).toBe(2);
   });
 
-  test("names the board and its keys while it is switched on and herdr has them", async ($, on) => {
-    const { files } = world(on, { ...ON, [HERDR]: HERDR_SETTINGS }, { HOME: "/home/nexus", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "60" });
+  test("holds the board's badge, with the open cards and the keys, while it is switched on and herdr has them", async ($, on) => {
+    const { files, waiting } = world(on, { ...ON, [HERDR]: HERDR_SETTINGS }, { HOME: "/home/nexus", CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "60" });
     const reload = { command: "reload-plugins", args: "", origin: { kind: "composer" as const }, presentation: { isFullscreen: false, columns: 80 } };
-    const line = async () => textOf(await $.ui.render(statusLine(140)));
+    const line = async () => textOf(await $.ui.render(statusLine(180)));
+    waiting.stdout = CARDS;
     await $.session.start(START);
-    expect(await line()).not.toContain("Observatory");
+    expect(await line()).toBe(FULL_ROW);
     files.set(BOARD, "");
     await $.command.run(reload);
-    expect(await line()).toBe(FULL_ROW.replace(NAME, `${NAME}   Observatory ctrl+s a`));
+    expect(await line()).toBe(FULL_ROW.replace(NAME, `${NAME}    ◈ OBSERVATORY  2 need you  ctrl+s a to open `));
+    files.set(HERDR, WITH_KEY_ALONE);
+    await $.command.run(reload);
+    expect(await line()).toContain("  option+a to open ");
     files.delete(HERDR);
     await $.command.run(reload);
-    expect(await line()).not.toContain("Observatory");
+    expect(await line()).toBe(FULL_ROW);
   });
 
   test("takes the colors of the ground", async ($, on) => {
@@ -373,7 +381,7 @@ describe("the working words", () => {
 });
 
 describe("the open cards", () => {
-  test("stand beside the pylon, newest first, and nothing is drawn without one", async ($, on) => {
+  test("stand beside the shield dome, newest first, and nothing is drawn without one", async ($, on) => {
     const made = world(on, ON);
     await $.session.start(START);
     await made.clock.advance(3_000);
@@ -382,7 +390,7 @@ describe("the open cards", () => {
     made.times.set(FOLDERS[1] ?? "", 2);
     await made.clock.advance(3_000);
     const drawn = textOf(await $.ui.render(abovePrompt()));
-    expect(drawn).toMatch(PYLON);
+    expect(drawn).toMatch(DOME);
     expect(drawn).toContain("needs you 2new Leave the chat app out? · new Which shared drive?");
     made.waiting.stdout = "";
     made.times.set(FOLDERS[0] ?? "", 2);
@@ -492,21 +500,21 @@ describe("the open cards", () => {
     expect(textOf(await $.ui.render(abovePrompt()))).toContain("needs you 2Leave the chat app out? · Which shared drive?");
   });
 
-  test("fold to one row where the pylon has no room, and stay away behind a draft while a turn runs", async ($, on) => {
+  test("fold to one row where the dome has no room, and stay away behind a draft while a turn runs", async ($, on) => {
     const { clock, waiting } = world(on, ON);
     waiting.stdout = CARDS;
     await $.session.start(START);
     await clock.advance(3_000);
     const ROW = `needs you 2   Leave the chat app out? · Which shared drive?${STOCK}`;
     const drawn = async (more: Record<string, unknown>) => textOf(await $.ui.render(abovePrompt(more)));
-    expect(await drawn({ maxRows: 4 })).toBe(ROW);
+    expect(await drawn({ maxRows: 3 })).toBe(ROW);
     expect(await drawn({ bodyColumns: 39 })).toBe(`needs you 2   Leave the chat⋯ · +1 more${STOCK}`);
-    expect(await drawn({ isWorking: true })).toMatch(PYLON);
+    expect(await drawn({ isWorking: true })).toMatch(DOME);
     await $.ui.render(promptHint(true));
     expect(await drawn({ isWorking: true })).toBe(STOCK);
-    expect(await drawn({})).toMatch(PYLON);
+    expect(await drawn({})).toMatch(DOME);
     await $.ui.render(promptHint(false));
-    expect(await drawn({ isWorking: true })).toMatch(PYLON);
+    expect(await drawn({ isWorking: true })).toMatch(DOME);
   });
 
   test("give the place to a survey", async ($, on) => {
@@ -566,37 +574,35 @@ describe("the start of a chat", () => {
 });
 
 describe("the pictures", () => {
-  const colorsOf = (picture: Picture) => new Set(picture.rows.flat().flatMap((cells) => [cells.color, cells.backgroundColor]));
+  const allColors = (picture: Picture) => new Set(picture.rows.flat().flatMap((cells) => [cells.color, cells.backgroundColor]));
 
   test("are as wide in every row as they say", () => {
-    for (const picture of [...NEXUS_PICTURES, pylonPicture(50)]) {
+    for (const picture of [...NEXUS_PICTURES, domePicture(50, false)]) {
       for (const row of picture.rows) expect(row.map((cells) => cells.text).join("").length).toBe(picture.columns);
     }
   });
 
-  test("the crystal of the pylon drains from the top to an outline, and is red while the energy is low", () => {
-    const pointsOf = (energy: number, isCounted: (color: string) => boolean) =>
-      pylonPicture(energy).rows.flat().reduce(
-        (sum, { text, color, backgroundColor }) =>
-          sum + text.length * [color, backgroundColor].filter((each) => each !== undefined && isCounted(each)).length,
-        0,
-      );
-    const OUTLINE = "#3e5274";
-    const RED = ["#ff8a6b", "#c84a35"];
-    expect([100, 90, 50, 20, 19, 0].map((energy) => pointsOf(energy, (color) => color === OUTLINE))).toEqual([0, 1, 9, 13, 13, 13]);
-    expect([100, 90, 50, 20, 19, 0].map((energy) => pointsOf(energy, (color) => color !== OUTLINE))).toEqual([38, 37, 19, 7, 7, 7]);
-    expect([100, 20, 19, 0].map((energy) => pointsOf(energy, (color) => RED.includes(color)))).toEqual([0, 0, 4, 4]);
+  test("the shield of the dome empties from the top, its last part stays, and it is red while the energy is low", () => {
+    /** How many cells of the shield, its first three rows without the crystal, have a color. */
+    const cellsOf = (energy: number, isLight: boolean, wanted: string) =>
+      domePicture(energy, isLight).rows.slice(0, 3).flat().reduce((sum, { text, color }) => sum + (color === wanted ? text.replace(/[ ╱╲]/g, "").length : 0), 0);
+    const energies = [100, 90, 50, 20, 19, 0];
+    expect(energies.map((energy) => cellsOf(energy, false, "#2f3f5c"))).toEqual([0, 2, 6, 12, 12, 12]);
+    expect(energies.map((energy) => cellsOf(energy, false, "#5fafff"))).toEqual([14, 12, 8, 2, 0, 0]);
+    expect(energies.map((energy) => cellsOf(energy, false, "#c84a35"))).toEqual([0, 0, 0, 0, 2, 2]);
+    expect(domePicture(90, false).rows[0]?.map(({ text }) => text)).toEqual([" ", "⢀⡴⠒", "⠛⠛", "⠒⢦⡀", " "]);
+    expect(allColors(domePicture(50, true)).has("#2f3f5c")).toBe(false);
   });
 });
 
 describe("the texts", () => {
   const text = (runs: readonly Run[]) => runs.map((run) => run.text).join("");
   const limits = { weekly: { left: 62, resetsAt: NOW + 72 * HOUR_MS }, fiveHour: { left: 80 } };
-  const session = { model: "Opus 5.6", energy: 50, limits, board: "ctrl+b a" };
+  const session = { model: "Opus 5.6", energy: 50, limits, cards: 2, board: "ctrl+b a" };
 
-  test("a narrow status line loses the five hour limit, the time and the day of the reset, the weekly limit, the bar, the energy, the board, and never its width", () => {
+  test("a narrow status line loses the five hour limit, the time and the day of the reset, the weekly limit, the bar, the words of the badge, the energy, the badge, and never its width", () => {
     const seen: string[] = [];
-    for (let columns = 140; columns >= 18; columns -= 1) {
+    for (let columns = 180; columns >= 18; columns -= 1) {
       const line = text(statusRuns(session, columns, NOW));
       expect(widthOf(line) <= columns).toBe(true);
       if (seen[seen.length - 1] !== line) seen.push(line);
@@ -609,15 +615,16 @@ describe("the texts", () => {
         `${ENERGY}   weekly limit 62% left`,
         ENERGY,
         "   energy 50%",
-        "",
-      ].map((rest) => `${NAME}   Observatory ctrl+b a${rest}`),
+      ].map((rest) => `${NAME}    ◈ OBSERVATORY  2 need you  ctrl+b a to open ${rest}`),
+      `${NAME}    ◈ OBSERVATORY  ctrl+b a    energy 50%`,
+      `${NAME}    ◈ OBSERVATORY  ctrl+b a `,
       "◈ NEXUS  Opus 5.6",
     ]);
   });
 
   test("energy and limits warn under 20 percent", () => {
     const paints = (left: number) =>
-      statusRuns({ ...session, energy: left, limits: { weekly: { left }, fiveHour: { left } } }, 140, NOW)
+      statusRuns({ ...session, energy: left, limits: { weekly: { left }, fiveHour: { left } } }, 180, NOW)
         .filter((run) => /[▰%]/.test(run.text))
         .map((run) => run.paint);
     expect(paints(20)).toEqual(["blue", "gold", "gold", "gold"]);
@@ -690,11 +697,22 @@ describe("the texts", () => {
     ]);
   });
 
-  test("the keys of the board are the ones of its block, after the prefix herdr has", () => {
-    expect(boardKeys(HERDR_SETTINGS)).toBe("ctrl+s a");
-    expect(boardKeys(HERDR_SETTINGS.replace(/^prefix/m, "# prefix"))).toBe("ctrl+b a");
-    expect(boardKeys(HERDR_SETTINGS.replace("# >>> nexus board", "# >>> nexus sidebar"))).toBe(undefined);
-    expect(boardKeys("")).toBe(undefined);
+  test("the badge is one bold piece, dark on gold on either ground, and counts the open cards", () => {
+    const badge = (cards: number) => statusRuns({ ...session, cards }, 180, NOW).filter((run) => run.paint === "badge");
+    expect(badge(0)).toEqual([{ text: " ◈ OBSERVATORY  ctrl+b a to open ", paint: "badge", isBold: true }]);
+    expect(badge(1)[0]?.text).toBe(" ◈ OBSERVATORY  1 needs you  ctrl+b a to open ");
+    expect(statusRuns({ ...session, board: undefined }, 180, NOW).some((run) => run.paint === "badge")).toBe(false);
+    const [dark, light] = ["dark", "light"].map((theme) => colorsOf("badge", paletteFor(theme, undefined)));
+    expect(dark).toEqual({ color: "#0b0f1a", backgroundColor: "#ffd75f" });
+    expect(light).toEqual(dark);
+  });
+
+  test("the keys of the board are the ones of its block: one pressed alone, or the one after the prefix herdr has", () => {
+    expect(boardKeys(HERDR_SETTINGS, true)).toBe("ctrl+s a");
+    expect(boardKeys(HERDR_SETTINGS.replace(/^prefix/m, "# prefix"), true)).toBe("ctrl+b a");
+    expect([true, false].map((isMac) => boardKeys(WITH_KEY_ALONE, isMac))).toEqual(["option+a", "alt+a"]);
+    expect(boardKeys(HERDR_SETTINGS.replace("# >>> nexus board", "# >>> nexus sidebar"), true)).toBe(undefined);
+    expect(boardKeys("", true)).toBe(undefined);
   });
 
   test("models, words, colors and lengths", () => {

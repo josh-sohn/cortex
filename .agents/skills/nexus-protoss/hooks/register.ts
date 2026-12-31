@@ -1,7 +1,7 @@
 // The Protoss screen: the hooks module of the nexus-protoss mod for Claude Code.
 //
 // It draws in the primary's window: the Nexus a chat starts with, the status line, the working
-// word with the line that closes a turn, and above the prompt a pylon beside the open cards. A
+// word with the line that closes a turn, and above the prompt a shield dome beside the open cards. A
 // card that opens is also said once in the corner above that, but never while the prompt holds typed text.
 // nexus/docs/launcher.md owns what a person sees and how it is switched.
 //
@@ -24,12 +24,13 @@
 // this window unaffected, and the pictures are in ../lib/nexus-protoss-pictures.ts. A drawing
 // that fails is Claude Code's own.
 import type { EngineInterface, Register, RenderElement, RenderInput } from "claude-code";
-import { NEXUS_PICTURES, PYLON_COLUMNS, PYLON_ROWS, pylonPicture, type Picture } from "../lib/nexus-protoss-pictures";
+import { DOME_COLUMNS, DOME_ROWS, domePicture, NEXUS_PICTURES, type Picture } from "../lib/nexus-protoss-pictures";
 import {
   alertRuns,
   boardKeys,
   clockText,
   closesTurn,
+  colorsOf,
   compactionPoint,
   durationText,
   energyOf,
@@ -58,9 +59,9 @@ const SCRIPT_TIMEOUT_MS = 5_000;
 const ALERT_MS = 8_000;
 /** The columns of an alert where there is no corner and it stands on the line by the prompt. */
 const ALERT_BAR_COLUMNS = 60;
-/** The empty columns between a picture and its words, and the fewest the words beside the pylon get. */
+/** The empty columns between a picture and its words, and the fewest the words beside the dome get. */
 const PICTURE_GAP = 3;
-const PYLON_WORDS = 30;
+const DOME_WORDS = 30;
 /** The rows of the window that are not left to the picture a chat starts with. */
 const ROWS_BESIDE_START = 16;
 
@@ -227,7 +228,7 @@ async function readBoard($: EngineInterface): Promise<string | undefined> {
   if (!(await $.fs.exists(`${homeOf($)}/config/nexus-board`))) return undefined;
   const folder = (await $.env.get("XDG_CONFIG_HOME")) || `${await $.env.get("HOME")}/.config`;
   const path = (await $.env.get("HERDR_CONFIG_PATH")) || `${folder}/herdr/config.toml`;
-  return boardKeys((await readText($, path)) ?? "");
+  return boardKeys((await readText($, path)) ?? "", (await $.session.info()).platform === "macos");
 }
 
 /** Looks at the cards while the screen is on in a session that has one, and at nothing otherwise. */
@@ -248,7 +249,7 @@ function row($: EngineInterface, e: RenderInput, runs: readonly Run[]): RenderEl
     wrap: "truncate-end",
     children: runs.map((run) =>
       Text({
-        ...(run.paint !== "plain" && { color: palette[run.paint] }),
+        ...colorsOf(run.paint, palette),
         bold: run.isBold === true,
         children: run.text,
       }),
@@ -328,7 +329,7 @@ export const register: Register = (on) => {
     const model = modelName(await $.session.model());
     const now = await $.clock.now();
     const limits = parseLimits((await $.session.usage()).rateLimits, now);
-    return row($, e, statusRuns({ model, energy: await energyNow($), limits, board }, e.props.columns, now));
+    return row($, e, statusRuns({ model, energy: await energyNow($), limits, cards: cards.length, board }, e.props.columns, now));
   });
 
   on("ui.render", { component: "Welcome" }, async ($, e, next) => {
@@ -383,12 +384,12 @@ export const register: Register = (on) => {
     if (!(await isOn($)) || e.surface !== "terminal" || e.props.hasSurvey) return next(e);
     hasCorner = e.viewport?.isFullscreen === true;
     if (cards.length === 0) return next(e);
-    const room = e.props.bodyColumns - PYLON_COLUMNS - PICTURE_GAP;
+    const room = e.props.bodyColumns - DOME_COLUMNS - PICTURE_GAP;
     // While a turn runs behind a draft, the working word is the only sign of it, and the tools
     // that read this window look for it in the last twelve rows. Any row here could push it out.
     if (e.props.isWorking && hasDraft) return next(e);
-    if (room < PYLON_WORDS || e.props.maxRows < PYLON_ROWS) return row($, e, needsRow(cards, e.props.bodyColumns));
+    if (room < DOME_WORDS || e.props.maxRows < DOME_ROWS) return row($, e, needsRow(cards, e.props.bodyColumns));
     const lines = needsLines(cards, newIds, room, e.props.maxRows);
-    return beside($, e, pylonPicture(await energyNow($)), lines);
+    return beside($, e, domePicture(await energyNow($), palette.isLight), lines);
   });
 };

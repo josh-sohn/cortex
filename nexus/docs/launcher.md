@@ -74,15 +74,14 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 
 ```text
 ✳ Consulting the Khala… (12s · ↓ 300 tokens)
-  ▄▀▄
- ▄▀▀▀▄
-▀▀▀▀▀▀▀   needs you 2
- ▀▀▀▀▀    new 3 PRs to review · Drive sync tonight
-  ▀▀▀
+ ⢀⡴⠒⠛⠛⠒⢦⡀
+⢰⠋  ╱╲  ⠙⡆   needs you 2
+⠏   ╲╱   ⠹   new 3 PRs to review · Drive sync tonight
+▔▔▔▔▔▔▔▔▔▔
 ────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────
-  ◈ NEXUS  Opus 5.6   Observatory ctrl+b a   energy ▰▰▰▰▰▰▰▱▱▱ 72%   weekly limit 62% left, resets Fri 4:30 PM   5 hour limit 80% left
+  ◈ NEXUS  Opus 5.6    ◈ OBSERVATORY  2 need you  ctrl+b a to open    energy ▰▰▰▰▰▰▰▱▱▱ 72%   weekly limit 62% left, resets Fri 4:30 PM   5 hour limit 80% left
 ```
 
 - A new chat starts with the Nexus in place of Claude Code's logo, in the largest of three sizes that fits the window, with who is on duty and how much needs the owner.
@@ -93,15 +92,16 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
   A chat that never compacts by itself is measured to the end of its window.
   Then follows what is left of the account's weekly and five hour limits, as Claude Code read them with its last answer, also red under 20 percent.
   The weekly one says when it resets, by the time alone within a day of it; a limit without a reading, or whose reset has passed, is left out.
-  In a home with `config/nexus-board` the board, the Observatory, stands after the model with the keys that open it, as herdr's settings have them when the session starts or at `/reload-plugins`: the key in the block that the board adds to them, after the prefix.
-  A narrow window loses the five hour limit first, then the time and the day of the reset, the weekly limit, the bar, the energy, and the Observatory last.
+  In a home with `config/nexus-board` a gold badge after the model names the board, the Observatory, with how many cards are open and the keys that open it.
+  The keys are the ones in the block that the board adds to herdr's settings, read when the session starts or at `/reload-plugins`: one that is pressed alone, or else the one after the prefix.
+  A narrow window loses the five hour limit first, then the time and the day of the reset, the weekly limit, the bar, the words of the badge, the energy, and the badge last.
 - The working words replace Claude Code's own, one for each turn, and a turn closes with `Warped in 3s`.
   What Claude Code says instead of a word, such as that it is compacting or retrying, stays as it is.
   The full transcript (`ctrl+o`) keeps Claude Code's whole closing line.
-- Above the prompt stands a pylon, a blue crystal that drains with the energy to an outline and turns red when it is low, beside the titles of the [open cards](#the-cards-and-the-four-columns) of every home on this machine, newest first and in five rows at most.
-  It is one row without the pylon in a narrow or low window.
+- Above the prompt stands a shield dome over a small Nexus, which empties from the top with the energy and turns red when it is low, beside the titles of the [open cards](#the-cards-and-the-four-columns) of every home on this machine, newest first and in five rows at most.
+  It is one row without the dome in a narrow or low window.
   Without a card there is nothing, and neither while text is typed behind a running turn, where the tools that read the window need the room.
-- A card that opens is marked `new` until the next turn begins, and is said once for eight seconds in the corner above the pylon.
+- A card that opens is marked `new` until the next turn begins, and is said once for eight seconds in the corner above the dome.
   That waits while the prompt holds typed text, writes nothing into the chat, and stands on the line under the prompt when Claude Code's `tui` setting is not fullscreen.
   The screen looks for changed cards every three seconds, and runs [`nexus waiting`](../bin/nexus-waiting.sh) only when it finds one.
 
