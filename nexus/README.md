@@ -27,6 +27,7 @@ Outside this folder Nexus owns:
 - the identity section at the end of [`AGENTS.md`](../AGENTS.md);
 - the update command, the [`updatenexus`](../.agents/skills/updatenexus/SKILL.md) skill;
 - the [Protoss screen](docs/launcher.md#the-protoss-screen), a mod for Claude Code: its [manifest](../.agents/skills/nexus-protoss/.claude-plugin/plugin.json), its [module list](../.agents/skills/nexus-protoss/hooks/hooks.json), the [module](../.agents/skills/nexus-protoss/hooks/register.ts), its [texts and widths](../.agents/skills/nexus-protoss/lib/nexus-protoss-screen.ts) and its [tests](../.agents/skills/nexus-protoss/tests/protoss.test.ts);
+- the [sidebar's clock](docs/second-mates.md#the-sidebar), a mod for Claude Code: its [manifest](../.agents/skills/nexus-sidebar/.claude-plugin/plugin.json), its [module list](../.agents/skills/nexus-sidebar/hooks/hooks.json), the [module](../.agents/skills/nexus-sidebar/hooks/register.ts) and its [tests](../.agents/skills/nexus-sidebar/tests/sidebar.test.ts);
 - the three GitHub workflows [`.github/workflows/nexus-ci.yml`](../.github/workflows/nexus-ci.yml), [`.github/workflows/nexus-sync-firstmate.yml`](../.github/workflows/nexus-sync-firstmate.yml) and [`.github/workflows/nexus-sync-pstack.yml`](../.github/workflows/nexus-sync-pstack.yml), described in [workflows](docs/workflows.md);
 - [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), the license of the material Nexus adapts.
 
@@ -47,6 +48,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-private.sh`](bin/nexus-private.sh) | `nexus private` |
 | [`bin/nexus-publish-check.sh`](bin/nexus-publish-check.sh) | `nexus publish-check` |
 | [`bin/nexus-quality.sh`](bin/nexus-quality.sh) | `nexus quality` |
+| [`bin/nexus-sidebar.sh`](bin/nexus-sidebar.sh) | `nexus sidebar`; run by the sidebar's clock |
 | [`bin/nexus-spawn-hook.sh`](bin/nexus-spawn-hook.sh) | `nexus spawn-hook`; run by `bin/fm-spawn.sh` at a ship worker's first launch |
 | [`bin/nexus-status.sh`](bin/nexus-status.sh) | `nexus status` |
 | [`bin/nexus-sync.sh`](bin/nexus-sync.sh) | `nexus sync` |
@@ -62,6 +64,8 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-private-lib.sh`](bin/nexus-private-lib.sh) | sourced by the scripts that read `config/nexus-private` or a home's id |
 | [`bin/nexus-provenance-lib.sh`](bin/nexus-provenance-lib.sh) | sourced by the doctor, the status command and the sync, which read the provenance records |
 | [`bin/nexus-update-notice-lib.sh`](bin/nexus-update-notice-lib.sh) | sourced by `bin/fm-tool-update-check.sh` |
+| [`bin/nexus_sidebar.py`](bin/nexus_sidebar.py) | run by `nexus sidebar`: what the sidebar shows, and how herdr is told |
+| [`bin/nexus_base.py`](bin/nexus_base.py) | run by `nexus sidebar` in a window of its own: the Nexus with the second mates and tasks around it |
 | [`hooks/pre-push`](hooks/pre-push) | installed by hand as a development copy's pre-push hook |
 
 ## Commands
@@ -98,7 +102,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`IP5`](integration-points/IP5): the hooks in `bin/fm-tool-update-check.sh` that load the update notice repeat fix and leave out the axi tools the daily updates keep; see [update notice](docs/update-notice.md).
 - [`IP6`](integration-points/IP6): the hook in `bin/fm-claude-stop-autoarm.sh` that loads the error pause; see [error pause](docs/error-pause.md).
 - [`IP7`](integration-points/IP7): the block of Nexus prose files at the top of the surfaces list in `docs/documentation-audiences.json`, upstream's documentation inventory; [`tests/documentation-inventory.test.sh`](tests/documentation-inventory.test.sh) checks it.
-- [`IP8`](integration-points/IP8): the hook in `bin/backends/herdr.sh` that gives the homes' and tasks' herdr workspaces their Nexus names; see [the names herdr shows](docs/second-mates.md#the-names-herdr-shows).
+- [`IP8`](integration-points/IP8): the hook in `bin/backends/herdr.sh` that gives the homes' and tasks' herdr workspaces their Nexus names, and has tasks open in the window of the probes; see [the names herdr shows](docs/second-mates.md#the-names-herdr-shows) and [the sidebar](docs/second-mates.md#the-sidebar).
 
 ## Quality texts and rules
 
@@ -131,7 +135,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`docs/quality-script.md`](docs/quality-script.md): the quality script's complete interface.
 - [`docs/quality-texts.md`](docs/quality-texts.md): the quality texts a worker reads.
 - [`docs/responsibilities.md`](docs/responsibilities.md): what Firstmate, Nexus, the quality practices and the validation pipeline each own, and which guarantees are enforced by code.
-- [`docs/second-mates.md`](docs/second-mates.md): what moves a second-mate home, what is done in each home, what never changes, the names herdr shows for the homes, and what to do with a home that lags, has diverged or is busy.
+- [`docs/second-mates.md`](docs/second-mates.md): what moves a second-mate home, what is done in each home, what never changes, the names herdr shows for the homes, herdr's sidebar, and what to do with a home that lags, has diverged or is busy.
 - [`docs/spawn-hook.md`](docs/spawn-hook.md): the launch hook that adds the quality section to a ship worker's instructions.
 - [`docs/status.md`](docs/status.md): `nexus status` and what each of its lines means.
 - [`docs/sync.md`](docs/sync.md): the upstream sync and how a person reviews an update.
