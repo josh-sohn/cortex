@@ -165,8 +165,8 @@ nexus_herdr_labels_probes() {  # <session>
     recorded=$(sed -n 's/^herdr_tab_id=//p' "${STATE:-${FM_STATE_OVERRIDE:-$FM_HOME/state}}/$ID.meta" 2>/dev/null)
     [ "$tab" = "$recorded" ] || return 0
   fi
-  FM_BACKEND_HERDR_WS_ID=$window
-  FM_BACKEND_HERDR_WS_SEEDED_TAB_ID=''
+  # shellcheck disable=SC2034
+  FM_BACKEND_HERDR_WS_ID=$window FM_BACKEND_HERDR_WS_SEEDED_TAB_ID=''
 }
 
 nexus_herdr_labels_workspace() {  # <session> workspace|api <argument>...

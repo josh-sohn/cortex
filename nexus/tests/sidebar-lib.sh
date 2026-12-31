@@ -15,9 +15,10 @@
 # its workspaces, tabs, panes and agents as herdr's snapshot has them, with the
 # tokens it was told, and <world>/calls every call it got. What the socket was
 # asked is in $FAKE_SOCKET.log, and while $FAKE_SOCKET.refuse exists it refuses.
-# In the model, `runs` is what was typed into the window of the Nexus, `deaf`
-# the number of times that is lost, and `unready` that a new pane's first answer
-# is incomplete. No herdr runs, and nothing that is typed.
+# In the model, `runs` is what was typed into the window of the Nexus and
+# `probes_run` into the first tab of the window of the probes, `deaf` the number
+# of times that is lost, and `unready` that a new pane's first answer is
+# incomplete. No herdr runs, and nothing that is typed.
 
 sidebar_stand_in() {  # <folder>
   mkdir -p "$1/bin"
@@ -50,6 +51,8 @@ with open(world + "/calls", "a") as log:
     log.write(" ".join(words) + "\n")
 with open(world + "/model.json") as handle:
     model = json.load(handle)
+def runs(window):
+    return "runs" if window.startswith("base") else "probes_run"
 def save():
     with open(world + "/model.json", "w") as handle:
         json.dump(model, handle)
@@ -62,28 +65,38 @@ if words[:2] == ["api", "snapshot"]:
 elif words[:2] == ["status", "--json"]:
     print(json.dumps({"server": {"socket": os.environ["FAKE_SOCKET"]}}))
 elif words[:2] == ["workspace", "create"]:
-    base = {"workspace_id": "base", "label": words[words.index("--label") + 1]}
-    pane = {"pane_id": "base:p1", "workspace_id": "base"}
-    model["workspaces"].append(base)
+    label = words[words.index("--label") + 1]
+    made = {"workspace_id": "base" if label == "nexus-base" else label, "label": label}
+    tab = {"tab_id": made["workspace_id"] + ":t1", "workspace_id": made["workspace_id"], "label": "1"}
+    pane = {"pane_id": made["workspace_id"] + ":p1", "workspace_id": made["workspace_id"], "tab_id": tab["tab_id"]}
+    model["workspaces"].append(made)
+    model["tabs"].append(tab)
     model["panes"].append(pane)
     save()
-    print(json.dumps({"result": {"workspace": base, "root_pane": pane}}))
+    print(json.dumps({"result": {"workspace": made, "tab": tab, "root_pane": pane}}))
+elif words[1] == "rename":
+    next(e for e in model[words[0] + "s"] if e[words[0] + "_id"] == words[2])["label"] = words[3]
+    save()
+elif words[:2] == ["tab", "close"]:
+    for kind in ("tabs", "panes"):
+        model[kind] = [e for e in model[kind] if e["tab_id"] != words[2]]
+    save()
 elif words[:2] == ["workspace", "close"]:
-    for kind in ("workspaces", "panes"):
+    for kind in ("workspaces", "tabs", "panes"):
         model[kind] = [e for e in model[kind] if e["workspace_id"] != words[2]]
-    model.pop("runs", None)
+    model.pop(runs(words[2]), None)
     save()
 elif words[:2] == ["pane", "run"]:
     # A shell that has just started can lose what is typed.
     if model.pop("deaf", 0) == 0:
-        model["runs"] = words[3]
+        model[runs(words[2])] = words[3]
     save()
 elif words[:2] == ["pane", "process-info"] and model.pop("unready", 0):
     # A pane that was only just made.
     save()
     print(json.dumps({"result": {"process_info": {"shell_pid": None, "foreground_processes": [{"pid": 7, "argv": None}]}}}))
 elif words[:2] == ["pane", "process-info"]:
-    argv = shlex.split(model.get("runs", "exec -sh"))
+    argv = shlex.split(model.get(runs(words[3]), "exec -sh"))
     # `exec` puts the program in the shell's place.
     front = {"pid": 7, "argv": argv[1:]} if argv[0] == "exec" else {"pid": 8, "argv": argv}
     print(json.dumps({"result": {"process_info": {"shell_pid": 7, "foreground_processes": [front]}}}))
