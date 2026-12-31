@@ -213,7 +213,7 @@ def cards_of(home):
     """The open cards of one home, each with the home's id, and a line per broken one."""
     folder = os.path.join(home.path, "state", "nexus-cards")
     cards, broken = [], []
-    if home.read == "unread" or not os.path.isdir(folder):
+    if not home.path or not os.path.isdir(folder):
         return cards, broken
     for entry in sorted(os.listdir(folder)):
         if entry.startswith(".") or not entry.endswith(".json"):
@@ -308,7 +308,7 @@ class Commands:
         check_key(key)
         found = False
         for home in columns.find_homes(self.home):
-            if home.read == "unread" or not os.path.exists(card_path(home.path, key)):
+            if not home.path or not os.path.exists(card_path(home.path, key)):
                 continue
             found = True
             try:

@@ -7,7 +7,8 @@
 # The homes are the primary and every home on this machine its
 # data/secondmates.md names, read side by side. Each says how it was read: ok,
 # partly (some record of it could not be read, named in `why`) or unread. An
-# unread home is always named, never shown as one with nothing in it.
+# unread home is always named, never shown as one with nothing in it; its cards
+# are still listed when only its backlog could not be read.
 #
 # What decides, per home. `backlog row` is what bin/fm-fleet-snapshot.sh
 # --contribution-input makes of data/backlog.md, `task record` is
@@ -62,6 +63,7 @@ HERDR_SECONDS = 1
 # How old a saved reading may be, as bin/fm-contributions.sh has it.
 READING_SECONDS = 900
 
+DATE = re.compile(r"[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])")
 TICKET = re.compile(r"^\s*[A-Z][A-Z0-9]*-[0-9]+\s*[:,.-]?\s*")
 
 # The reasons of bin/fm-contributions.jq that call for work on the pull request
@@ -194,6 +196,9 @@ class Home:
                     self.notes.append(f"the backlog lists {record['id']} twice")
                 if record["state"] == "done":
                     continue
+            if record["hold_until"] and not DATE.fullmatch(record["hold_until"]):
+                self.notes.append(f"the backlog gives {record['id']} a hold until {record['hold_until']}, which is no date")
+                record["hold_until"] = None
             self.rows[record["id"]] = record
         self.order = list(self.rows)
         if broken:
@@ -215,6 +220,8 @@ class Home:
     def load_names(self):
         folder = self.state("nexus-names")
         for task in os.listdir(folder) if os.path.isdir(folder) else []:
+            if task.startswith("."):
+                continue
             try:
                 with open(os.path.join(folder, task), encoding="utf-8") as file:
                     self.names[task] = " ".join(file.read().split())
@@ -293,8 +300,8 @@ class Home:
         until = (row or {}).get("hold_until")
         if not until or until <= today:
             return None
-        day = datetime.date.fromisoformat(until)
-        return {"on": "date", "text": f"{day:%b} {day.day}", "date": until}
+        month = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[int(until[5:7]) - 1]
+        return {"on": "date", "text": f"{month} {int(until[8:])}", "date": until}
 
     def entry(self, task, waits_for=None, **more):
         return {"home": self.id, "task": task, "name": self.name(task), "waits_for": waits_for, **more}

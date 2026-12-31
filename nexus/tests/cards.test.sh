@@ -241,13 +241,18 @@ test_homes_that_do_not_read_well() {
   row "$MAIN" 'In flight' alone 'Under way (kind: ship)'
   row "$MAIN" Queued early 'Started early (kind: ship)'
   row "$MAIN" Done over 'Already over (kind: ship)'
+  row "$MAIN" Queued soon 'Some day (kind: ship) (hold: wait) (hold-kind: external) (hold-until: soon)'
   task "$MAIN" early busy ''
   task "$MAIN" over busy ''
   task "$MAIN" stray busy ''
   assert_equals 'Started early|Already over|A task without a name' "$(column '[.working[].name] | join("|")')" "who is working"
-  assert_equals 'Already over: the backlog says done, and its worker is still at work|Started early: the backlog says queued, and it has a worker|Under way: the backlog says it is under way, and it has no worker|stray has a worker and no backlog item' \
+  assert_equals 'Already over: the backlog says done, and its worker is still at work|Started early: the backlog says queued, and it has a worker|Under way: the backlog says it is under way, and it has no worker|stray has a worker and no backlog item|the backlog gives soon a hold until soon, which is no date' \
     "$(column '.homes[0].notes | sort | join("|")')" "what the records disagree on"
   assert_equals 0 "$(column '.next | length')" "a task that has a worker is not next"
+  card theirs | HOME_DIR=$MATE cards add || fail "a second mate's card was refused"
+  touch "$MATE/data/backlog.md"
+  chmod 000 "$MATE/data/backlog.md"
+  assert_equals 'unread theirs' "$(column '"\(.homes[1].read) \(.needs[0].key)"')" "a home with a backlog that cannot be read, and its card"
   pass "an unread home is named with the reason, and records that contradict each other are said"
 }
 
