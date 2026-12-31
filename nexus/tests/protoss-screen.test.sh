@@ -7,9 +7,13 @@
 # The primary's window is also read by the tools that type into it. So the main
 # case runs their real readers, bin/fm-composer-lib.sh, over the same screens
 # of Claude Code 2.1.358 taken with the screen on and with it off, and holds
-# each reader to one answer for both. A capture is the last 20 rows of a
-# 34-row tmux window, styling kept; `narrow` is 56 columns, `tiny` 34, the
-# others 120, and `row` means the row above the prompt has two items.
+# each reader to one answer for both. A capture is a whole tmux window of 34
+# rows, styling kept; `narrow` is 56 columns, `tiny` 34, the others 120.
+# `cards` means two open cards, `crowded` twelve, `start` the picture a chat
+# starts with, and `alert` a card that has just opened, `alert-inline` in the
+# layout that is not fullscreen. `working-typed` has a
+# draft of five rows behind a running turn, where the working word is the only
+# sign of the turn left. The model's answers came from a local stand-in.
 #
 # The mod's own suite and its strict validation need Claude Code itself and are
 # skipped where it is not installed. They submit no turn.
@@ -23,8 +27,6 @@ set -u
 MOD=$ROOT/.agents/skills/nexus-protoss
 SCREENS=$ROOT/nexus/tests/fixtures/protoss-screen
 TMP_ROOT=$(fm_test_tmproot nexus-protoss-screen)
-# The cursor's row in every capture: the prompt's.
-CURSOR_ROW=16
 TMUX_CAPS=$'styled=1\ncursor=1\nidentity=1\nrows=0'
 HERDR_CAPS=$'styled=1\ncursor=0\nidentity=1\ncortex=ask'
 
@@ -36,6 +38,9 @@ composer() {
   [ "$verdict" != need-identity ] || verdict=$(fm_composer_classify_screen "$1" "$2" "$3" "$4")
   printf '%s' "$verdict"
 }
+
+# cursor_row <plain capture>: the last row of the prompt, above its lower rule.
+cursor_row() { awk '/^(─)+[[:space:]]*$/ { rule = NR } END { print rule - 2 }' <<< "$1"; }
 
 # answers <capture>: what each reader says about it, on one line: the composer
 # as tmux and as herdr read it, a running turn as Claude Code's and with no
@@ -49,30 +54,54 @@ answers() {
   ! printf '%s' "$tail" | fm_busy_lines_match '' || any=busy
   fm_composer_extract_selected_content styled=0 "$plain" held || held='(no composer)'
   printf 'tmux=%s herdr=%s claude=%s any=%s dialog=%s held=%s' \
-    "$(composer "$TMUX_CAPS" "$screen" "$CURSOR_ROW" probe-absent)" \
+    "$(composer "$TMUX_CAPS" "$screen" "$(cursor_row "$plain")" probe-absent)" \
     "$(composer "$HERDR_CAPS" "$screen" '' $'claude\tidle')" \
     "$claude" "$any" "$(fm_composer_blocking_dialog "$screen")" "$held"
+}
+
+# A pair of captures proves nothing about a drawing that is not in it.
+test_the_captures_show_every_drawing() {
+  local name words
+  while IFS='|' read -r name words; do
+    fm_composer_strip_ansi < "$SCREENS/with/$name.ansi" > "$TMP_ROOT/plain"
+    assert_grep "$words" "$TMP_ROOT/plain" "$name: the capture lacks its drawing"
+  done <<'EOF'
+start|▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+start|En taro Adun, Hierarch.
+idle-cards|▀▀▄▀▀▀▄▀▀   3 PRs to review · Drive sync tonight
+alert|needs you  Send it as a PDF?
+alert-inline|needs you  Send it as a PDF?
+working-crowded|· +4 more
+working-typed|needs you 2   3 PRs to review
+ended-cards-tiny|needs you 2
+EOF
+  pass "the captures show the picture, the pylon, the alert, the crowded list and the one row"
 }
 
 test_the_readers_answer_the_same() {
   local name want count=0
   while IFS='|' read -r name want; do
-    assert_grep '◈ NEXUS' "$SCREENS/with/$name.ansi" "$name: the capture with the screen on does not show it"
+    assert_contains "$(fm_composer_strip_ansi < "$SCREENS/with/$name.ansi")" '◈ NEXUS' "$name: the capture with the screen on does not show it"
     assert_no_grep 'NEXUS' "$SCREENS/without/$name.ansi" "$name: the capture with the screen off shows it"
     assert_equals "$want" "$(answers "$SCREENS/without/$name.ansi")" "$name, with the screen off"
     assert_equals "$want" "$(answers "$SCREENS/with/$name.ansi")" "$name, with the screen on"
     count=$((count + 1))
   done <<'EOF'
+start|tmux=empty herdr=empty claude=idle any=idle dialog= held=
 idle|tmux=empty herdr=empty claude=idle any=idle dialog= held=
-idle-row|tmux=empty herdr=empty claude=idle any=idle dialog= held=
+idle-cards|tmux=empty herdr=empty claude=idle any=idle dialog= held=
+alert|tmux=empty herdr=empty claude=idle any=idle dialog= held=
+alert-inline|tmux=empty herdr=empty claude=idle any=idle dialog= held=
 working|tmux=empty herdr=empty claude=busy any=busy dialog= held=
-working-row|tmux=empty herdr=empty claude=busy any=busy dialog= held=
-working-row-narrow|tmux=empty herdr=empty claude=busy any=busy dialog= held=
-typed-row|tmux=pending herdr=pending claude=idle any=idle dialog= held=half a sentence
+working-cards|tmux=empty herdr=empty claude=busy any=busy dialog= held=
+working-cards-narrow|tmux=empty herdr=empty claude=busy any=busy dialog= held=
+working-crowded|tmux=empty herdr=empty claude=busy any=busy dialog= held=
+working-typed|tmux=pending herdr=pending claude=busy any=idle dialog= held=line 1 line 2 line 3 line 4 line 5
+typed-cards|tmux=pending herdr=pending claude=idle any=idle dialog= held=half a sentence
 typed-wrapped-narrow|tmux=pending herdr=pending claude=idle any=idle dialog= held=half a sentence that goes on for longer than the window is wide, so it wraps
-ended-row-tiny|tmux=empty herdr=empty claude=idle any=idle dialog= held=
+ended-cards-tiny|tmux=empty herdr=empty claude=idle any=idle dialog= held=
 EOF
-  assert_equals 8 "$count" "the screens compared"
+  assert_equals 13 "$count" "the screens compared"
   pass "each reader of the primary's window gives one answer for a screen, with the Protoss screen on and off, over $count screens"
 }
 
@@ -97,6 +126,7 @@ test_the_mod_passes_claude_code() {
   pass "$(claude --version) validates the mod strictly and its own tests pass"
 }
 
+test_the_captures_show_every_drawing
 test_the_readers_answer_the_same
 test_the_mod_is_in_the_load_path
 test_the_mod_passes_claude_code

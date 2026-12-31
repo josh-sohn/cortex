@@ -187,10 +187,13 @@ export function needsLines(cards: readonly Card[], newIds: ReadonlySet<string>, 
   return head;
 }
 
-/** What the corner says of cards that just opened. */
-export function alertText(cards: readonly Card[]): string {
-  const more = cards.length > 1 ? ` · +${cards.length - 1} more` : "";
-  return `needs you: ${cards[0]?.title ?? ""}${more}`;
+/** The one line that says which cards just opened. */
+export function alertRuns(cards: readonly Card[], columns: number): Run[] {
+  const head: Run = { text: "needs you", paint: "red", isBold: true };
+  const more = cards.length > 1 ? `${BETWEEN}+${cards.length - 1} more` : "";
+  const title = cards[0]?.title ?? "";
+  const room = columns - widthOf(`${head.text}  ${more}`);
+  return [head, { text: `  ${widthOf(title) <= room ? title : cutTo(title, room)}${more}`, paint: "plain" }];
 }
 
 /** "6 archons, 4 probes and 1 observer on duty", without those that nobody is. */

@@ -4,6 +4,7 @@ import type { On } from "claude-code";
 import { describe, expect, mock, test, type Engine, type MockClock } from "claude-code/testing";
 import { NEXUS_PICTURES, pylonPicture, type Picture } from "../lib/nexus-protoss-pictures";
 import {
+  alertRuns,
   closesTurn,
   compactionPoint,
   durationText,
@@ -172,6 +173,13 @@ const welcome = (columns = 120, rows = 60, more: Record<string, unknown> = {}) =
   viewport: { columns, rows },
   props: { version: "2.1.358", model: "Opus 5.6", plan: "", cwd: "/work", agent: null, isLive: true, ...more },
 });
+const besidePrompt = {
+  surface: "terminal" as const,
+  component: "BesidePrompt" as const,
+  requestId: "site:beside-prompt",
+  viewport: VIEWPORT,
+  props: { maxColumns: 40, floatRows: 8, floatColumns: 40, isWorking: false, view: { isScrolledBack: false } },
+};
 const promptHint = (isDraft: boolean) => ({
   surface: "terminal" as const,
   component: "PromptHint" as const,
@@ -197,12 +205,13 @@ async function drawAll($: Engine): Promise<string[]> {
     await $.ui.render(abovePrompt()),
     await $.ui.render(welcome()),
     await $.ui.render(promptHint(true)),
+    await $.ui.render(besidePrompt),
   ];
   return trees.map(textOf);
 }
 
 const ON = { [SWITCH]: "protoss\n" };
-const ALL_STOCK = Array.from({ length: 6 }, () => STOCK);
+const ALL_STOCK = Array.from({ length: 7 }, () => STOCK);
 /** The rows of the pylon as text, without its words. */
 const PYLON = /[▀▄]/;
 
@@ -371,35 +380,66 @@ describe("the open cards", () => {
     expect(textOf(await $.ui.render(abovePrompt()))).toContain("needs you 1");
   });
 
-  test("are said in the corner once each as they open, and never over typed text", async ($, on) => {
+  /** A session with one card, how its cards change, and what the corner says. */
+  async function withOneCard($: Engine, on: On) {
     const made = world(on, ON);
+    const wait = (ms: number) => made.clock.advance(ms);
     const change = async (list: string) => {
       made.waiting.stdout = list;
       made.times.set(FOLDERS[0] ?? "", (made.times.get(FOLDERS[0] ?? "") ?? 0) + 1);
-      await made.clock.advance(3_000);
+      await wait(3_000);
     };
+    const corner = async () => textOf(await $.ui.render(besidePrompt)).replace(STOCK, "").trim();
+    const draw = (isFullscreen: boolean) => $.ui.render({ ...abovePrompt(), viewport: { ...VIEWPORT, isFullscreen } });
     made.waiting.stdout = "drive\tWhich shared drive?\n";
     await $.session.start(START);
-    await made.clock.advance(6_000);
+    await draw(true);
+    await wait(6_000);
+    return { made, wait, change, corner, draw };
+  }
+
+  test("are said in the corner once each as they open, for some seconds", async ($, on) => {
+    const { made, wait, change, corner } = await withOneCard($, on);
+    expect(await corner()).toBe("");
+    await change(CARDS);
+    expect(await corner()).toBe("needs you  Leave the chat app out?");
+    await wait(9_000);
+    expect(await corner()).toBe("");
+    // A new title is no new card, and one key in two homes is two cards.
+    await change("drive\tWhich drive, then?\n");
+    expect(await corner()).toBe("");
+    await change("drive\tWhich drive, then?\ndrive\tWhich drive letter?\nlogin\tWhich login?\n");
+    expect(await corner()).toBe("needs you  Which login? · +1 more");
     expect(made.toasts).toEqual([]);
+  });
+
+  test("are never said over typed text, and no more once they are closed", async ($, on) => {
+    const { made, wait, change, corner } = await withOneCard($, on);
     made.draft = "half a sentence";
     await change(CARDS);
-    await made.clock.advance(30_000);
-    expect(made.toasts).toEqual([]);
+    await wait(30_000);
+    expect(await corner()).toBe("");
     made.draft = "";
-    await made.clock.advance(30_000);
-    expect(made.toasts).toEqual(["needs you: Leave the chat app out?"]);
-    await change("drive\tWhich drive, then?\n");
-    expect(made.toasts.length).toBe(1);
-    // One key in two homes is two cards.
-    await change("drive\tWhich drive, then?\ndrive\tWhich drive letter?\nlogin\tWhich login?\n");
-    expect(made.toasts[1]).toBe("needs you: Which login? · +1 more");
+    await wait(3_000);
+    expect(await corner()).toBe("needs you  Leave the chat app out?");
+    await $.ui.render(promptHint(true));
+    expect(await corner()).toBe("");
+    await $.ui.render(promptHint(false));
+    await wait(9_000);
     made.draft = "typing";
-    await change("drive\tWhich drive, then?\npdf\tAs a PDF?\n");
-    await change("drive\tWhich drive, then?\n");
+    await change(`${CARDS}pdf\tAs a PDF?\n`);
+    await change(CARDS);
     made.draft = "";
-    await made.clock.advance(6_000);
-    expect(made.toasts.length).toBe(2);
+    await wait(6_000);
+    expect(await corner()).toBe("");
+  });
+
+  test("are said on the line by the prompt in a window without a corner", async ($, on) => {
+    const { made, change, corner, draw } = await withOneCard($, on);
+    await draw(false);
+    await change(CARDS);
+    expect(made.toasts).toEqual(["needs you  Leave the chat app out?"]);
+    expect(await corner()).toBe("");
   });
 
   test("lose the mark of a new one when the next turn begins", async ($, on) => {
@@ -553,7 +593,7 @@ describe("the texts", () => {
   test("no row is wider than its room, whatever the titles", () => {
     const cards = cardsOf("日本語の項目をここに書いてみるとどうなるか", "Drive sync tonight", "3 PRs to review", "a third thing");
     for (let columns = 17; columns < 90; columns += 1) {
-      const rows = [needsRow(cards, columns), ...needsLines(cards, new Set(["card 0"]), columns, 9)];
+      const rows = [needsRow(cards, columns), ...(columns < 24 ? [] : [alertRuns(cards, columns)]), ...needsLines(cards, new Set(["card 0"]), columns, 9)];
       for (const each of rows) expect(widthOf(text(each)) <= columns).toBe(true);
     }
   });

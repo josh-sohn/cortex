@@ -278,11 +278,8 @@ test_changes_at_once_all_count() {
     pids+=("$!")
   done
   for pid in "${pids[@]}"; do wait "$pid" || fail "one of the changes failed"; done
-  assert_equals 6 "$(wc -l < "$MAIN/state/nexus-waiting" | tr -d ' ')" "the cards in the list the screen reads"
-  HOME_DIR=$MATE
-  card theirs | cards add || fail "a second mate's card was refused"
-  assert_absent "$MATE/state/nexus-waiting" "the screen's list in a second mate's home"
-  pass "changes made at once all count, and only the primary's home keeps the list for the screen"
+  assert_equals 6 "$(cards list --json | jq '.needs | length')" "the open cards"
+  pass "changes made at once all count"
 }
 
 test_a_card_lives_and_goes

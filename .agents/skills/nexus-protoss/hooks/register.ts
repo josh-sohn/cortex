@@ -2,7 +2,7 @@
 //
 // It draws in the primary's window: the Nexus a chat starts with, the status line, the working
 // word with the line that closes a turn, and above the prompt a pylon beside the open cards. A
-// card that opens is also said once in the corner, but never while the prompt holds typed text.
+// card that opens is also said once in the corner above that, but never while the prompt holds typed text.
 // nexus/docs/launcher.md owns what a person sees and how it is switched.
 //
 // The switch. The home is the checkout this file is in, and the screen is on only when that
@@ -26,7 +26,7 @@
 import type { EngineInterface, Register, RenderElement, RenderInput } from "claude-code";
 import { NEXUS_PICTURES, PYLON_COLUMNS, PYLON_ROWS, pylonPicture, type Picture } from "../lib/nexus-protoss-pictures";
 import {
-  alertText,
+  alertRuns,
   closesTurn,
   compactionPoint,
   durationText,
@@ -56,6 +56,8 @@ const CARDS_EVERY_MS = 3_000;
 const CARDS_RETRY_MS = 30_000;
 const SCRIPT_TIMEOUT_MS = 5_000;
 const ALERT_MS = 8_000;
+/** The columns of an alert where there is no corner and it stands on the line by the prompt. */
+const ALERT_BAR_COLUMNS = 60;
 /** The empty columns between a picture and its words, and the fewest the words beside the pylon get. */
 const PICTURE_GAP = 3;
 const PYLON_WORDS = 30;
@@ -75,6 +77,10 @@ let isReading = false;
 /** The cards that opened since the last turn began, and those of them the corner has not said yet. */
 let newIds = new Set<string>();
 let unsaid = new Set<string>();
+/** The cards the corner says now. */
+let inCorner: Card[] = [];
+/** Whether this window has a corner to draw over: Claude Code's fullscreen layout. */
+let hasCorner = false;
 /** Whether the prompt holds typed text. */
 let hasDraft = false;
 /** Where the chat compacts, for the model and window it was asked for. */
@@ -177,12 +183,26 @@ async function readCards($: EngineInterface): Promise<void> {
   }
 }
 
-/** Says in the corner which cards opened, once, and waits with it while something is typed. */
+/**
+ * Says which cards opened, once, and waits with it while something is typed. The corner is drawn
+ * here and not a toast, whose border the tools that read this window take for a second prompt.
+ */
 async function sayNewCards($: EngineInterface): Promise<void> {
   if (unsaid.size === 0 || (await $.prompt.read()).text !== "") return;
   const opened = cards.filter((card) => unsaid.has(card.id));
   unsaid = new Set();
-  if (opened.length > 0) $.ui.toast(alertText(opened), { timeoutMs: ALERT_MS });
+  if (opened.length === 0) return;
+  if (!hasCorner) {
+    $.ui.toast(alertRuns(opened, ALERT_BAR_COLUMNS).map((run) => run.text).join(""), { place: "bar", timeoutMs: ALERT_MS });
+    return;
+  }
+  inCorner = opened;
+  $.ui.invalidate("ui.render");
+  $.clock.after(ALERT_MS, () => {
+    if (inCorner !== opened) return;
+    inCorner = [];
+    $.ui.invalidate("ui.render");
+  });
 }
 
 async function refreshCards($: EngineInterface): Promise<void> {
@@ -343,8 +363,18 @@ export const register: Register = (on) => {
     return next(e);
   });
 
+  on("ui.render", { component: "BesidePrompt" }, async ($, e, next) => {
+    if (!(await isOn($)) || e.surface !== "terminal" || inCorner.length === 0 || hasDraft) return next(e);
+    const { Box, Text } = $.ui.resolve(e);
+    const line = row($, e, [{ text: " ", paint: "plain" }, ...alertRuns(inCorner, e.props.floatColumns - 2), { text: " ", paint: "plain" }]);
+    const text = Text({ backgroundColor: "userMessageBackground", children: line });
+    // It floats over the last row of the chat and moves nothing.
+    return Box({ position: "absolute", anchor: "above", right: 0, bottom: 0, children: text });
+  });
+
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     if (!(await isOn($)) || e.surface !== "terminal" || e.props.hasSurvey) return next(e);
+    hasCorner = e.viewport?.isFullscreen === true;
     if (cards.length === 0) return next(e);
     const room = e.props.bodyColumns - PYLON_COLUMNS - PICTURE_GAP;
     // While a turn runs behind a draft, the working word is the only sign of it, and the tools

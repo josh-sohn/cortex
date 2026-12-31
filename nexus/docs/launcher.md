@@ -74,22 +74,32 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 
 ```text
 ✳ Consulting the Khala… (12s · ↓ 300 tokens)
-waiting on you 2   Drive sync tonight · 3 PRs to review
+   ▄▀▄
+▄▀ ▀▀▀ ▀▄   needs you 2
+▀▀▄▀▀▀▄▀▀   new 3 PRs to review · Drive sync tonight
+  ▀▀▀▀▀
 ────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────
   ◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%   archons 6   probes 4   observers 1
 ```
 
+- A new chat starts with the Nexus in place of Claude Code's logo, in the largest of three sizes that fits the window, with who is on duty and how much needs the owner.
+  A narrow or low window gets the words alone.
 - The status line stands in for the one Claude Code's `statusLine` setting prints, and leaves that setting alone.
-  Energy is how much of the context window is left; under 20 percent it turns red, and before the first answer it is not known and not shown.
+  Energy is how far the chat is from the point where it compacts: 100 percent in an empty chat, 0 where it compacts, with `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` counted in, and red under 20 percent.
+  A chat that never compacts by itself is measured to the end of its window.
   The counts are the second mates, workers and scouts in the middle of a turn on this machine, read every 30 seconds by [`nexus working`](../bin/nexus-working.sh); one that cannot be read is left out.
   A narrow window loses the counts first, then the bar.
 - The working words replace Claude Code's own, one for each turn, and a turn closes with `Warped in 3s`.
   What Claude Code says instead of a word, such as that it is compacting or retrying, stays as it is.
   The full transcript (`ctrl+o`) keeps Claude Code's whole closing line.
-- The row above the prompt shows what waits for the owner, the titles of the [open cards](#the-cards-and-the-four-columns), oldest first.
-  Without a card there is no row.
+- Above the prompt stands a pylon, whose crystal drains with the energy, beside the titles of the [open cards](#the-cards-and-the-four-columns) of every home on this machine, newest first and in five rows at most.
+  It is one row without the pylon in a narrow or low window, and while text is typed behind a running turn.
+  Without a card there is nothing.
+- A card that opens is marked `new` until the next turn begins, and is said once for eight seconds in the corner above the pylon.
+  That waits while the prompt holds typed text, writes nothing into the chat, and stands on the line under the prompt when Claude Code's `tui` setting is not fullscreen.
+  The screen looks for changed cards every three seconds, and runs [`nexus waiting`](../bin/nexus-waiting.sh) only when it finds one.
 
 Switch it on with `echo protoss > config/nexus-theme` in the home, and off by deleting that file.
 A session that is running follows at `/reload-plugins`; a new one starts with it.
@@ -123,5 +133,5 @@ A home that cannot be read is named with the reason, and records that contradict
 `nexus cards check` names what needs tidying, among it each captain hold that has no card: such a hold is in no column.
 Closing a card never answers the hold it stands for.
 
-[`nexus waiting list`](../bin/nexus-waiting.sh) prints the open cards' titles alone, and writes the file the Protoss screen reads.
+[`nexus waiting list`](../bin/nexus-waiting.sh) prints the open cards' titles alone, as the Protoss screen shows them.
 There is nothing to switch on: a home without a card or a name shows its columns all the same, and no other command or running session reads any of it but the screen.
