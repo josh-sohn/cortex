@@ -80,7 +80,7 @@ PIPELINE='no-mistakes'
 # The commands upstream starts a worker or a primary session with, and nexus,
 # this repository's own launcher, which starts a primary session.
 HARNESSES='claude codex opencode pi pi-signed omp gemini cursor-agent cursor grok kimi agy antigravity'
-HARNESSES="$HARNESSES muse rovo acli devin commandcode command-code polytoken cortex kiro kiro-cli hermes abacusai nexus"
+HARNESSES="$HARNESSES muse rovo acli devin commandcode command-code polytoken cortex kiro kiro-cli hermes abacusai quarscope quarscope-harness nexus"
 # Forge tools other than gh, which is held to `gh api`.
 FORGES='gh-axi glab tea'
 # Programs that reach a model or a review service directly. Nexus scripts

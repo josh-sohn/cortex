@@ -54,7 +54,7 @@ BRANCH=release
 MODES='no-mistakes direct-PR local-only'
 STUBS='tmux herdr herdr-core treehouse zellij cmux orca rex paseo tern hc t3code no-mistakes
   claude codex opencode pi pi-signed grok kimi cursor-agent omp agy muse gemini rovo acli devin
-  commandcode polytoken cortex kiro kiro-cli hermes abacusai nexus gh gh-axi glab tea git-review ssh curl'
+  commandcode polytoken cortex kiro kiro-cli hermes abacusai quarscope quarscope-harness nexus gh gh-axi glab tea git-review ssh curl'
 
 FAILURES=0
 ok() { printf 'ok - %s\n' "$1"; }

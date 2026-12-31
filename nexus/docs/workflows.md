@@ -81,7 +81,7 @@ That is safe only because they are read-only and the repository stores no secret
 
 ## The inherited workflows
 
-Audited at the original's commit `9fdf7b98`, by reading the files.
+Audited at the original's commit `9fdf7b98`, by reading the files; at `76a8cb17` all three are the same files.
 
 | Workflow | Starts | Token permissions | Secrets | Code from outside the repository | In this repository | Decision |
 | --- | --- | --- | --- | --- | --- | --- |

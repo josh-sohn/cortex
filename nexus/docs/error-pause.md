@@ -99,6 +99,20 @@ A turn that ends in an API error acknowledges nothing, so in a home with both sw
   By simulation only: the real scripts with a stand-in session and pane, at scaled times, in `nexus/tests/error-pause-handback.test.sh`.
   No home has run with both switches, and what Claude Code does with a ring typed into a session whose turn just failed was not observed.
 
+## With Firstmate's turn-failure stop
+
+Firstmate has another switch for the same trouble, [`config/claude-turn-failure-stop`](../../docs/configuration.md#claude-turn-failure-stop-configclaude-turn-failure-stop), and it answers the other way: it stops the retries instead of spacing them.
+An account, credential or configuration error ends them at once and three other errors in a row end them too, one blocker is recorded, and the hook does not wake the session again until somebody types a prompt that is answered.
+
+- **Choose one.**
+  The two can be on together and neither breaks the other, but the stop decides.
+  The errors that need a person then end the retries instead of getting the ceiling and its line, and any other error has two paused retries before the third ends them.
+- **What a home gives up with the stop.**
+  It no longer comes back by itself once the cause is put right, which is what the pause is built to keep.
+  Held notifications stay queued until the next answered prompt.
+- **How far this is shown.**
+  By simulation only, in `nexus/tests/error-pause.test.sh`, with the real hook in a temporary home.
+
 ## Limits to know
 
 - A pause that has already started runs to its end.

@@ -1493,7 +1493,7 @@ fi
 STUBS=$T/stubs
 mkdir -p "$STUBS"
 : > "$T/stub.log"
-for name in claude codex opencode pi omp gemini cursor-agent cursor grok kimi agy muse rovo acli devin commandcode polytoken cortex kiro kiro-cli hermes abacusai nexus no-mistakes gh gh-axi curl wget ssh nc python3 node; do
+for name in claude codex opencode pi omp gemini cursor-agent cursor grok kimi agy muse rovo acli devin commandcode polytoken cortex kiro kiro-cli hermes abacusai quarscope quarscope-harness nexus no-mistakes gh gh-axi curl wget ssh nc python3 node; do
   printf '#!/bin/sh\necho %s >> "%s"\nexit 1\n' "$name" "$T/stub.log" > "$STUBS/$name"
   chmod +x "$STUBS/$name"
 done

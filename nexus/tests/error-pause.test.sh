@@ -930,6 +930,51 @@ test_the_flag_turns_the_pause_off_and_on() {
   pass "error pause: deleting the flag turns the pause off, and putting it back starts clean"
 }
 
+# --- upstream's turn-failure stop ----------------------------------------------
+
+# Upstream's own opt-in config/claude-turn-failure-stop ends the retries where
+# this file spaces them. With both flags the stop decides, a firing it ends is
+# not counted or announced here, the retries before it still get the pause, and
+# the next answered turn clears both records.
+test_upstreams_turn_failure_stop_decides_when_both_are_on() {
+  local dir payload out status
+  dir=$(make_home both-flags nexus) || fail "could not build the fixture home"
+  : > "$dir/config/claude-turn-failure-stop"
+  export FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN=300
+
+  # An error that needs a person: stopped at once, with nothing said here.
+  out=$(run_hook "$dir" "$(failure_payload authentication_failed)"); status=$?
+  expect_code 0 "$status" "with both flags a sign-in failure must stop the retries"
+  [ -z "$out" ] || fail "a stopped firing must print nothing, got: $out"
+  assert_absent "$(record_of "$dir")" "a firing the stop ended must not be counted"
+  assert_grep 'blocked [key=claude-turn-failure]' "$dir/state/supervisor-health.status" "the stop must leave its blocker"
+
+  # One answered turn clears the stop.
+  out=$(run_hook "$dir" "$STOP_PAYLOAD"); status=$?
+  expect_code 2 "$status" "an answered turn must deliver again"
+  assert_absent "$dir/state/.claude-turn-failure-count" "an answered turn must clear upstream's count"
+  assert_grep 'resolved [key=claude-turn-failure]' "$dir/state/supervisor-health.status" "an answered turn must close the blocker"
+
+  # Any other error: two paused retries, then the stop.
+  payload=$(failure_payload server_error)
+  expect_delivered_at_once "$dir" "$payload" "first error with both flags"
+  expect_record "$dir" 0 300 none "first error with both flags"
+  age_marker "$dir" "$LONG_AGO"
+  expect_delivered_at_once "$dir" "$payload" "second error with both flags"
+  expect_record "$dir" 1 300 none "second error with both flags"
+  age_marker "$dir" "$LONG_AGO"
+  out=$(run_hook "$dir" "$payload"); status=$?
+  expect_code 0 "$status" "the third error in a row must stop the retries"
+  expect_record "$dir" 1 300 none "third error with both flags"
+
+  run_hook "$dir" "$STOP_PAYLOAD" >/dev/null; status=$?
+  unset FM_CLAUDE_STOPFAILURE_REWAKE_COOLDOWN
+  expect_code 2 "$status" "an answered turn after the stop must deliver again"
+  assert_absent "$(record_of "$dir")" "an answered turn must clear the Nexus record"
+
+  pass "error pause: with upstream's turn-failure stop also on, the stop decides and an answered turn clears both"
+}
+
 # --- what must not change -----------------------------------------------------
 
 # An ordinary Stop gets the same exit status, the same banner, the same ledger
@@ -1018,6 +1063,7 @@ fm_test_run \
   test_without_the_flag_the_hook_is_upstream \
   test_without_the_flag_the_host_is_started_as_upstream_starts_it \
   test_the_flag_turns_the_pause_off_and_on \
+  test_upstreams_turn_failure_stop_decides_when_both_are_on \
   test_an_ordinary_stop_is_unchanged \
   test_a_nexus_file_that_cannot_load_never_stops_the_hook \
   test_the_nexus_file_documents_itself
