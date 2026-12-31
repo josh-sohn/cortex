@@ -2,15 +2,20 @@
 // over a mocked environment, clock, file system, process and drawing surface.
 import type { On } from "claude-code";
 import { describe, expect, mock, test, type Engine, type MockClock } from "claude-code/testing";
+import { NEXUS_PICTURES, pylonPicture, type Picture } from "../lib/nexus-protoss-pictures";
 import {
   closesTurn,
+  compactionPoint,
   durationText,
+  energyOf,
   modelName,
+  needsLines,
+  needsRow,
   paletteFor,
+  parseCards,
   parseCounts,
-  parseWaiting,
+  startLines,
   statusRuns,
-  waitingRuns,
   widthOf,
   workingWord,
   type Run,
@@ -18,10 +23,12 @@ import {
 
 const STOCK = "STOCK-DRAWING";
 const SWITCH = "/config/nexus-theme";
-const LIST = "/state/nexus-waiting";
+const REGISTRY = "/data/secondmates.md";
+const FOLDERS = ["/main/state/nexus-cards", "/mate/state/nexus-cards"];
+const CARDS = "drive\tWhich shared drive?\nchat\tLeave the chat app out?\n";
 const VIEWPORT = { columns: 120, rows: 34 } as const;
 const START = { cwd: "/work", surface: "terminal" as const, isInteractive: true };
-const FULL_ROW = "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%   archons 6   probes 4   observers 1";
+const FULL_ROW = "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   archons 6   probes 4   observers 1";
 
 type World = {
   clock: MockClock;
@@ -32,15 +39,27 @@ type World = {
   /** Each word the engine was handed to draw. */
   words: string[];
   working: { exitCode: number; stdout: string };
+  /** What `nexus waiting list` prints, and when each watched path last changed. */
+  waiting: { exitCode: number; stdout: string };
+  times: Map<string, number>;
+  /** What the prompt holds, what the corner said, and how full the chat is. */
+  draft: string;
+  toasts: string[];
+  context: { tokens?: number; window: number };
 };
 
-function world(on: On, files: Record<string, string>, env: Record<string, string> = {}, theme = "dark"): World {
+function world(on: On, files: Record<string, string>, env: Record<string, string> = { CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: "60" }, theme = "dark"): World {
   const made: World = {
     clock: mock.clock(on),
     files: new Map(Object.entries(files)),
     calls: [],
     words: [],
     working: { exitCode: 0, stdout: "archons 6\nprobes 4\nobservers 1\n" },
+    waiting: { exitCode: 0, stdout: "" },
+    times: new Map(FOLDERS.map((path) => [path, 1])),
+    draft: "",
+    toasts: [],
+    context: { tokens: 294_000, window: 1_000_000 },
   };
   mock.env(on, env);
   // The home is the checkout the mod is in, wherever the tests run.
@@ -54,9 +73,23 @@ function world(on: On, files: Record<string, string>, env: Record<string, string
     const name = below(e.path);
     return name === undefined ? { deny: `ENOENT: ${e.path}` } : { value: made.files.get(name) ?? "" };
   });
+  on("fs.stat", async (_$, e) => {
+    made.calls.push("stat");
+    const mtimeMs = made.times.get(e.path);
+    return mtimeMs === undefined ? { deny: `ENOENT: ${e.path}` } : { value: { kind: "dir" as const, size: 0, mtimeMs, isLink: false } };
+  });
   on("process.run", async (_$, e) => {
-    made.calls.push(`run ${e.argv[0]?.split("/").pop()}`);
-    return { value: { ...made.working, stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+    const [script = "", command = ""] = e.argv;
+    made.calls.push(`run ${script.split("/").pop()} ${command}`.trimEnd());
+    let answer = made.working;
+    if (command === "watched") answer = { exitCode: 0, stdout: [REGISTRY, ...FOLDERS, ""].join("\n") };
+    if (command === "list") answer = made.waiting;
+    return { value: { ...answer, stderr: "", isStdoutTruncated: false, isStderrTruncated: false } };
+  });
+  on("prompt.read", async () => ({ value: { text: made.draft, cursor: made.draft.length } }));
+  on("ui.toast", async (_$, e) => {
+    made.toasts.push(String(e.text));
+    return { value: undefined };
   });
   on("config.list", async () => {
     made.calls.push("list");
@@ -82,9 +115,11 @@ function world(on: On, files: Record<string, string>, env: Record<string, string
   on("command.run", async () => ({ text: "Reloaded" }));
   on("turn.start", async (_$, e) => ({ turnId: e.turnId }));
   on("session.model", async () => ({ value: "claude-opus-5-6" }));
-  on("session.usage", async () => ({
-    value: { startedAt: 0, context: { window: 1_000_000, tokens: 280_000, percent: 28 }, rateLimits: [] },
-  }));
+  on("session.usage", async (_$, e) => {
+    if (e.breakdown !== undefined) made.calls.push("breakdown");
+    const breakdown = { autoCompactThreshold: made.context.window - 33_000, rawMaxTokens: made.context.window };
+    return { value: { startedAt: 0, context: { ...made.context, breakdown: breakdown as never }, rateLimits: [] } };
+  });
   on("ui.render", async (_$, e) => {
     if (e.component === "Spinner" || e.component === "TurnDuration") made.words.push(e.props.word);
     return { type: "Text", props: {}, children: [STOCK] };
@@ -130,6 +165,21 @@ const abovePrompt = (more: Record<string, unknown> = {}) => ({
   },
 });
 
+const welcome = (columns = 120, rows = 60, more: Record<string, unknown> = {}) => ({
+  surface: "terminal" as const,
+  component: "Welcome" as const,
+  requestId: "site:welcome",
+  viewport: { columns, rows },
+  props: { version: "2.1.358", model: "Opus 5.6", plan: "", cwd: "/work", agent: null, isLive: true, ...more },
+});
+const promptHint = (isDraft: boolean) => ({
+  surface: "terminal" as const,
+  component: "PromptHint" as const,
+  requestId: "prompt-hint",
+  viewport: VIEWPORT,
+  props: { isDraft, isWorking: true, hint: "" },
+});
+
 /** The words of a drawing, in order. */
 function textOf(tree: unknown): string {
   if (typeof tree === "string") return tree;
@@ -145,15 +195,21 @@ async function drawAll($: Engine): Promise<string[]> {
     await $.ui.render(spinner()),
     await $.ui.render(closingLine()),
     await $.ui.render(abovePrompt()),
+    await $.ui.render(welcome()),
+    await $.ui.render(promptHint(true)),
   ];
   return trees.map(textOf);
 }
 
+const ON = { [SWITCH]: "protoss\n" };
+const ALL_STOCK = Array.from({ length: 6 }, () => STOCK);
+/** The rows of the pylon as text, without its words. */
+const PYLON = /[▀▄]/;
+
 describe("the switch", () => {
-  const ON = { [SWITCH]: "protoss\n", [LIST]: "a\tDrive sync tonight\n" };
   const OFF: [string, Record<string, string>, Record<string, string>][] = [
-    ["without the file", { [LIST]: ON[LIST] ?? "" }, {}],
-    ["with another word in it", { ...ON, [SWITCH]: "zerg\n" }, {}],
+    ["without the file", {}, {}],
+    ["with another word in it", { [SWITCH]: "zerg\n" }, {}],
     ["in a second mate's home", { ...ON, "/.fm-secondmate-home": "bugs\n" }, {}],
     ["in a worker's session", ON, { FM_TASK_ID: "job", FM_HOME: "/home" }],
   ];
@@ -161,19 +217,19 @@ describe("the switch", () => {
     test(`is a complete no-op ${name}`, async ($, on) => {
       const { clock, calls, words } = world(on, files, env);
       await $.session.start(START);
-      expect(await drawAll($)).toEqual([STOCK, STOCK, STOCK, STOCK]);
+      expect(await drawAll($)).toEqual(ALL_STOCK);
       expect(words).toEqual(["Whisking", "Baked"]);
       const atStart = calls.length;
       await $.turn.start({ text: "hi", turnId: "t" });
       await clock.advance(120_000);
-      expect(await drawAll($)).toEqual([STOCK, STOCK, STOCK, STOCK]);
+      expect(await drawAll($)).toEqual(ALL_STOCK);
       expect(calls.slice(atStart)).toEqual([]);
       expect(calls.filter((call) => call !== "exists" && call !== "read")).toEqual([]);
     });
   }
 
   test("is read again at /reload-plugins, and only the timers of a screen that is on run", async ($, on) => {
-    const { clock, files, calls } = world(on, { [LIST]: "a\tDrive sync tonight\n" });
+    const { clock, files, calls } = world(on, {});
     const reload = () =>
       $.command.run({
         command: "reload-plugins",
@@ -188,7 +244,7 @@ describe("the switch", () => {
     expect(textOf(await $.ui.render(statusLine()))).toBe(FULL_ROW);
     files.delete(SWITCH);
     await reload();
-    expect(await drawAll($)).toEqual([STOCK, STOCK, STOCK, STOCK]);
+    expect(await drawAll($)).toEqual(ALL_STOCK);
     const whenOff = calls.length;
     await clock.advance(120_000);
     expect(calls.slice(whenOff)).toEqual([]);
@@ -204,13 +260,13 @@ describe("the switch", () => {
 
 describe("the status line", () => {
   test("shows the name, the model, the energy left and who is working", async ($, on) => {
-    world(on, { [SWITCH]: "protoss\n" });
+    world(on, ON);
     await $.session.start(START);
     expect(textOf(await $.ui.render(statusLine()))).toBe(FULL_ROW);
   });
 
   test("counts at the start and every 30 seconds, and leaves out what cannot be read", async ($, on) => {
-    const { clock, calls, working } = world(on, { [SWITCH]: "protoss\n" });
+    const { clock, calls, working } = world(on, ON);
     const counted = () => calls.filter((call) => call === "run nexus-working.sh").length;
     await $.session.start(START);
     await clock.advance(29_000);
@@ -218,21 +274,35 @@ describe("the status line", () => {
     working.stdout = "archons 6\nprobes -\nobservers 0\n";
     await clock.advance(1_000);
     expect(counted()).toBe(2);
-    expect(textOf(await $.ui.render(statusLine()))).toBe("◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%   archons 6   observers 0");
+    expect(textOf(await $.ui.render(statusLine()))).toBe("◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   archons 6   observers 0");
     working.exitCode = 1;
     await clock.advance(30_000);
-    expect(textOf(await $.ui.render(statusLine()))).toBe("◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%");
+    expect(textOf(await $.ui.render(statusLine()))).toBe("◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%");
+  });
+
+  test("measures the energy to the point the chat compacts at, asked once for a model and window", async ($, on) => {
+    const made = world(on, ON);
+    const energy = async () => /(\d+)%/.exec(textOf(await $.ui.render(statusLine())))?.[1];
+    delete made.context.tokens;
+    expect(await energy()).toBe("100");
+    made.context.tokens = 588_000;
+    expect(await energy()).toBe("0");
+    expect(made.calls.filter((call) => call === "breakdown").length).toBe(1);
+    made.context.window = 200_000;
+    made.context.tokens = 54_000;
+    expect(await energy()).toBe("50");
+    expect(made.calls.filter((call) => call === "breakdown").length).toBe(2);
   });
 
   test("takes the colors of the ground", async ($, on) => {
-    world(on, { [SWITCH]: "protoss\n" }, {}, "light");
+    world(on, ON, undefined, "light");
     expect(JSON.stringify(await $.ui.render(statusLine()))).toContain(paletteFor("light", undefined).gold);
   });
 });
 
 describe("the working words", () => {
   test("replace the sampled word and nothing else on the line", async ($, on) => {
-    const { words } = world(on, { [SWITCH]: "protoss\n" });
+    const { words } = world(on, ON);
     await $.ui.render(spinner());
     await $.ui.render(spinner());
     await $.ui.render(spinner("Whisking", "Compacting conversation"));
@@ -240,7 +310,7 @@ describe("the working words", () => {
   });
 
   test("close the turn with its length and the time it ended", async ($, on) => {
-    const { clock } = world(on, { [SWITCH]: "protoss\n" });
+    const { clock } = world(on, ON);
     await $.turn.start({ text: "hi", turnId: "t" });
     await clock.advance(4_700);
     expect(textOf(await $.ui.render(closingLine()))).toMatch(/^✻ Warped in 4s · done \d+:\d\d [AP]M$/);
@@ -248,38 +318,182 @@ describe("the working words", () => {
   });
 
   test("leave a line that waits, and the full transcript's, to the engine", async ($, on) => {
-    const { words } = world(on, { [SWITCH]: "protoss\n" });
+    const { words } = world(on, ON);
     expect(textOf(await $.ui.render(closingLine({ waitingFor: { agents: [], workflows: 1 } })))).toBe(STOCK);
     expect(textOf(await $.ui.render(closingLine({ isExpanded: true })))).toBe(STOCK);
     expect(words).toEqual(["Baked", "Warped"]);
   });
 });
 
-describe("the row above the prompt", () => {
-  test("follows the list within seconds, and is gone with its last item", async ($, on) => {
-    const { clock, files } = world(on, { [SWITCH]: "protoss\n" });
+describe("the open cards", () => {
+  test("stand beside the pylon, newest first, and nothing is drawn without one", async ($, on) => {
+    const made = world(on, ON);
     await $.session.start(START);
+    await made.clock.advance(3_000);
     expect(textOf(await $.ui.render(abovePrompt()))).toBe(STOCK);
-    files.set(LIST, "a\tDrive sync tonight\nb\t3 PRs to review\n");
-    await clock.advance(3_000);
-    // The band stacks each plugin's row; the engine's stands after this one here.
-    expect(textOf(await $.ui.render(abovePrompt()))).toBe(`waiting on you 2   Drive sync tonight · 3 PRs to review${STOCK}`);
-    files.set(LIST, "");
-    await clock.advance(3_000);
+    made.waiting.stdout = CARDS;
+    made.times.set(FOLDERS[1] ?? "", 2);
+    await made.clock.advance(3_000);
+    const drawn = textOf(await $.ui.render(abovePrompt()));
+    expect(drawn).toMatch(PYLON);
+    expect(drawn).toContain("needs you 2new Leave the chat app out? · new Which shared drive?");
+    made.waiting.stdout = "";
+    made.times.set(FOLDERS[0] ?? "", 2);
+    await made.clock.advance(3_000);
     expect(textOf(await $.ui.render(abovePrompt()))).toBe(STOCK);
   });
 
-  test("gives the place to a survey", async ($, on) => {
-    const { clock } = world(on, { [SWITCH]: "protoss\n", [LIST]: "a\tDrive sync tonight\n" });
+  test("are read again only when a folder or the registry changed", async ($, on) => {
+    const { clock, calls, times } = world(on, ON);
+    const reads = () => calls.filter((call) => call.startsWith("run nexus-waiting.sh")).length;
+    await $.session.start(START);
+    await clock.advance(24_000);
+    expect(reads()).toBe(2);
+    times.set(REGISTRY, 1);
+    await clock.advance(6_000);
+    expect(reads()).toBe(4);
+  });
+
+  test("stay when they cannot be read, and are asked for again half a minute later", async ($, on) => {
+    const made = world(on, ON);
+    made.waiting.stdout = CARDS;
+    await $.session.start(START);
+    await made.clock.advance(3_000);
+    made.waiting = { exitCode: 1, stdout: "" };
+    made.times.set(FOLDERS[0] ?? "", 2);
+    await made.clock.advance(3_000);
+    const failed = made.calls.filter((call) => call === "run nexus-waiting.sh list").length;
+    await made.clock.advance(27_000);
+    expect(made.calls.filter((call) => call === "run nexus-waiting.sh list").length).toBe(failed);
+    expect(textOf(await $.ui.render(abovePrompt()))).toContain("needs you 2");
+    made.waiting = { exitCode: 0, stdout: "drive\tWhich shared drive?\n" };
+    await made.clock.advance(6_000);
+    expect(textOf(await $.ui.render(abovePrompt()))).toContain("needs you 1");
+  });
+
+  test("are said in the corner once each as they open, and never over typed text", async ($, on) => {
+    const made = world(on, ON);
+    const change = async (list: string) => {
+      made.waiting.stdout = list;
+      made.times.set(FOLDERS[0] ?? "", (made.times.get(FOLDERS[0] ?? "") ?? 0) + 1);
+      await made.clock.advance(3_000);
+    };
+    made.waiting.stdout = "drive\tWhich shared drive?\n";
+    await $.session.start(START);
+    await made.clock.advance(6_000);
+    expect(made.toasts).toEqual([]);
+    made.draft = "half a sentence";
+    await change(CARDS);
+    await made.clock.advance(30_000);
+    expect(made.toasts).toEqual([]);
+    made.draft = "";
+    await made.clock.advance(30_000);
+    expect(made.toasts).toEqual(["needs you: Leave the chat app out?"]);
+    await change("drive\tWhich drive, then?\n");
+    expect(made.toasts.length).toBe(1);
+    // One key in two homes is two cards.
+    await change("drive\tWhich drive, then?\ndrive\tWhich drive letter?\nlogin\tWhich login?\n");
+    expect(made.toasts[1]).toBe("needs you: Which login? · +1 more");
+    made.draft = "typing";
+    await change("drive\tWhich drive, then?\npdf\tAs a PDF?\n");
+    await change("drive\tWhich drive, then?\n");
+    made.draft = "";
+    await made.clock.advance(6_000);
+    expect(made.toasts.length).toBe(2);
+  });
+
+  test("lose the mark of a new one when the next turn begins", async ($, on) => {
+    const made = world(on, ON);
+    await $.session.start(START);
+    await made.clock.advance(3_000);
+    made.waiting.stdout = CARDS;
+    made.times.set(FOLDERS[0] ?? "", 2);
+    await made.clock.advance(3_000);
+    expect(textOf(await $.ui.render(abovePrompt()))).toContain("new Leave");
+    await $.turn.start({ text: "hi", turnId: "t" });
+    expect(textOf(await $.ui.render(abovePrompt()))).toContain("needs you 2Leave the chat app out? · Which shared drive?");
+  });
+
+  test("fold to one row where the pylon has no room, and behind a draft while a turn runs", async ($, on) => {
+    const { clock, waiting } = world(on, ON);
+    waiting.stdout = CARDS;
+    await $.session.start(START);
+    await clock.advance(3_000);
+    const ROW = `needs you 2   Leave the chat app out? · Which shared drive?${STOCK}`;
+    const drawn = async (more: Record<string, unknown>) => textOf(await $.ui.render(abovePrompt(more)));
+    expect(await drawn({ maxRows: 3 })).toBe(ROW);
+    expect(await drawn({ bodyColumns: 41 })).toBe(`needs you 2   Leave the chat a⋯ · +1 more${STOCK}`);
+    expect(await drawn({ isWorking: true })).toMatch(PYLON);
+    await $.ui.render(promptHint(true));
+    expect(await drawn({ isWorking: true })).toBe(ROW);
+    expect(await drawn({})).toMatch(PYLON);
+    await $.ui.render(promptHint(false));
+    expect(await drawn({ isWorking: true })).toMatch(PYLON);
+  });
+
+  test("give the place to a survey", async ($, on) => {
+    const { clock, waiting } = world(on, ON);
+    waiting.stdout = CARDS;
     await $.session.start(START);
     await clock.advance(3_000);
     expect(textOf(await $.ui.render(abovePrompt({ hasSurvey: true })))).toBe(STOCK);
   });
 });
 
+describe("the start of a chat", () => {
+  test("shows the largest Nexus the window has room for, and the words alone in a narrow one", async ($, on) => {
+    const { clock, waiting } = world(on, ON);
+    waiting.stdout = CARDS;
+    await $.session.start(START);
+    await clock.advance(3_000);
+    const WORDS = ["N E X U S", "En taro Adun, Hierarch.", "6 archons, 4 probes and 1 observer on duty", "2 things need you"].join("");
+    const cellsOf = (picture: Picture) => picture.rows.flat().map((cells) => cells.text).join("");
+    const [large, middle, small] = NEXUS_PICTURES.map(cellsOf);
+    const drawn = async (columns: number, rows: number) => textOf(await $.ui.render(welcome(columns, rows)));
+    expect(await drawn(176, 59)).toBe(`${large}${WORDS}`);
+    expect(await drawn(176, 30)).toBe(`${middle}${WORDS}`);
+    expect(await drawn(64, 59)).toBe(`${small}${WORDS}`);
+    expect(await drawn(56, 59)).toBe(WORDS);
+    expect(await drawn(176, 20)).toBe(WORDS);
+  });
+
+  test("leaves a copy of the header to the engine", async ($, on) => {
+    world(on, ON);
+    expect(textOf(await $.ui.render(welcome(120, 60, { isLive: false })))).toBe(STOCK);
+  });
+
+  test("leaves out who is not there", () => {
+    const text = (counts: Parameters<typeof startLines>[0], cards: number) =>
+      startLines(counts, cards).slice(2).map((line) => line.map((run) => run.text).join(""));
+    expect(text({}, 0)).toEqual([]);
+    expect(text({ archons: 0, probes: 2 }, 1)).toEqual(["2 probes on duty", "1 thing needs you"]);
+  });
+});
+
+describe("the pictures", () => {
+  const colorsOf = (picture: Picture) => new Set(picture.rows.flat().flatMap((cells) => [cells.color, cells.backgroundColor]));
+
+  test("are as wide in every row as they say", () => {
+    for (const picture of [...NEXUS_PICTURES, pylonPicture(50, false)]) {
+      for (const row of picture.rows) expect(row.map((cells) => cells.text).join("").length).toBe(picture.columns);
+    }
+  });
+
+  test("the crystal of the pylon drains with the energy, turns red when it is low, and never vanishes", () => {
+    const EMPTY = "#2a3646";
+    const emptied = [100, 86, 72, 58, 44, 30, 0].map((energy) =>
+      pylonPicture(energy, false).rows.flat().reduce(
+        (sum, { text, color, backgroundColor }) => sum + text.length * (Number(color === EMPTY) + Number(backgroundColor === EMPTY)), 0));
+    expect(emptied).toEqual([0, 1, 4, 7, 10, 13, 13]);
+    expect(colorsOf(pylonPicture(10, false)).has("#6cc7ff")).toBe(true);
+    expect(colorsOf(pylonPicture(10, true)).has("#6cc7ff")).toBe(false);
+    expect(colorsOf(pylonPicture(10, true)).has("#ff8a6b")).toBe(true);
+  });
+});
+
 describe("the texts", () => {
   const text = (runs: readonly Run[]) => runs.map((run) => run.text).join("");
-  const session = { model: "Opus 5.6", percentUsed: 28, counts: { archons: 6, probes: 4, observers: 1 } };
+  const session = { model: "Opus 5.6", energy: 50, counts: { archons: 6, probes: 4, observers: 1 } };
 
   test("a narrow status line loses the counts from the right, then the bar, then the energy, and never its width", () => {
     const seen: string[] = [];
@@ -290,43 +504,74 @@ describe("the texts", () => {
     }
     expect(seen).toEqual([
       FULL_ROW,
-      "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%   archons 6   probes 4",
-      "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%   archons 6",
-      "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%",
-      "◈ NEXUS  Opus 5.6   energy 72%",
+      "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   archons 6   probes 4",
+      "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%   archons 6",
+      "◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▱▱▱▱▱ 50%",
+      "◈ NEXUS  Opus 5.6   energy 50%",
       "◈ NEXUS  Opus 5.6",
     ]);
   });
 
-  test("energy warns under 20 percent, and is absent before it is known", () => {
-    const paints = (percentUsed: number) =>
-      statusRuns({ ...session, percentUsed, counts: {} }, 90).filter((run) => /[▰%]/.test(run.text)).map((run) => run.paint);
-    expect(paints(80)).toEqual(["blue", "gold"]);
-    expect(paints(81)).toEqual(["low", "low"]);
-    expect(text(statusRuns({ ...session, percentUsed: undefined, counts: {} }, 90))).toBe("◈ NEXUS  Opus 5.6");
+  test("energy warns under 20 percent", () => {
+    const paints = (energy: number) =>
+      statusRuns({ ...session, energy, counts: {} }, 90).filter((run) => /[▰%]/.test(run.text)).map((run) => run.paint);
+    expect(paints(20)).toEqual(["blue", "gold"]);
+    expect(paints(19)).toEqual(["red", "red"]);
   });
 
-  test("the row shows whole items, then how many more there are, in the width", () => {
-    const items = ["Drive sync tonight", "3 PRs to review", "a third thing"];
-    expect(text(waitingRuns(items, 80))).toBe("waiting on you 3   Drive sync tonight · 3 PRs to review · a third thing");
-    expect(text(waitingRuns(items, 66))).toBe("waiting on you 3   Drive sync tonight · 3 PRs to review · +1 more");
-    expect(text(waitingRuns(items, 50))).toBe("waiting on you 3   Drive sync tonight · +2 more");
-    expect(text(waitingRuns(items, 40))).toBe("waiting on you 3   Drive sync⋯ · +2 more");
-    expect(text(waitingRuns(items, 25))).toBe("waiting on you 3");
-    expect(waitingRuns([], 80)).toEqual([]);
+  test("energy ends where the chat compacts: the override's share of the window less its reserve, or the engine's own point", () => {
+    expect(compactionPoint(967_000, 1_000_000, "60")).toBe(588_000);
+    expect(compactionPoint(167_000, 200_000, "60")).toBe(108_000);
+    expect(compactionPoint(967_000, 1_000_000, "100")).toBe(967_000);
+    for (const other of [undefined, "", "0", "-5", "120", "half"]) expect(compactionPoint(967_000, 1_000_000, other)).toBe(967_000);
+    expect(energyOf({ window: 200_000 })).toBe(100);
+    expect(energyOf({ tokens: 150_000, window: 200_000 })).toBe(25);
+    expect(energyOf({ tokens: 120_000, window: 200_000, compactsAt: 108_000 })).toBe(0);
+  });
+
+  const cardsOf = (...titles: string[]) => titles.map((title, index) => ({ id: `card ${index}`, title }));
+
+  test("the one row shows whole titles, then how many more there are, in the width", () => {
+    const cards = cardsOf("Drive sync tonight", "3 PRs to review", "a third thing");
+    expect(text(needsRow(cards, 80))).toBe("needs you 3   Drive sync tonight · 3 PRs to review · a third thing");
+    expect(text(needsRow(cards, 61))).toBe("needs you 3   Drive sync tonight · 3 PRs to review · +1 more");
+    expect(text(needsRow(cards, 45))).toBe("needs you 3   Drive sync tonight · +2 more");
+    expect(text(needsRow(cards, 35))).toBe("needs you 3   Drive sync⋯ · +2 more");
+    expect(text(needsRow(cards, 20))).toBe("needs you 3");
+  });
+
+  test("the list takes five rows at most and says how many more there are", () => {
+    const lines = (count: number, columns: number, rows = 9) =>
+      needsLines(cardsOf(...Array.from({ length: count }, (_, index) => `a question ${index + 1}`)), new Set(), columns, rows).map(text);
+    expect(lines(3, 30)).toEqual(["needs you 3", "a question 1 · a question 2", "a question 3"]);
+    expect(lines(4, 14)).toEqual(["needs you 4", "a question 1", "a question 2", "a question 3", "a question 4"]);
+    expect(lines(6, 14)).toEqual(["needs you 6", "a question 1", "a question 2", "a question 3", "+3 more"]);
+    expect(lines(9, 30).at(-1)).toBe("a question 7 · +2 more");
+    expect(lines(6, 14, 4)).toEqual(["needs you 6", "a question 1", "a question 2", "+4 more"]);
+  });
+
+  test("no row is wider than its room, whatever the titles", () => {
+    const cards = cardsOf("日本語の項目をここに書いてみるとどうなるか", "Drive sync tonight", "3 PRs to review", "a third thing");
     for (let columns = 17; columns < 90; columns += 1) {
-      expect(widthOf(text(waitingRuns(["日本語の項目をここに", ...items], columns))) <= columns).toBe(true);
+      const rows = [needsRow(cards, columns), ...needsLines(cards, new Set(["card 0"]), columns, 9)];
+      for (const each of rows) expect(widthOf(text(each)) <= columns).toBe(true);
     }
   });
 
   test("nothing drawn is cut to an ellipsis that reads as a running turn", () => {
-    for (let columns = 17; columns < 40; columns += 1) expect(text(waitingRuns(["Working group invite"], columns))).not.toContain("…");
+    for (let columns = 17; columns < 40; columns += 1) {
+      const cards = cardsOf("Working group invite");
+      expect([needsRow(cards, columns), ...needsLines(cards, new Set(), columns, 9)].map(text).join("")).not.toContain("…");
+    }
   });
 
   test("what the scripts print is read, and what is not theirs is left out", () => {
     expect(parseCounts("archons 6\nprobes -\nobservers x\n")).toEqual({ archons: 6 });
-    expect(parseWaiting("a\tone\n\nbroken\nb\ttwo\tand a tab\nc\t \n")).toEqual(["one", "two\tand a tab"]);
-    expect(parseWaiting(undefined)).toEqual([]);
+    expect(parseCards("a\tone\n\nbroken\nb\ttwo\tand a tab\nc\t \na\tthree\n")).toEqual([
+      { id: "a 2", title: "three" },
+      { id: "b 1", title: "two\tand a tab" },
+      { id: "a 1", title: "one" },
+    ]);
   });
 
   test("models, words, colors and lengths", () => {

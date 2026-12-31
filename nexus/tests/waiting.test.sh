@@ -20,6 +20,9 @@ printf -- '- bugs - Bugs (home: %s; scope: bugs; projects: app; added 2026-01-01
 nexus() { FM_HOME=$MAIN "$BASH" "$ROOT/nexus/bin/nexus" "$@"; }
 listed() { cat "$MAIN/state/nexus-waiting"; }
 
+# looks_of <paths>: when each last changed, to the nanosecond.
+looks_of() { python3 -c 'import os, sys; print(*(os.stat(path).st_mtime_ns for path in sys.argv[1].splitlines()))' "$1"; }
+
 # card <home> <key> <day> <title>
 card() {
   jq -n --arg key "$2" --arg asked "2026-01-0$3T00:00:00Z" --arg title "$4" '{key: $key, asked_at: $asked, title: $title,
@@ -53,6 +56,24 @@ test_add_and_done_act_on_cards() {
   pass "add gives a card a new title, done closes it, and words without a card are refused"
 }
 
+# The time of change of what is printed is all the Protoss screen looks at.
+test_a_change_shows_in_what_is_watched() {
+  local out before
+  out=$(nexus waiting watched) || fail "the watched paths were refused"
+  assert_equals "$MAIN/data/secondmates.md
+$MAIN/state/nexus-cards
+$MATE/state/nexus-cards" "$out" "the watched paths"
+  before=$(looks_of "$out")
+  nexus waiting list > /dev/null
+  assert_equals "$before" "$(looks_of "$out")" "the paths after a read of the list"
+  card "$MATE" tone 4 'Which tone?'
+  [ "$before" != "$(looks_of "$out")" ] || fail "a new card of a second mate did not show"
+  before=$(looks_of "$out")
+  FM_HOME=$MATE "$BASH" "$ROOT/nexus/bin/nexus" cards close tone || fail "the card could not be closed"
+  [ "$before" != "$(looks_of "$out")" ] || fail "a closed card did not show"
+  pass "a card added or closed in any home changes a watched path, and reading the list changes none"
+}
+
 test_a_home_that_cannot_be_read_is_named() {
   mv "$MATE" "$MATE.away"
   assert_contains "$(nexus waiting list 2>&1 > /dev/null)" 'bugs' "what standard error says"
@@ -62,4 +83,5 @@ test_a_home_that_cannot_be_read_is_named() {
 
 test_the_list_is_the_open_cards
 test_add_and_done_act_on_cards
+test_a_change_shows_in_what_is_watched
 test_a_home_that_cannot_be_read_is_named
