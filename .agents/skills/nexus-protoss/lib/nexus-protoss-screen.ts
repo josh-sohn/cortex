@@ -15,7 +15,7 @@ export const CUT = "⋯";
 
 /** Which color a run of text takes; `plain` is the terminal's own. */
 export type Paint = "gold" | "blue" | "red" | "plain";
-export type Run = { text: string; paint: Paint; isBold?: true };
+export type Run = { text: string; paint: Paint; isBold?: true; isDim?: true };
 export type Palette = Record<Exclude<Paint, "plain">, string>;
 
 /** For a dark ground, and darker ones that can be read on a light ground. Red is what needs the owner. */
@@ -116,11 +116,10 @@ export function parseLimits(readings: readonly { kind: string; percentUsed: numb
 
 const DAY_MS = 86_400_000;
 
-/** `Fri` for a time more than a day away, `4:30 PM` for one before that. */
-export function resetText(resetsAt: number, now: number): string {
-  const moment = new Date(resetsAt);
-  if (resetsAt - now > DAY_MS) return moment.toLocaleDateString("en-US", { weekday: "short" });
-  return clockText(moment);
+/** The weekday of a time more than a day away, or nothing for one before that. */
+export function resetDay(resetsAt: number, now: number): string | undefined {
+  if (resetsAt - now <= DAY_MS) return undefined;
+  return new Date(resetsAt).toLocaleDateString("en-US", { weekday: "short" });
 }
 
 /** A time of the day as `4:30 PM`. */
@@ -139,30 +138,59 @@ function limitRuns(name: string, { left }: Limit): Run[] {
   ];
 }
 
-/**
- * The status line's one row: the name, the model, the energy left, and what is left of the
- * weekly and the five hour limit. What does not fit goes: the five hour limit, when the weekly
- * one resets, the weekly limit, the bar, the energy.
- */
-export function statusRuns(session: { model: string; energy: number; limits: Limits }, columns: number, now: number): Run[] {
-  const { energy, limits } = session;
-  const name: Run[] = [
+/** What the status line can say, the energy and the board's keys among it. */
+export type Status = { model: string; energy: number; limits: Limits; board?: string | undefined };
+
+/** The parts of the status line, in the order they go when it does not fit. */
+const PARTS = ["fiveHour", "time", "day", "board", "weekly", "bar", "energy"] as const;
+
+function statusWith(parts: ReadonlySet<(typeof PARTS)[number]>, status: Status, now: number): Run[] {
+  const { energy, limits: { weekly, fiveHour }, board } = status;
+  const runs: Run[] = [
     { text: "◈ NEXUS", paint: "gold" },
-    { text: `  ${session.model}`, paint: "plain" },
+    { text: `  ${status.model}`, paint: "plain" },
   ];
-  const steps = Math.floor(energy / BAR_STEPS);
-  const label: Run = { text: "energy ", paint: "blue" };
-  const number: Run = { text: `${energy}%`, paint: isLow(energy) ? "red" : "gold" };
-  const bar: Run = { text: `${"▰".repeat(steps)}${"▱".repeat(BAR_STEPS - steps)} `, paint: isLow(energy) ? "red" : "blue" };
-  let fullest: Run[] = [...name, GAP, label, bar, number];
-  const choices: Run[][] = [name, [...name, GAP, label, number], fullest];
-  const add = (...more: Run[]) => choices.push((fullest = [...fullest, ...more]));
-  if (limits.weekly !== undefined) {
-    add(GAP, ...limitRuns("weekly limit", limits.weekly));
-    if (limits.weekly.resetsAt !== undefined) add({ text: `, resets ${resetText(limits.weekly.resetsAt, now)}`, paint: "plain" });
+  if (parts.has("energy")) {
+    const steps = Math.floor(energy / BAR_STEPS);
+    runs.push(GAP, { text: "energy ", paint: "blue" });
+    if (parts.has("bar")) {
+      runs.push({ text: `${"▰".repeat(steps)}${"▱".repeat(BAR_STEPS - steps)} `, paint: isLow(energy) ? "red" : "blue" });
+    }
+    runs.push({ text: `${energy}%`, paint: isLow(energy) ? "red" : "gold" });
   }
-  if (limits.fiveHour !== undefined) add(GAP, ...limitRuns("5 hour limit", limits.fiveHour));
-  return choices.reverse().find((runs) => runsWidth(runs) <= columns) ?? name;
+  if (weekly !== undefined && parts.has("weekly")) {
+    runs.push(GAP, ...limitRuns("weekly limit", weekly));
+    if (weekly.resetsAt !== undefined) {
+      const day = parts.has("day") ? resetDay(weekly.resetsAt, now) : undefined;
+      const time = parts.has("time") ? clockText(new Date(weekly.resetsAt)) : undefined;
+      const reset = [day, time].filter((each) => each !== undefined).join(" ");
+      if (reset !== "") runs.push({ text: `, resets ${reset}`, paint: "plain" });
+    }
+  }
+  if (fiveHour !== undefined && parts.has("fiveHour")) runs.push(GAP, ...limitRuns("5 hour limit", fiveHour));
+  if (board !== undefined && parts.has("board")) runs.push(GAP, { text: `board ${board}`, paint: "plain", isDim: true });
+  return runs;
+}
+
+/** The status line's one row, with as many of its parts as fit. */
+export function statusRuns(status: Status, columns: number, now: number): Run[] {
+  for (let gone = 0; gone < PARTS.length; gone += 1) {
+    const runs = statusWith(new Set(PARTS.slice(gone)), status, now);
+    if (runsWidth(runs) <= columns) return runs;
+  }
+  return statusWith(new Set(), status, now);
+}
+
+/**
+ * The keys that open the board, as `ctrl+b a`, in herdr's settings file: the key in the block
+ * `nexus board settings` adds, after the prefix set there or herdr's own. Nothing without the block.
+ */
+export function boardKeys(settings: string): string | undefined {
+  const block = /^# >>> nexus board\b[^]*?^# <<< nexus board$/m.exec(settings)?.[0];
+  const key = /^key\s*=\s*"prefix\+([^"]+)"/m.exec(block ?? "")?.[1];
+  if (key === undefined) return undefined;
+  const prefix = /^prefix\s*=\s*"([^"]+)"/m.exec(settings)?.[1] ?? "ctrl+b";
+  return `${prefix} ${key}`;
 }
 
 /** A card that waits for the owner. */

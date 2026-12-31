@@ -6,6 +6,8 @@
 // colors in a cell. The Nexus is `draw_nexus` of nexus/bin/nexus_base.py at the sizes 1, 1.5
 // and 2.4, with its shades brought down to the ones below. All of it is our own drawing.
 
+import { isLow } from "./nexus-protoss-screen";
+
 const NEXUS_COLORS = {
   A: "#d2ecff",
   B: "#c1e2ff",
@@ -159,29 +161,39 @@ function pictureOf(points: readonly string[], colors: Colors): Picture {
 /** The Nexus, the largest first. */
 export const NEXUS_PICTURES: readonly Picture[] = [LARGE, MIDDLE, SMALL].map((points) => pictureOf(points, NEXUS_COLORS));
 
+/** The crystal of the Nexus alone, as small as it still reads as one. */
 const PYLON = [
-  "....c....",
-  "...cCb...",
-  ".g.cCb.g.",
-  "gG.cCb.Gg",
-  "gG.cCb.Gg",
-  ".gG.C.Gg.",
-  "..gGcGg..",
-  "....g....",
+  "...A...",
+  "..CAK..",
+  "..CAK..",
+  ".EBAIL.",
+  "FDBAIKM",
+  "GECAIKM",
+  ".GDAJM.",
+  "..EAK..",
+  "..FAL..",
+  "...A...",
 ];
-/** The rows of its crystal that can empty, from the top; the one in the setting always shows. */
-const CRYSTAL_ROWS = 6;
-const SETTING = { g: "#b97f25", G: "#ffdf86" };
-const CRYSTAL = { c: "#dff7ff", C: "#6cc7ff", b: "#2b82dc" };
-const LOW_CRYSTAL = { c: "#ffd0c0", C: "#ff8a6b", b: "#c84a35" };
-const EMPTY = "x";
+/** The rows of points that stay full however little is left, so that its red can be seen. */
+const LAST_ROWS = 3;
+/** The colors of those last rows while the energy is low. */
+const LOW_COLORS = { A: "#ffd0c0", E: "#ff8a6b", F: "#ff8a6b", K: "#c84a35", L: "#c84a35" };
+const OUTLINE = "x";
+const OUTLINE_COLOR = "#3e5274";
 
-export const PYLON_COLUMNS = 9;
-export const PYLON_ROWS = 4;
+export const PYLON_COLUMNS = 7;
+export const PYLON_ROWS = 5;
 
-/** The pylon with its crystal filled to `energy` percent, from below, and red when that is low. */
-export function pylonPicture(energy: number, isLow: boolean): Picture {
-  const empty = Math.min(CRYSTAL_ROWS - 1, Math.round((1 - energy / 100) * (CRYSTAL_ROWS + 1)));
-  const points = PYLON.map((row, index) => (index < empty ? row.replace(/[cCb]/g, EMPTY) : row));
-  return pictureOf(points, { ...SETTING, ...(isLow ? LOW_CRYSTAL : CRYSTAL), [EMPTY]: "#2a3646" });
+/** The first and the last point of a row, without what is between them. */
+function outlineOf(row: string): string {
+  return row.replace(/[^.]+/, (points) =>
+    points.length === 1 ? OUTLINE : `${OUTLINE}${".".repeat(points.length - 2)}${OUTLINE}`,
+  );
+}
+
+/** The pylon filled to `energy` percent from below, its emptied part an outline, and red when little is left. */
+export function pylonPicture(energy: number): Picture {
+  const full = Math.max(LAST_ROWS, Math.round((energy / 100) * PYLON.length));
+  const points = PYLON.map((row, index) => (index < PYLON.length - full ? outlineOf(row) : row));
+  return pictureOf(points, { ...NEXUS_COLORS, ...(isLow(energy) ? LOW_COLORS : {}), [OUTLINE]: OUTLINE_COLOR });
 }

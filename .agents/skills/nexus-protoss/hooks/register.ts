@@ -27,12 +27,12 @@ import type { EngineInterface, Register, RenderElement, RenderInput } from "clau
 import { NEXUS_PICTURES, PYLON_COLUMNS, PYLON_ROWS, pylonPicture, type Picture } from "../lib/nexus-protoss-pictures";
 import {
   alertRuns,
+  boardKeys,
   clockText,
   closesTurn,
   compactionPoint,
   durationText,
   energyOf,
-  isLow,
   modelName,
   needsLines,
   needsRow,
@@ -82,6 +82,8 @@ let inCorner: Card[] = [];
 let hasCorner = false;
 /** Whether the prompt holds typed text. */
 let hasDraft = false;
+/** The keys that open the board, while it is switched on. */
+let board: string | undefined;
 /** Where the chat compacts, for the model and window it was asked for. */
 let compaction: { of: string; at: Promise<number | undefined> } | undefined;
 /** Whether this session has a terminal of its own to draw in. */
@@ -220,11 +222,20 @@ async function energyNow($: EngineInterface): Promise<number> {
   return energyOf({ tokens: context.tokens, window: context.window, compactsAt: await compaction.at });
 }
 
+/** Reads the board's keys from herdr's settings, where its own switch is on. */
+async function readBoard($: EngineInterface): Promise<string | undefined> {
+  if (!(await $.fs.exists(`${homeOf($)}/config/nexus-board`))) return undefined;
+  const folder = (await $.env.get("XDG_CONFIG_HOME")) || `${await $.env.get("HOME")}/.config`;
+  const path = (await $.env.get("HERDR_CONFIG_PATH")) || `${folder}/herdr/config.toml`;
+  return boardKeys((await readText($, path)) ?? "");
+}
+
 /** Looks at the cards while the screen is on in a session that has one, and at nothing otherwise. */
 async function watch($: EngineInterface): Promise<void> {
   timer?.cancel();
   timer = undefined;
   if (!hasScreen || !(await isOn($))) return;
+  board = await readBoard($).catch(() => undefined);
   timer = $.clock.every(CARDS_EVERY_MS, () => void refreshCards($));
   void refreshCounts($);
   void refreshCards($);
@@ -236,7 +247,12 @@ function row($: EngineInterface, e: RenderInput, runs: readonly Run[]): RenderEl
   return Text({
     wrap: "truncate-end",
     children: runs.map((run) =>
-      run.paint === "plain" ? run.text : Text({ color: palette[run.paint], bold: run.isBold === true, children: run.text }),
+      Text({
+        ...(run.paint !== "plain" && { color: palette[run.paint] }),
+        bold: run.isBold === true,
+        dimColor: run.isDim === true,
+        children: run.text,
+      }),
     ),
   });
 }
@@ -273,7 +289,7 @@ export const register: Register = (on) => {
     const result = await next(e);
     const wasOn = await isOn($);
     activation = undefined;
-    if ((await isOn($)) !== wasOn) {
+    if ((await isOn($)) || wasOn) {
       await watch($);
       $.ui.invalidate("ui.render");
     }
@@ -313,7 +329,7 @@ export const register: Register = (on) => {
     const model = modelName(await $.session.model());
     const now = await $.clock.now();
     const limits = parseLimits((await $.session.usage()).rateLimits, now);
-    return row($, e, statusRuns({ model, energy: await energyNow($), limits }, e.props.columns, now));
+    return row($, e, statusRuns({ model, energy: await energyNow($), limits, board }, e.props.columns, now));
   });
 
   on("ui.render", { component: "Welcome" }, async ($, e, next) => {
@@ -373,8 +389,7 @@ export const register: Register = (on) => {
     // that read this window look for it in the last twelve rows. The pylon would push it out.
     const isTight = e.props.isWorking && hasDraft;
     if (isTight || room < PYLON_WORDS || e.props.maxRows < PYLON_ROWS) return row($, e, needsRow(cards, e.props.bodyColumns));
-    const energy = await energyNow($);
     const lines = needsLines(cards, newIds, room, e.props.maxRows);
-    return beside($, e, pylonPicture(energy, isLow(energy)), lines);
+    return beside($, e, pylonPicture(await energyNow($)), lines);
   });
 };
