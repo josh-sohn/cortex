@@ -42,7 +42,7 @@ test_quiet_checkpoint_exits_124_cleanly() {
 }
 
 # A shell starts its background jobs with SIGINT ignored, and bash cannot trap a
-# signal that was ignored when it started. The bound must stop that watcher too.
+# signal that was ignored when it started. The bound must stop that watcher too (nexus:IP16).
 test_quiet_checkpoint_stops_a_watcher_that_ignores_sigint() {
   local home status
   home=$(make_home sigint-ignored)

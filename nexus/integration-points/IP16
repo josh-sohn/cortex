@@ -1,0 +1,1 @@
+tests/fm-watch-checkpoint.test.sh	nexus:IP16	The checkpoint's own test for IP15: it expects TERM, and a watcher started with SIGINT ignored stops at the bound and leaves no lock	nexus/tests/integration-points.test.sh

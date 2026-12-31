@@ -1,0 +1,1 @@
+bin/fm-watch-checkpoint.sh	nexus:IP15	A quiet checkpoint stops its watcher with TERM instead of INT, a signal bash 5.2 can lose, so the watcher always gives its lock back instead of being killed with it	nexus/tests/integration-points.test.sh
