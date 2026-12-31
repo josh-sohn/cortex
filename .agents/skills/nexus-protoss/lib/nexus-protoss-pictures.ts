@@ -1,12 +1,12 @@
 // The pictures of the Protoss screen: the Nexus a chat starts with, in three sizes, and the
-// psi orb above the prompt. Nothing here touches the engine.
+// psi orb above the prompt.
 //
 // A Nexus is fixed rows of letters, each a color of its table, and `.` is the window's own
 // ground. Two rows of letters make one row of the window, because a half block shows two
 // colors in a cell. It is `draw_nexus` of nexus/bin/nexus_base.py at the sizes 1, 1.5
 // and 2.4, with its shades brought down to the ones below. All of it is our own drawing.
 
-import { isLow } from "./nexus-protoss-screen";
+import { isLow } from "./nexus-protoss-screen.ts";
 
 const NEXUS_COLORS = {
   A: "#d2ecff",

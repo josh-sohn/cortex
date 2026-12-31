@@ -16,7 +16,7 @@ set -u
 
 TMP_ROOT=$(fm_test_tmproot nexus-settings)
 TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
-unset WEZTERM_CONFIG_FILE WEZTERM_CONFIG_DIR HERDR_CONFIG_PATH XDG_CONFIG_HOME CLAUDE_CONFIG_DIR FM_HOME
+unset WEZTERM_CONFIG_FILE WEZTERM_CONFIG_DIR HERDR_CONFIG_PATH XDG_CONFIG_HOME CLAUDE_CONFIG_DIR GROK_HOME FM_HOME
 export HOME=$TMP_ROOT/nobody
 
 COMMAND=$ROOT/nexus/bin/nexus-settings.sh
@@ -227,10 +227,14 @@ test_what_is_left_to_do_by_hand() {
   mkdir -p "$PERSON/.claude" "$PERSON/.fonts/some" "$WORLD/bin"
   : > "$PERSON/.fonts/some/HackNerdFont-Regular.ttf"
   echo '{"env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "60"}}' > "$PERSON/.claude/settings.json"
-  for said in wezterm herdr claude; do
+  for said in wezterm herdr claude grok; do
     printf '#!/bin/sh\necho called >> "%s/calls"\n' "$WORLD" > "$WORLD/bin/$said"
     chmod +x "$WORLD/bin/$said"
   done
+  assert_contains "$(PATH=$WORLD/bin:/usr/bin:/bin settings --apply)" "nexus grok settings --apply" "a computer whose Grok does not show the row"
+  assert_absent "$PERSON/.grok" "Grok's settings, which its own command changes"
+  mkdir "$PERSON/.grok"
+  HOME=$PERSON "$ROOT/nexus/bin/nexus-grok.sh" settings --apply > /dev/null || fail "Grok's section was not added"
   assert_not_contains "$(PATH=$WORLD/bin:/usr/bin:/bin settings --apply)" "by hand" "a computer that has everything"
   assert_absent "$WORLD/calls" "a call of one of the programs"
   assert_equals '{"env": {"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "60"}}' "$(cat "$PERSON/.claude/settings.json")" "Claude Code's settings"

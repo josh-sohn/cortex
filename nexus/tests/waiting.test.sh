@@ -38,7 +38,11 @@ test_the_list_is_the_open_cards() {
   card "$MATE" login 2 'Which login?'
   assert_equals $'drive\tDrive sync tonight\nlogin\tWhich login?\nprs\t3 PRs to review, "today" \\n & more' \
     "$(listed)" "the list with a second mate's card"
-  pass "the list holds the open cards' titles of every home, oldest first"
+  touch -t 202601010000.07 "$MATE/state/nexus-cards/login.json"
+  assert_equals "login	$(date -j -f %Y%m%d%H%M.%S 202601010000.07 +%s 2> /dev/null || date -d '2026-01-01 00:00:07' +%s)	Which login?" \
+    "$(nexus waiting list --written | sed -n 2p)" "the list with when each card was written"
+  assert_contains "$(nexus waiting list --other 2>&1; echo "exit $?")" 'exit 2' "an option it does not know"
+  pass "the list holds the open cards' titles of every home, oldest first, and when asked when each was written"
 }
 
 test_add_and_done_act_on_cards() {
