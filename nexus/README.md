@@ -26,6 +26,7 @@ Outside this folder Nexus owns:
 - the landing page [`.github/README.md`](../.github/README.md);
 - the identity section at the end of [`AGENTS.md`](../AGENTS.md);
 - the update command, the [`updatenexus`](../.agents/skills/updatenexus/SKILL.md) skill;
+- the [Protoss screen](docs/launcher.md#the-protoss-screen), a mod for Claude Code: its [manifest](../.agents/skills/nexus-protoss/.claude-plugin/plugin.json), its [module list](../.agents/skills/nexus-protoss/hooks/hooks.json), the [module](../.agents/skills/nexus-protoss/hooks/register.ts), its [texts and widths](../.agents/skills/nexus-protoss/lib/nexus-protoss-screen.ts) and its [tests](../.agents/skills/nexus-protoss/tests/protoss.test.ts);
 - the [sidebar's clock](docs/second-mates.md#the-sidebar), a mod for Claude Code: its [manifest](../.agents/skills/nexus-sidebar/.claude-plugin/plugin.json), its [module list](../.agents/skills/nexus-sidebar/hooks/hooks.json), the [module](../.agents/skills/nexus-sidebar/hooks/register.ts) and its [tests](../.agents/skills/nexus-sidebar/tests/sidebar.test.ts);
 - the three GitHub workflows [`.github/workflows/nexus-ci.yml`](../.github/workflows/nexus-ci.yml), [`.github/workflows/nexus-sync-firstmate.yml`](../.github/workflows/nexus-sync-firstmate.yml) and [`.github/workflows/nexus-sync-pstack.yml`](../.github/workflows/nexus-sync-pstack.yml), described in [workflows](docs/workflows.md);
 - [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md), the license of the material Nexus adapts.
@@ -48,6 +49,8 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-spawn-hook.sh`](bin/nexus-spawn-hook.sh) | `nexus spawn-hook`; run by `bin/fm-spawn.sh` at a ship worker's first launch |
 | [`bin/nexus-status.sh`](bin/nexus-status.sh) | `nexus status` |
 | [`bin/nexus-sync.sh`](bin/nexus-sync.sh) | `nexus sync` |
+| [`bin/nexus-waiting.sh`](bin/nexus-waiting.sh) | `nexus waiting` |
+| [`bin/nexus-working.sh`](bin/nexus-working.sh) | `nexus working`; run by the Protoss screen |
 | [`bin/nexus-error-pause-lib.sh`](bin/nexus-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
 | [`bin/nexus-fleet-lib.sh`](bin/nexus-fleet-lib.sh) | sourced by the fleet and status commands, which read the machine list |
 | [`bin/nexus-herdr-labels-lib.sh`](bin/nexus-herdr-labels-lib.sh) | sourced by `bin/backends/herdr.sh` and the command that renames a workspace |
@@ -115,7 +118,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
 - [`docs/fleet.md`](docs/fleet.md): `nexus fleet status`, the read-only view of several machines, and the setup on each.
 - [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and how it is known.
-- [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor and the update command.
+- [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor, the update command and the Protoss screen.
 - [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
 - [`docs/pending.md`](docs/pending.md): the decisions, actions and checks that await publication, activation or approval, and the statements only a real run can confirm.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.

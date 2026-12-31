@@ -11,6 +11,7 @@ Only the surfaces a person reads as the product say Nexus:
 - the Nexus documentation under `nexus/`, starting at [`nexus/README.md`](../README.md);
 - the identity section at the end of [`AGENTS.md`](../../AGENTS.md), which tells the agent to call the product and the primary orchestrator Nexus in chat, and which other words chat uses;
 - the commands Nexus adds: the `nexus` launcher, the `updatenexus` update command and the `nexus-*` scripts, with their own output;
+- the status line of the primary's window, where the [Protoss screen](launcher.md#the-protoss-screen) is switched on;
 - the workspaces in herdr: `nexus` for the primary, `archon-<id>` for a second mate, `probe-<task>` for a ship task and `observer-<task>` for a scout, as [the names herdr shows](second-mates.md#the-names-herdr-shows) describes.
 
 Everything else keeps its Firstmate name.

@@ -1,0 +1,9 @@
+{
+  "name": "nexus-protoss",
+  "version": "1.0.0",
+  "description": "The Protoss screen of a Nexus home's primary Claude Code session: a gold and blue status line, its own working words, and a row above the prompt with what waits for the owner. It draws only in a home whose config/nexus-theme holds the word protoss, and is otherwise a complete no-op.",
+  "author": {
+    "name": "Nexus",
+    "url": "https://github.com/josh-sohn/nexus"
+  }
+}
