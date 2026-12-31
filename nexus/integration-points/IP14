@@ -1,0 +1,1 @@
+tests/fm-backend-herdr.test.sh	nexus:IP14	The stand-in for herdr writes each call to its log in one write, so the background start of the server and a status read made at the same moment cannot split each other's line and fail the case that looks for the start	nexus/tests/integration-points.test.sh
