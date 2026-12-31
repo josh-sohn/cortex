@@ -183,6 +183,18 @@ test_the_settings() {
   assert_contains "$screen" 'The messages are read every day from 00:00 to 24:00, UTC.' "when they are read"
   assert_contains "$screen" 'connected, read to' "how a source is"
   assert_equals 'slack=10 gmail=30 linear=0' "$(grep -E '^(slack|gmail|linear)=' "$switch" | tr '\n' ' ' | sed 's/ $//')" "the settings"
+  # Two quick presses are written in the order they were made, also when the first takes longer.
+  assert_equals 'first second' "$(python3 -B - "$ROOT/nexus/bin" "$MAIN" << 'PY'
+import sys, time
+sys.path.insert(0, sys.argv[1])
+import nexus_board as board
+work, written = board.Work(sys.argv[2], "lab", lambda: None), []
+work.run("changed", lambda: time.sleep(0.3) or written.append("first"))
+work.run("changed", lambda: written.append("second"))
+work.results.get(timeout=20), work.results.get(timeout=20)
+print(*written)
+PY
+  )" "the order of two changes"
   rm "$switch"
   assert_contains "$(drive 'see:needs you 1' key:E 'see:SETTINGS' print key:escape 'gone:SETTINGS' key:q ended)" 'nexus messages setup' "the settings without the switch"
   pass "the settings show how often each source is read and change it"

@@ -1008,6 +1008,8 @@ class Work:
         self.results = queue.Queue()
         # More than the reading and two conversations, which take seconds, so that an answer never waits for them.
         self.pool = concurrent.futures.ThreadPoolExecutor(max_workers=4)
+        # What changes something waits for the change before it, so that the last key pressed is the one that counts.
+        self.in_order = concurrent.futures.ThreadPoolExecutor(max_workers=1)
         self.is_reading, self.next_read = False, 0
 
     def run(self, kind, action):
@@ -1017,7 +1019,7 @@ class Work:
             except Exception as error:  # Whatever went wrong is shown; the window stays open.
                 self.results.put((kind + " failed", f"{type(error).__name__} {error}".strip()))
             self.wake()
-        self.pool.submit(act)
+        (self.in_order if kind == "changed" else self.pool).submit(act)
 
     def read(self):
         if not self.is_reading:
