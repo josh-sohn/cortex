@@ -55,8 +55,10 @@
 #       a tick. `bin/fm-park.sh would-close [<task>...]` is answered here: it
 #       prints what a sweep would do with each lane and why, and does nothing.
 #   nexus_close_is_closed <state> <task>
-#       IP10, IP11 and IP12, and nexus-sidebar.sh, which leaves such a lane out:
-#       0 when the lane's window was closed on purpose.
+#       IP10, IP11 and IP12: 0 when the lane's window was closed on purpose.
+#   nexus_close_is_closed_in <home> <task>
+#       the same for any home, for the scripts that show or count its tasks:
+#       nexus-sidebar.sh and nexus-cards-lib.sh.
 #   nexus_close_send_reopen <state> <task> <instruction>
 #       IP10: starts the reopening of a closed lane; 1 when it is not closed.
 #
@@ -97,6 +99,17 @@ nexus_close_is_closed() {  # <state> <task>
   [ -f "$1/$2.review-park" ] && [ -f "$meta" ] && [ "$(fm_backend_of_meta "$meta")" = herdr ] || return 1
   # With the switch off, a stopped lane whose window stands is upstream's.
   nexus_close_on || nexus_close_window_gone "$meta"
+}
+
+nexus_close_is_closed_in() {  # <home> <task>
+  local FM_HOME=$1
+  [ -f "$1/state/$2.review-park" ] || return 1
+  (
+    unset FM_CONFIG_OVERRIDE
+    # shellcheck source=/dev/null
+    . "$NEXUS_CLOSE_BIN/fm-backend.sh"
+    nexus_close_is_closed "$1/state" "$2"
+  ) >/dev/null 2>&1
 }
 
 nexus_close_send_reopen() {  # <state> <task> <instruction>
