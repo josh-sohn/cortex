@@ -1,79 +1,103 @@
 #!/usr/bin/env python3
-# nexus_sidebar.py - decides what herdr's sidebar shows of Nexus's homes and tasks, and reports it to herdr.
+# nexus_sidebar.py - decides what herdr's sidebar and the window of the Nexus show, and tells herdr.
 #
 # Run only by nexus-sidebar.sh, whose header owns the commands. It passes the
 # homes' records on standard input, in the form its facts functions describe,
-# and the names herdr shows for the homes in NEXUS_SIDEBAR_PRIMARY and
-# NEXUS_SIDEBAR_MATE.
+# and in the environment the names herdr shows for the homes,
+# NEXUS_SIDEBAR_PRIMARY and NEXUS_SIDEBAR_MATE, and the file the window reads,
+# NEXUS_SIDEBAR_VIEW.
 #
-# A task's state, from the first of these that holds:
-#   needs     an open card of its home carries the task as its key or its hold
-#   parked    the backlog holds its item
-#   merge     its worker is done or waits, and it has a pull request: the one in
-#             the task's record or, for a ship, the one that its current status
-#             line names when it is done, or starts with when it waits. One
-#             named further on may be another task's that it waits for
-#   next      its worker is done, waits for something other than a job of its
-#             own, or is no longer there
-#   working   everything else
-# Only a card makes a state `needs`; a captain hold or a question to the
-# primary does not. On duty are the tasks whose worker is there and that need
-# the owner, are working, or wait for a job of their own.
+# The primary, a second mate and a task each have one state, from the first of
+# these that holds:
+#   stuck     its agent shows a question or a permission form; an open card
+#             needs the owner for it; or its agent is gone and it is no task
+#             that said it is done
+#   working   its agent is in a turn
+#   stuck     its current status is blocked or failed
+#   working   it waits for a job of its own
+#   idle      everything else, a finished task included
+# herdr reads the agent's state from its screen; the rest are the homes' own
+# records. A card counts for the task that its key or its hold names, and else
+# for its home. One whose again_at is still to come is put off and counts for
+# nobody.
 #
 # What herdr is told, all with the source `nexus`:
-#   a task's own workspace    one of nexus_needs, nexus_working, nexus_merge,
-#                             nexus_next and nexus_parked, holding its name
-#   a second mate's           nexus_parked, only to say its home is not read
-#   the pane of a task on duty   nexus_what, nexus_state, nexus_who, nexus_rank
-#   the agents view           the panes that carry nexus_rank, in its order
+#   our own window       nexus_1 to nexus_9, the picture, a line of it each
+#   a home's workspace   nexus_working, nexus_idle or nexus_stuck, holding its
+#                        name, because a token has one color; and nexus_line,
+#                        the dividing line, for the primary's
+#   a task's workspace   one of the same three, holding "- " and its name
+#   the agents view      no pane, so that the lower list is empty: herdr cannot
+#                        take that list away
 #
 # herdr can hide a value by what the value is, and never by whether a token is
-# there. So the rows hide a workspace's own name only when it starts like a
-# task's, and every such workspace gets a token: one that no record accounts
-# for gets its name back without the marks. Any other workspace, a home's
-# included, shows its own name.
+# there. So the rows hide a workspace's own name when it is a home's, a task's
+# or our window's, and each of those gets a token: a task's workspace that no
+# record accounts for gets its name back without the marks. Any other workspace
+# shows its own name and is told nothing.
+#
+# Our own window is a workspace named nexus-base. A sync makes it, starts
+# nexus_base.py in it, puts it first and, when any of that is no longer so,
+# does it again. It holds no agent and no record names it, which is what keeps
+# it out of every count, cleanup and list of tasks.
+#
+# herdr takes at most 16 tokens in one report; a workspace here has 13 names.
+import datetime
+import fcntl
 import json
 import os
 import re
+import shlex
+import shutil
 import socket
 import subprocess
 import sys
 import time
 
 SOURCE = "nexus"
-VIEW_LABEL = "on duty"
 TIMEOUT_SECONDS = 5
 NAME_LIMIT = 40
 SEPARATOR = "\x1f"
 
-# Two blank braille cells: herdr removes ordinary spaces at the start.
-TASK_INDENT = "\u2800\u2800"
-NAME_COLOR = "#eeeeee"
-COLORS = {
-    "needs": "#ffd75f",
-    "working": "#6db3ff",
-    "merge": "#8fce8f",
-    "next": "#a8a8a8",
-    "parked": "#6c6c6c",
-}
-CHECKS_RUNNING = "checks running"
-NEEDS_YOU = "needs you"
+BASE_LABEL = "nexus-base"
+BASE_PROGRAM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "nexus_base.py")
 
-WORKSPACE_TOKENS = ["nexus_" + state for state in COLORS]
-PANE_TOKENS = ["nexus_what", "nexus_state", "nexus_who", "nexus_rank"]
+# The colors of the three states: nothing else in the list has one.
+COLORS = {"working": "#ffd75f", "idle": "#6db3ff", "stuck": "#ff6b6b"}
+
+# U+2800, the blank braille cell: herdr removes ordinary spaces at the start.
+BLANK = "\u2800"
+# Each line of the picture has one color, because a token has one. It is 30
+# columns wide, what herdr leaves in a sidebar of 36, or of 37 beside the
+# scrollbar of a long list.
+PICTURE = [
+    ("#eafaff", "              ▟▙"),
+    ("#8fdcff", "    ▖        ▐██▌         ▖"),
+    ("#ffeeb5", " ▗▟▛          ▝▛          ▜▙▖"),
+    ("#ffe08a", "▗██     ▄▘   ▗▄▄▖   ▝▄     ██▖"),
+    ("#ffd75f", "▟██    ██   ▗████▖   ██    ██▙"),
+    ("#f2bd48", "▜██▖   ██▖ ▗██▌▐██▖ ▗██   ▗██▛"),
+    ("#dca038", "▝███▖  ▝██▄███  ███▄██▘  ▗███▘"),
+    ("#bd8128", "  ▜██▙▟████████████████▙▟██▛"),
+    ("#8a5c1e", "▗████████████████████████████▄"),
+]
+# herdr draws the first line of an entry this much further left than the rest.
+FIRST_LINE_INDENT = "  "
+DIVIDER = "─" * 30
+
+TOKENS = ["nexus_%d" % line for line in range(1, len(PICTURE) + 1)] + ["nexus_" + state for state in COLORS] + ["nexus_line"]
+# No pane ever carries it.
+NOBODY = "nexus_nobody"
 
 # How a task's workspace is named: bin/backends/herdr.sh, with the words of
 # nexus-herdr-labels-lib.sh.
 TASK_MARK = "└ "
 TASK_TOKEN = re.compile(r" · p:[A-Za-z0-9_-]{22}$")
 
-PULL_REQUEST = re.compile(r"https://[^\s\"<>)]+/(?:pull|merge_requests)/[0-9]+")
-STARTS_WITH_PULL_REQUEST = re.compile(r"(?:holding )?(?:PR )?" + PULL_REQUEST.pattern)
 TICKET = re.compile(r"^[A-Z][A-Z0-9]*-[0-9]+\s*(?:[:-]\s*)?(?=\S)")
 BACKLOG_ITEM = re.compile(r"^- \[ \] (\S+) - (.*)$")
 # Where the title of a backlog item ends and its fields begin.
 BACKLOG_FIELDS = re.compile(r" (?=https?://|blocked-by: |\((?:repo|kind|priority|hold|hold-until): |\(since [0-9])")
-BACKLOG_HOLD = re.compile(r" \(hold: ")
 
 BLOCK_START = "# >>> nexus sidebar: added by nexus sidebar settings --apply"
 BLOCK_END = "# <<< nexus sidebar"
@@ -102,6 +126,25 @@ def read_text(path):
         raise SidebarError("cannot read %s: %s" % (path, error.strerror))
 
 
+class Worker:
+    """What the records and herdr say about one agent: a task's or a home's."""
+
+    def __init__(self, fields=None):
+        self.id, self.kind, self.workspace, self.pane, self.verb, job = fields or ("", "", "", "", "", "")
+        self.waits_for_job = job == "job"
+        self.has_card = False
+
+    def state(self, seen):
+        """The state, given herdr's word for the agent, or None without one."""
+        if seen == "blocked" or self.has_card or (seen is None and self.verb != "done"):
+            return "stuck"
+        if seen == "working":
+            return "working"
+        if self.verb in ("blocked", "failed"):
+            return "stuck"
+        return "working" if self.waits_for_job else "idle"
+
+
 class Home:
     """One home: its id, empty for the primary, and what its records say."""
 
@@ -109,37 +152,17 @@ class Home:
         self.id = home_id
         self.path = path
         self.is_read = is_read
+        self.worker = Worker()
+        self.tasks = []
         self.titles = {}
-        self.held = set()
-        self.carded = set()
         if is_read:
-            self._read_backlog()
-            self._read_cards()
+            self._read_titles()
 
-    def _read_backlog(self):
+    def _read_titles(self):
         for line in (read_text(os.path.join(self.path, "data", "backlog.md")) or "").splitlines():
             item = BACKLOG_ITEM.match(line)
-            if not item or item.group(1) in self.titles:
-                continue
-            self.titles[item.group(1)] = BACKLOG_FIELDS.split(item.group(2), maxsplit=1)[0]
-            if BACKLOG_HOLD.search(item.group(2)):
-                self.held.add(item.group(1))
-
-    def _read_cards(self):
-        folder = os.path.join(self.path, "state", "nexus-cards")
-        try:
-            names = sorted(name for name in os.listdir(folder) if name.endswith(".json"))
-        except (FileNotFoundError, NotADirectoryError):
-            return
-        for name in names:
-            try:
-                card = json.loads(read_text(os.path.join(folder, name)) or "null")
-            except ValueError:
-                card = None
-            if not isinstance(card, dict):
-                warn("the card %s cannot be read" % os.path.join(folder, name))
-                continue
-            self.carded.update(card[field] for field in ("key", "hold") if isinstance(card.get(field), str))
+            if item:
+                self.titles.setdefault(item.group(1), BACKLOG_FIELDS.split(item.group(2), maxsplit=1)[0])
 
     def name_of(self, task):
         """The task's plain name; its id in words when no record names it."""
@@ -148,48 +171,30 @@ class Home:
             name = TICKET.sub("", one_line(self.titles.get(task, "")))
         return (name or one_line(task.replace("-", " ")))[:NAME_LIMIT].rstrip()
 
-
-class Task:
-    def __init__(self, home, fields):
-        self.home = home
-        self.id, self.kind, self.workspace, self.pane, pull_request, self.verb, job, note = fields
-        self.waits_for_job = job == "job"
-        names_its_own = PULL_REQUEST.search(note) if self.verb == "done" else STARTS_WITH_PULL_REQUEST.match(note)
-        self.has_pull_request = bool(pull_request or (self.kind == "ship" and names_its_own))
-        self.name = home.name_of(self.id)
-
-    def state(self, is_live):
-        is_done = self.verb == "done"
-        waits = self.verb in ("paused", "captain-held")
-        if self.id in self.home.carded:
-            return "needs"
-        if self.id in self.home.held:
-            return "parked"
-        if (is_done or waits) and self.has_pull_request:
-            return "merge"
-        if is_done or (waits and not self.waits_for_job) or not is_live:
-            return "next"
-        return "working"
-
-    def duty(self, state):
-        """The word and the rank for the list of who is on duty, or None."""
-        if state == "needs":
-            return NEEDS_YOU, 1
-        if state == "merge" and self.waits_for_job:
-            return CHECKS_RUNNING, 3
-        if state != "working":
-            return None
-        if self.waits_for_job:
-            return "being checked", 2
-        if self.verb in ("blocked", "failed"):
-            return "stuck", 2
-        if self.verb == "needs-decision":
-            return "has a question", 2
-        return ("looking into it" if self.kind == "scout" else "building"), 2
+    def mark_cards(self):
+        folder = os.path.join(self.path, "state", "nexus-cards")
+        try:
+            names = sorted(name for name in os.listdir(folder) if name.endswith(".json"))
+        except (FileNotFoundError, NotADirectoryError):
+            return
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for name in names:
+            try:
+                card = json.loads(read_text(os.path.join(folder, name)) or "null")
+            except ValueError:
+                card = None
+            if not isinstance(card, dict):
+                warn("the card %s cannot be read" % os.path.join(folder, name))
+                continue
+            if str(card.get("again_at") or "") > now:
+                continue
+            named = [task for task in self.tasks if task.id in (card.get("key"), card.get("hold"))]
+            for worker in named or [self.worker]:
+                worker.has_card = True
 
 
-def read_records(lines):
-    homes, tasks = [], []
+def read_homes(lines):
+    homes, mates = [], {}
     for line in lines:
         what, *fields = line.rstrip("\n").split(SEPARATOR)
         if what == "home":
@@ -202,51 +207,79 @@ def read_records(lines):
             homes.append(home)
             if not home.is_read:
                 warn("the home %s cannot be read" % (path or home_id))
-        elif what == "task" and homes[-1].is_read:
-            tasks.append(Task(homes[-1], fields))
-    return homes, tasks
+        elif what == "task":
+            worker = Worker(fields)
+            if worker.kind == "secondmate":
+                mates[worker.id] = worker
+            else:
+                homes[-1].tasks.append(worker)
+    for home in homes:
+        if home.id:
+            home.worker = mates.get(home.id, home.worker)
+        if home.is_read:
+            home.mark_cards()
+    return homes
 
 
-# --- what the sidebar should hold ----------------------------------------------
+# --- what is to be shown -------------------------------------------------------
 
 
-def plan(homes, tasks, workspaces, live_panes, primary, mate):
-    """The tokens of each workspace and of each pane, by id."""
-    unread = {mate + home.id for home in homes if not home.is_read}
-    by_workspace = {task.workspace: task for task in tasks}
-    in_workspaces, in_panes = {}, {}
+def plan(homes, workspaces, agents, primary, mate):
+    """The tokens of each workspace by id, and what our own window draws."""
+    by_label = {(mate + home.id if home.id else primary): home for home in homes}
+    by_workspace = {task.workspace: (home, task) for home in homes for task in home.tasks}
+    tokens = {}
+    view = {"primary": primary, "homes": []}
+    shown = {}
+
+    def seen(worker):
+        workspace, state = agents.get(worker.pane, (None, None))
+        return state if workspace == worker.workspace else None
+
     for workspace in workspaces:
         workspace_id, label = workspace["workspace_id"], workspace["label"]
-        tokens = {}
-        if label.startswith(TASK_MARK):
-            own_name = TASK_TOKEN.sub("", label[len(TASK_MARK):])
-            task = by_workspace.get(workspace_id)
-            # herdr can give an id out again, so the name has to agree.
-            if task and own_name in (task.id, "probe-" + task.id, "observer-" + task.id):
-                tokens["nexus_" + task.state(task.pane in live_panes)] = TASK_INDENT + task.name
-            else:
-                tokens["nexus_next"] = TASK_INDENT + own_name
-        elif label in unread:
-            tokens["nexus_parked"] = "not read"
-        in_workspaces[workspace_id] = tokens
-    for task in tasks:
-        if live_panes.get(task.pane) != task.workspace:
-            continue
-        duty = task.duty(task.state(True))
-        if duty:
-            in_panes[task.pane] = {
-                "nexus_what": task.name,
-                "nexus_state": duty[0],
-                "nexus_who": task.home.id or primary,
-                "nexus_rank": str(duty[1]),
+        home = by_label.get(label)
+        if label == BASE_LABEL:
+            tokens[workspace_id] = {
+                "nexus_%d" % number: ((FIRST_LINE_INDENT if number == 1 else "") + line).replace(" ", BLANK)
+                for number, (_, line) in enumerate(PICTURE, 1)
             }
-    return in_workspaces, in_panes
+        elif label.startswith(TASK_MARK):
+            name = TASK_TOKEN.sub("", label[len(TASK_MARK):])
+            state = "idle"
+            owner, task = by_workspace.get(workspace_id, (None, None))
+            # herdr can give an id out again, so the name has to agree.
+            if task and name in (task.id, "probe-" + task.id, "observer-" + task.id):
+                name, state = owner.name_of(task.id), task.state(seen(task))
+                shown.setdefault(owner.id, []).append({"name": name, "state": state})
+            tokens[workspace_id] = {"nexus_" + state: "- " + name}
+        elif home or label == primary or label.startswith(mate):
+            if home and home.id:
+                state = home.worker.state(seen(home.worker))
+            else:
+                state = primary_state(home, workspace_id, agents)
+            tokens[workspace_id] = {"nexus_" + state: label}
+            if label == primary:
+                tokens[workspace_id]["nexus_line"] = DIVIDER
+            if home:
+                view["homes"].append({"id": home.id, "name": home.id or primary, "state": state, "workspace": workspace_id})
+    for home in view["homes"]:
+        home["tasks"] = shown.get(home.pop("id"), [])
+    return tokens, view
 
 
-def changes(current, wanted, owned):
+def primary_state(home, workspace_id, agents):
+    """The state of a home that no record gives a pane: any agent of its workspace that no task has."""
+    tasks = {task.pane for task in home.tasks} if home else set()
+    words = {state for pane, (workspace, state) in agents.items() if workspace == workspace_id and pane not in tasks}
+    seen = next((word for word in ("blocked", "working", "idle") if word in words), "idle" if words else None)
+    return (home.worker if home else Worker()).state(seen)
+
+
+def changes(current, wanted):
     """The arguments that turn the reported tokens into the wanted ones."""
     arguments = []
-    for name in owned:
+    for name in TOKENS:
         if name in wanted:
             if current.get(name) != wanted[name]:
                 arguments += ["--token", "%s=%s" % (name, wanted[name])]
@@ -261,6 +294,9 @@ def changes(current, wanted, owned):
 class Herdr:
     def __init__(self, session):
         self.session = session
+        self.program = shutil.which("herdr")
+        if not self.program:
+            raise SidebarError("herdr was not found")
 
     def call(self, *arguments):
         """herdr's answer as an object, or None when it printed nothing."""
@@ -269,11 +305,9 @@ class Herdr:
         said = "`herdr %s`" % " ".join(arguments[:2])
         try:
             run = subprocess.run(
-                ["herdr", *arguments, "--session", self.session],
+                [self.program, *arguments, "--session", self.session],
                 env=environment, stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT_SECONDS,
             )
-        except FileNotFoundError:
-            raise SidebarError("herdr was not found")
         except subprocess.TimeoutExpired:
             raise SidebarError("%s did not answer in session %s" % (said, self.session))
         output = run.stdout.decode("utf-8", "replace").strip()
@@ -291,25 +325,21 @@ class Herdr:
         return answer
 
     def snapshot(self):
-        """The workspaces, the panes, and the workspace of each pane that holds an agent."""
+        """The workspaces, the panes, and by pane the workspace and state of each agent."""
         try:
             found = self.call("api", "snapshot")["result"]["snapshot"]
-            agents = {agent["pane_id"]: agent["workspace_id"] for agent in found["agents"]}
-            for entry in found["workspaces"]:
-                entry["workspace_id"], entry["label"]  # pylint: disable=pointless-statement
-            return found["workspaces"], found["panes"], agents
+            agents = {agent["pane_id"]: (agent["workspace_id"], agent["agent_status"]) for agent in found["agents"]}
+            workspaces = [dict(entry, workspace_id=entry["workspace_id"], label=entry["label"]) for entry in found["workspaces"]]
+            return workspaces, found["panes"], agents
         except (KeyError, TypeError):
             raise SidebarError("herdr's snapshot of session %s does not have the expected form" % self.session)
 
-    def report(self, what, target, arguments):
-        self.call(what, "report-metadata", target, "--source", SOURCE, *arguments)
-
-    def view(self, method, parameters):
-        """agent.view.set or .clear, which only herdr's socket takes."""
+    def ask(self, method, parameters):
+        """The methods that only herdr's socket takes."""
         path = ((self.call("status", "--json") or {}).get("server") or {}).get("socket")
         if not path:
             raise SidebarError("herdr names no socket for session %s" % self.session)
-        request = {"id": SOURCE, "method": method, "params": dict(parameters, source=SOURCE)}
+        request = {"id": SOURCE, "method": method, "params": parameters}
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
                 connection.settimeout(TIMEOUT_SECONDS)
@@ -323,52 +353,102 @@ class Herdr:
             raise SidebarError("herdr refused %s: %s" % (method, one_line(json.dumps(answer))[:200]))
 
 
-def sync(session, primary, mate):
-    homes, tasks = read_records(sys.stdin)
-    herdr = Herdr(session)
-    workspaces, panes, live_panes = herdr.snapshot()
-    in_workspaces, in_panes = plan(homes, tasks, workspaces, live_panes, primary, mate)
-    reports = []
-    for what, entries, wanted, owned in (
-        ("workspace", workspaces, in_workspaces, WORKSPACE_TOKENS),
-        ("pane", panes, in_panes, PANE_TOKENS),
-    ):
-        for entry in entries:
-            target = entry[what + "_id"]
-            arguments = changes(entry.get("tokens") or {}, wanted.get(target, {}), owned)
-            if arguments:
-                reports.append((what, target, arguments))
-    if not reports:
+def keep_base(herdr, workspaces, panes, view_file, home):
+    """Makes sure our own window is there, first, and drawn in. Returns the workspaces as they then are."""
+    ours = [entry for entry in workspaces if entry["label"] == BASE_LABEL]
+    if ours:
+        base = ours[0]
+        pane = next((pane["pane_id"] for pane in panes if pane["workspace_id"] == base["workspace_id"]), None)
+    else:
+        made = (herdr.call("workspace", "create", "--label", BASE_LABEL, "--cwd", home, "--no-focus") or {}).get("result") or {}
+        try:
+            base, pane = dict(made["workspace"], label=BASE_LABEL), made["root_pane"]["pane_id"]
+        except (KeyError, TypeError):
+            raise SidebarError("herdr did not name the window it made")
+        workspaces = workspaces + [base]
+    if pane and waits_at_its_shell(herdr, pane):
+        herdr.call("pane", "run", pane, "exec " + " ".join(
+            shlex.quote(word) for word in (sys.executable, "-B", BASE_PROGRAM, view_file, herdr.program, herdr.session)))
+    if workspaces[0] is not base:
+        herdr.ask("workspace.move", {"workspace_id": base["workspace_id"], "insert_index": 0})
+    return workspaces
+
+
+def waits_at_its_shell(herdr, pane):
+    """Whether nothing but the pane's own shell runs in it."""
+    try:
+        found = herdr.call("pane", "process-info", "--pane", pane)["result"]["process_info"]
+        in_front = found["foreground_processes"]
+        return (len(in_front) == 1 and in_front[0]["pid"] == found["shell_pid"]
+                and not any(os.path.basename(word) == os.path.basename(BASE_PROGRAM) for word in in_front[0]["argv"]))
+    except (KeyError, TypeError):
+        raise SidebarError("herdr's word on what runs in pane %s does not have the expected form" % pane)
+
+
+def write_view(path, view):
+    """Replaces the file our own window reads, when what it holds has changed."""
+    text = json.dumps(view, ensure_ascii=False, indent=1) + "\n"
+    if read_text(path) == text:
         return
-    # A herdr that restarted has forgotten the view together with the tokens.
-    # It goes first, so that a view that was refused is asked for again.
-    herdr.view("agent.view.set", {
-        "label": VIEW_LABEL,
-        "filter": {"op": "exists", "field": {"token": "nexus_rank"}},
-        "sort": [{"field": {"token": "nexus_rank"}}, {"field": "workspace_order"}],
-    })
-    report_all(herdr, reports)
+    try:
+        with open(path + ".new", "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(path + ".new", path)
+    except OSError as error:
+        raise SidebarError("cannot write %s: %s" % (path, error.strerror))
 
 
-def clear(session):
+def sync(session, primary, mate, view_file):
+    homes = read_homes(sys.stdin)
     herdr = Herdr(session)
-    workspaces, panes, _ = herdr.snapshot()
-    herdr.view("agent.view.clear", {})
-    report_all(herdr, [
-        (what, entry[what + "_id"], arguments)
-        for what, entries, owned in (("workspace", workspaces, WORKSPACE_TOKENS), ("pane", panes, PANE_TOKENS))
-        for entry in entries
-        for arguments in [changes(entry.get("tokens") or {}, {}, owned)]
-        if arguments
-    ])
+    # Two syncs at once would each make a window.
+    with open(view_file + ".lock", "w", encoding="utf-8") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return
+        workspaces, panes, agents = herdr.snapshot()
+        view = plan(homes, workspaces, agents, primary, mate)[1]
+        write_view(view_file, view)
+        workspaces = keep_base(herdr, workspaces, panes, view_file, homes[0].path)
+        tokens = plan(homes, workspaces, agents, primary, mate)[0]
+        reports = []
+        for entry in workspaces:
+            arguments = changes(entry.get("tokens") or {}, tokens.get(entry["workspace_id"], {}))
+            if arguments:
+                reports.append((entry["workspace_id"], arguments))
+        if not reports:
+            return
+        # A herdr that restarted has forgotten the view together with the tokens.
+        # It goes first, so that a view that was refused is asked for again.
+        herdr.ask("agent.view.set", {"source": SOURCE, "label": BLANK, "filter": {"op": "exists", "field": {"token": NOBODY}}})
+        report_all(herdr, reports)
+
+
+def clear(session, view_file):
+    herdr = Herdr(session)
+    workspaces, _, _ = herdr.snapshot()
+    herdr.ask("agent.view.clear", {"source": SOURCE})
+    for path in (view_file, view_file + ".lock"):
+        if os.path.exists(path):
+            os.remove(path)
+    reports = []
+    for entry in workspaces:
+        if entry["label"] == BASE_LABEL:
+            herdr.call("workspace", "close", entry["workspace_id"])
+            continue
+        arguments = changes(entry.get("tokens") or {}, {})
+        if arguments:
+            reports.append((entry["workspace_id"], arguments))
+    report_all(herdr, reports)
 
 
 def report_all(herdr, reports):
     """Reports each, and fails at the end when one was refused: a workspace may have closed since."""
     refused = None
-    for what, target, arguments in reports:
+    for workspace, arguments in reports:
         try:
-            herdr.report(what, target, arguments)
+            herdr.call("workspace", "report-metadata", workspace, "--source", SOURCE, *arguments)
         except SidebarError as error:
             refused = error
     if refused:
@@ -385,28 +465,14 @@ def settings_rows(primary, mate):
     def color(value):
         return "fg = " + json.dumps(value)
 
-    hides_tasks = "{ starts_with = %s, hide = true }" % json.dumps(TASK_MARK, ensure_ascii=False)
-    # A task can also be a tab in its home's workspace.
-    hides_ours = "{ equals = %s, hide = true }, { starts_with = %s, hide = true }, %s" % (
-        json.dumps(primary), json.dumps(mate), hides_tasks)
-    own_name = token("workspace", "rules = [%s]" % ", ".join([
-        hides_tasks,
-        "{ equals = %s, %s, bold = true }" % (json.dumps(primary), color(NAME_COLOR)),
-        "{ starts_with = %s, %s, bold = true }" % (json.dumps(mate), color(NAME_COLOR)),
-    ]))
-    spaces = [[own_name] + [token("$nexus_" + state, color(value)) for state, value in COLORS.items()]]
-    # Until the view is set, and once it is cleared, herdr lists every agent.
-    agents = [
-        [token("$nexus_what", color(NAME_COLOR), "bold = true"), token("workspace", "rules = [%s]" % hides_ours)],
-        [token("$nexus_state", color(COLORS["working"]), "rules = [%s]" % ", ".join([
-            "{ equals = %s, %s }" % (json.dumps(NEEDS_YOU), color(COLORS["needs"])),
-            "{ equals = %s, %s }" % (json.dumps(CHECKS_RUNNING), color(COLORS["merge"])),
-        ])), token("$nexus_who", "dim = true")],
-    ]
-    lines = [BLOCK_START]
-    for table, rows in (("spaces", spaces), ("agents", agents)):
-        lines += ["[ui.sidebar.%s]" % table, "rows = [", *("  [%s]," % ", ".join(row) for row in rows), "]"]
-    return "\n".join(lines + [BLOCK_END]) + "\n"
+    hidden = ["{ %s = %s, hide = true }" % (how, json.dumps(text, ensure_ascii=False)) for how, text in (
+        ("equals", BASE_LABEL), ("equals", primary), ("starts_with", mate), ("starts_with", TASK_MARK))]
+    own_name = token("workspace", "rules = [%s]" % ", ".join(hidden))
+    spaces = [[token("$nexus_%d" % number, color(value))] for number, (value, _) in enumerate(PICTURE, 1)]
+    spaces.append([own_name] + [token("$nexus_" + state, color(value)) for state, value in COLORS.items()])
+    spaces.append([token("$nexus_line")])
+    rows = ["  [%s]," % ", ".join(row) for row in spaces]
+    return "\n".join([BLOCK_START, "[ui.sidebar.spaces]", "rows = [", *rows, "]", BLOCK_END]) + "\n"
 
 
 def read_settings(path):
@@ -465,11 +531,12 @@ def warn(text):
 def main(arguments):
     command, *rest = arguments
     primary, mate = os.environ["NEXUS_SIDEBAR_PRIMARY"], os.environ["NEXUS_SIDEBAR_MATE"]
+    view_file = os.environ["NEXUS_SIDEBAR_VIEW"]
     try:
         if command == "sync":
-            sync(rest[0], primary, mate)
+            sync(rest[0], primary, mate, view_file)
         elif command == "clear":
-            clear(rest[0])
+            clear(rest[0], view_file)
         elif command == "rows":
             sys.stdout.write(settings_rows(primary, mate))
         elif command == "apply":

@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# nexus-sidebar.sh - fills herdr's sidebar with the tasks by a plain name and the list of who is on duty.
+# nexus-sidebar.sh - shows the homes and their tasks in herdr's sidebar, colored by state, with the Nexus and a window of its own on top.
 #
 # Usage: nexus-sidebar.sh sync                        (reached as `nexus sidebar`)
 #        nexus-sidebar.sh clear
 #        nexus-sidebar.sh settings [--apply <file> | --remove <file>]
 #        nexus-sidebar.sh -h | --help
 #
-#   sync      reads the homes' records and herdr once, and reports to herdr
-#             only what changed. Without config/nexus-sidebar in the home it
-#             does nothing and calls nothing
-#   clear     takes everything sync reported away again, with or without the
-#             switch. While the switch is there, the next sync puts it back
+#   sync      reads the homes' records and herdr once, keeps the window of the
+#             Nexus, and reports to herdr only what changed. Without
+#             config/nexus-sidebar in the home it does nothing and calls nothing
+#   clear     closes that window and takes everything sync reported away again,
+#             with or without the switch. While the switch is there, the next
+#             sync puts it back
 #   settings  prints the sidebar rows for herdr's own settings file. --apply
 #             adds them to <file> after copying it to <file>.bak-<epoch>, and
 #             refuses a file that defines the sidebar's rows already. --remove
@@ -20,13 +21,14 @@
 #
 # The home is FM_HOME, which defaults to the repository this file is in. Only
 # the primary's draws: a second mate's home is refused. The homes read are that
-# one and every home on this machine that its data/secondmates.md names; one
-# that cannot be read says so in its line of the sidebar. The herdr session is
-# HERDR_SESSION, or `default`.
+# one and every home on this machine that its data/secondmates.md names. The
+# herdr session is HERDR_SESSION, or `default`.
 #
-# Nothing here changes a record, renames a workspace, sends anything to a
-# session or starts a model. nexus/bin/nexus_sidebar.py owns what a task's
-# state is, the tokens and the rows. nexus/docs/second-mates.md
+# Nothing here changes a record, renames a workspace, sends anything to an
+# agent or starts a model. The one file written is state/nexus-sidebar.json in
+# the home, for the window, with a lock beside it. nexus/bin/nexus_sidebar.py
+# owns what a state is, the tokens, the picture and the rows, and
+# nexus/bin/nexus_base.py what the window draws. nexus/docs/second-mates.md
 # describes what a person sees and how it is switched. Needs python3.
 #
 # Exit status: 0 done, or switched off; 1 herdr or a file refused or could not
@@ -59,18 +61,20 @@ engine() {
   # shellcheck source=nexus/bin/nexus-herdr-labels-lib.sh
   . "$SCRIPT_DIR/nexus-herdr-labels-lib.sh"
   NEXUS_SIDEBAR_PRIMARY=$NEXUS_HERDR_LABELS_PRIMARY NEXUS_SIDEBAR_MATE=$NEXUS_HERDR_LABELS_MATE \
+    NEXUS_SIDEBAR_VIEW=$FM_HOME/state/nexus-sidebar.json \
     "$python" -B "$SCRIPT_DIR/nexus_sidebar.py" "$@"
 }
 
-# facts_home <id> <home>: the home's line, then one line per ship or scout that
-# herdr runs in this session, with 0x1f between the fields:
+# facts_home <id> <home>: the home's line, then one line per ship, scout or
+# second mate that herdr runs in this session, with 0x1f between the fields:
 #   home <id> <home> read|unread
-#   task <task> <kind> <workspace> <pane> <pull request> <verb> job|- <note>
-# <verb> and <note> are the two halves of the status line that
-# bin/fm-classify-lib.sh takes for the current one, empty without a status yet.
+#   task <task> <kind> <workspace> <pane> <verb> job|-
+# <verb> is the first word of the status line that bin/fm-classify-lib.sh takes
+# for the current one, empty without a status yet, and `job` says that this
+# line waits for a job of the worker's own.
 SEP=$'\037'
 facts_home() {
-  local id=$1 home=$2 meta line task kind backend session workspace pane pr current verb note job
+  local id=$1 home=$2 meta line task kind backend session workspace pane current verb job
   if [ ! -r "$home/state" ] || [ ! -x "$home/state" ]; then
     printf 'home%s%s%s%s%sunread\n' "$SEP" "$id" "$SEP" "$home" "$SEP"
     return 0
@@ -80,7 +84,7 @@ facts_home() {
     [ -f "$meta" ] || continue
     task=${meta##*/}
     task=${task%.meta}
-    kind='' backend='' session='' workspace='' pane='' pr=''
+    kind='' backend='' session='' workspace='' pane=''
     while IFS= read -r line || [ -n "$line" ]; do
       case $line in
         kind=*) kind=${line#*=} ;;
@@ -88,18 +92,16 @@ facts_home() {
         herdr_session=*) session=${line#*=} ;;
         herdr_workspace_id=*) workspace=${line#*=} ;;
         herdr_pane_id=*) pane=${line#*=} ;;
-        pr=*) pr=${line#*=} ;;
       esac
     done 2>/dev/null < "$meta"
-    case $kind in ship | scout) ;; *) continue ;; esac
+    case $kind in ship | scout | secondmate) ;; *) continue ;; esac
     [ "$backend" = herdr ] && [ "$session" = "$SESSION" ] || continue
     current=$(status_current_line "$home/state/$task.status" "$kind" 2>/dev/null)
     verb=$(status_line_verb "$current")
-    note=$(status_line_note "$current")
     job=-
     ! status_is_job_wait "$current" || job=job
-    printf 'task%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s\n' "$SEP" "$task" "$SEP" "$kind" "$SEP" "$workspace" "$SEP" "$pane" \
-      "$SEP" "$pr" "$SEP" "$verb" "$SEP" "$job" "$SEP" "$note"
+    printf 'task%s%s%s%s%s%s%s%s%s%s%s%s\n' "$SEP" "$task" "$SEP" "$kind" "$SEP" "$workspace" "$SEP" "$pane" \
+      "$SEP" "$verb" "$SEP" "$job"
   done
 }
 
