@@ -55,7 +55,7 @@ await check("a narrow status line loses the five hour limit, the time of the res
   ]);
 });
 
-await check("the open cards in the line lose the title between the weekly limit and the bar and the number last, and a title takes the columns that are free", () => {
+await check("the open cards in the line lose the title between the weekly limit and the bar and the number last, a title takes the columns that are free, and the whole sentence stands only in columns that are left", () => {
   const seen = (waiting) => {
     const lines = [];
     for (let columns = 180; columns >= 18; columns -= 1) {
@@ -69,26 +69,32 @@ await check("the open cards in the line lose the title between the weekly limit 
   const WEEKLY = "   weekly limit 62% left";
   const short = { count: 2, title: "Which drive?" };
   assert.deepEqual(seen({ ...short, isNew: false }), [
-    `${BOARD}   needs you 2  Which drive?${ENERGY}${WEEKLY}`,
-    `${BOARD}   needs you 2  Which drive?${ENERGY}`,
-    `${BOARD}   needs you 2${ENERGY}`,
-    `${BOARD}   needs you 2   energy 50%`,
-    `${BOARD}   needs you 2`,
-    "   needs you 2",
+    `${BOARD}   2 tasks need your attention  Which drive?${ENERGY}${WEEKLY}`,
+    `${BOARD}   2 tasks  Which drive?${ENERGY}${WEEKLY}`,
+    `${BOARD}   2 tasks need your attention  Which drive?${ENERGY}`,
+    `${BOARD}   2 tasks  Which drive?${ENERGY}`,
+    `${BOARD}   2 tasks${ENERGY}`,
+    `${BOARD}   2 tasks   energy 50%`,
+    `${BOARD}   2 tasks`,
+    "   2 tasks need your attention",
+    "   2 tasks",
     "",
   ].map((rest) => `${NAME}${rest}`));
   assert.deepEqual(seen({ ...short, isNew: true }), [
-    `${BOARD}   needs you 2  new Which drive?${ENERGY}${WEEKLY}`,
-    `${BOARD}   needs you 2  new Which drive?${ENERGY}`,
-    `${BOARD}   needs you 2  new Which drive?   energy 50%`,
-    `${BOARD}   needs you 2  new Which drive?`,
-    "   needs you 2  new Which drive?",
-    "   needs you 2",
+    `${BOARD}   2 tasks need your attention  new Which drive?${ENERGY}${WEEKLY}`,
+    `${BOARD}   2 tasks  new Which drive?${ENERGY}${WEEKLY}`,
+    `${BOARD}   2 tasks need your attention  new Which drive?${ENERGY}`,
+    `${BOARD}   2 tasks  new Which drive?${ENERGY}`,
+    `${BOARD}   2 tasks  new Which drive?   energy 50%`,
+    `${BOARD}   2 tasks  new Which drive?`,
+    "   2 tasks need your attention  new Which drive?",
+    "   2 tasks  new Which drive?",
+    "   2 tasks",
     "",
   ].map((rest) => `${NAME}${rest}`));
   const long = seen({ count: 1, title: "Leave the second chat out of the demo next week?", isNew: false });
-  assert.ok(long.includes(`${NAME}${BOARD}   needs you 1  Leave the second cha⋯${ENERGY}`));
-  assert.ok(long.every((line) => !/needs you 1  .{1,16}⋯/.test(line)));
+  assert.ok(long.includes(`${NAME}${BOARD}   1 task  Leave the second cha⋯${ENERGY}`));
+  assert.ok(long.every((line) => !/1 task  .{1,16}⋯/.test(line)));
   assert.equal(seen({ count: 0, isNew: false })[0], `${NAME}${BOARD}   ${AT_PEACE}${ENERGY}${WEEKLY}`);
 });
 
@@ -152,24 +158,32 @@ await check("the keys of the board are the ones of its block: one pressed alone,
   assert.equal(boardKeys("", true), undefined);
 });
 
-await check("the one row shows whole titles, then how many more there are, in the width", () => {
+await check("the one row shows whole titles, then how many more there are, in the width, and shortens its sentence before a title", () => {
   const cards = cardsOf("Drive sync tonight", "3 PRs to review", "a third thing");
-  assert.equal(text(needsRow(cards, 80)), "needs you 3   Drive sync tonight · 3 PRs to review · a third thing");
-  assert.equal(text(needsRow(cards, 61)), "needs you 3   Drive sync tonight · 3 PRs to review · +1 more");
-  assert.equal(text(needsRow(cards, 45)), "needs you 3   Drive sync tonight · +2 more");
-  assert.equal(text(needsRow(cards, 35)), "needs you 3   Drive sync⋯ · +2 more");
-  assert.equal(text(needsRow(cards, 20)), "needs you 3");
+  assert.equal(text(needsRow(cards, 82)), "3 tasks need your attention   Drive sync tonight · 3 PRs to review · a third thing");
+  assert.equal(text(needsRow(cards, 81)), "3 tasks   Drive sync tonight · 3 PRs to review · a third thing");
+  assert.equal(text(needsRow(cards, 61)), "3 tasks   Drive sync tonight · 3 PRs to review · +1 more");
+  assert.equal(text(needsRow(cards, 45)), "3 tasks   Drive sync tonight · +2 more");
+  assert.equal(text(needsRow(cards, 31)), "3 tasks   Drive sync⋯ · +2 more");
+  assert.equal(text(needsRow(cards, 20)), "3 tasks");
 });
 
 await check("the list takes five rows at most and says how many more there are", () => {
   const lines = (count, columns, rows = 9) =>
     needsLines(cardsOf(...Array.from({ length: count }, (_, index) => `a question ${index + 1}`)), new Set(), columns, rows).map(text);
   assert.deepEqual(lines(0, 30), [AT_PEACE]);
-  assert.deepEqual(lines(3, 30), ["needs you 3", "a question 1 · a question 2", "a question 3"]);
-  assert.deepEqual(lines(4, 14), ["needs you 4", "a question 1", "a question 2", "a question 3", "a question 4"]);
-  assert.deepEqual(lines(6, 14), ["needs you 6", "a question 1", "a question 2", "a question 3", "+3 more"]);
+  assert.deepEqual(lines(3, 30), ["3 tasks need your attention", "a question 1 · a question 2", "a question 3"]);
+  assert.deepEqual(lines(4, 14), ["4 tasks", "a question 1", "a question 2", "a question 3", "a question 4"]);
+  assert.deepEqual(lines(6, 14), ["6 tasks", "a question 1", "a question 2", "a question 3", "+3 more"]);
   assert.equal(lines(9, 30).at(-1), "a question 7 · +2 more");
-  assert.deepEqual(lines(6, 14, 4), ["needs you 6", "a question 1", "a question 2", "+4 more"]);
+  assert.deepEqual(lines(6, 14, 4), ["6 tasks", "a question 1", "a question 2", "+4 more"]);
+});
+
+await check("the alert names the card that opened and how many more, and shortens its words before the title", () => {
+  const cards = cardsOf("Drive sync tonight", "3 PRs to review");
+  assert.equal(text(alertRuns(cards.slice(0, 1), 40)), "needs your attention  Drive sync tonight");
+  assert.equal(text(alertRuns(cards.slice(0, 1), 39)), "1 task  Drive sync tonight");
+  assert.equal(text(alertRuns(cards, 37)), "2 tasks  Drive sync tonight · +1 more");
 });
 
 await check("no row is wider than its room, whatever the titles, and none is cut to the ellipsis of a running turn", () => {
@@ -183,7 +197,7 @@ await check("no row is wider than its room, whatever the titles, and none is cut
 await check("the start names who is there and leaves out who is not", () => {
   const lines = (counts, cards) => startLines(counts, cards).slice(2).map(text);
   assert.deepEqual(lines({}, 0), []);
-  assert.deepEqual(lines({ archons: 0, probes: 2 }, 1), ["2 probes on duty", "1 thing needs you"]);
+  assert.deepEqual(lines({ archons: 0, probes: 2 }, 1), ["2 probes on duty", "1 task needs your attention"]);
 });
 
 await check("a working word is the same for the same seed, and not for all of them", () => {
@@ -223,12 +237,12 @@ await check("the orb fills from below, keeps its figure faint where it is empty,
 await check("a drawing is terminal text: the words are centered beside the picture, in its colors and in no more columns than there are", () => {
   const needs = { cards: cardsOf("Which drive?"), newIds: new Set(), energy: 50, isLight: false };
   const rows = drawingRows(needsDrawing(needs, 60, 9), DARK);
-  assert.deepEqual(rows.map(plain), ["⢀⣴⠞⠛⠛⠳⣦⡀", "⣾⠁⣴⢋⡉⢀⠈⣷   needs you 1", "⢿⡀⠁⣈⣡⠟⢀⡿   Which drive?", "⠈⠻⢦⣤⣤⡴⠟⠁"]);
-  assert.ok(rows[1].includes("\x1b[1;38;2;255;107;107mneeds you 1\x1b[0m"));
+  assert.deepEqual(rows.map(plain), ["⢀⣴⠞⠛⠛⠳⣦⡀", "⣾⠁⣴⢋⡉⢀⠈⣷   1 task needs your attention", "⢿⡀⠁⣈⣡⠟⢀⡿   Which drive?", "⠈⠻⢦⣤⣤⡴⠟⠁"]);
+  assert.ok(rows[1].includes("\x1b[1;38;2;255;107;107m1 task needs your attention\x1b[0m"));
   const many = { ...needs, cards: cardsOf(...Array.from({ length: 9 }, (_, index) => `a long question ${index}, is it fine to go on?`)) };
-  assert.equal(plain(drawingRows(needsDrawing(many, 60, 9), LIGHT)[0]), `${" ".repeat(ORB_COLUMNS + 3)}needs you 9`);
-  assert.deepEqual(drawingRows(needsDrawing(needs, 40, 9), DARK).map(plain), ["needs you 1   Which drive?"]);
-  assert.deepEqual(drawingRows(needsDrawing(needs, 60, ORB_ROWS - 1), DARK).map(plain), ["needs you 1   Which drive?"]);
+  assert.equal(plain(drawingRows(needsDrawing(many, 60, 9), LIGHT)[0]), `${" ".repeat(ORB_COLUMNS + 3)}9 tasks need your attention`);
+  assert.deepEqual(drawingRows(needsDrawing(needs, 40, 9), DARK).map(plain), ["1 task   Which drive?"]);
+  assert.deepEqual(drawingRows(needsDrawing(needs, 60, ORB_ROWS - 1), DARK).map(plain), ["1 task needs your attention   Which drive?"]);
   assert.equal(needsDrawing({ ...needs, cards: undefined }, 40, 9), undefined);
   for (const [columns, height] of [[176, 19], [45, 8], [20, 2]]) {
     const start = drawingRows(startDrawing({}, 0, columns, 60), DARK).map(plain);

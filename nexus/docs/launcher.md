@@ -97,7 +97,7 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 ```text
 ✳ Consulting the Khala… (12s · ↓ 300 tokens)
 ⢀⣴⠞⠛⠛⠳⣦⡀
-⣾⠁⣴⢋⡉⢀⠈⣷   needs you 2
+⣾⠁⣴⢋⡉⢀⠈⣷   2 tasks need your attention
 ⢿⡀⠁⣈⣡⠟⢀⡿   new 3 PRs to review · Drive sync tonight
 ⠈⠻⢦⣤⣤⡴⠟⠁
 ────────────────────────────────────────────────────────
@@ -125,10 +125,10 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
   The full transcript (`ctrl+o`) keeps Claude Code's whole closing line.
 - Above the prompt stands a psi orb, two currents around a bright core, which fills from below with the energy and turns red when it is low, beside the titles of the [open cards](#the-cards-and-the-four-columns) of every home on this machine, newest first and in five rows at most.
   Without a card it stands there all the same, beside `The Khala is at peace`.
-  It is one row without the orb in a narrow or low window.
+  It is one row without the orb in a narrow or low window, which says `2 tasks` alone where the whole sentence would cost a title.
   It stays while a turn runs.
   The tools that read the window know a running turn by `esc to interrupt`, which Claude Code's footer drops while text is typed or the window is narrow, so the status line says it then.
-- A card that opens is marked `new` until the next turn begins, and is said once for eight seconds in the corner above the orb.
+- A card that opens is marked `new` until the next turn begins, and is said once for eight seconds in the corner above the orb: `needs your attention` before its title, or `1 task` where the title would be cut for it.
   That waits while the prompt holds typed text, writes nothing into the chat, and stands on the line under the prompt when Claude Code's `tui` setting is not fullscreen.
   The screen looks for changed cards every three seconds, and runs [`nexus waiting`](../bin/nexus-waiting.sh) only when it finds one.
 
@@ -147,8 +147,8 @@ The tools that type into the primary's window read it first, and the screen does
 With the same `config/nexus-theme`, a primary that runs on Pi shows the same pieces, drawn by [the extension](../../.pi/extensions/nexus-protoss.ts) in `.pi/extensions/`, which Pi loads once the project is trusted:
 
 ```text
-⢀⣴⠞⠛⠛⠳⣦⡀                                needs you  3 PRs to review
-⣾⠁⣴⢋⡉⢀⠈⣷   needs you 2
+⢀⣴⠞⠛⠛⠳⣦⡀                     needs your attention  3 PRs to review
+⣾⠁⣴⢋⡉⢀⠈⣷   2 tasks need your attention
 ⢿⡀⠁⣈⣡⠟⢀⡿   new 3 PRs to review · Drive sync tonight
 ⠈⠻⢦⣤⣤⡴⠟⠁
 ── ⠋ Consulting the Khala ───────────────────────────────────
@@ -181,10 +181,10 @@ Grok lets a command fill one row of its window, its status line, and has no plac
 So a primary that runs on Grok shows one row, printed by [`nexus grok row`](../bin/nexus-grok.sh):
 
 ```text
-◈ NEXUS  Grok 4.7   ◉ OBSERVATORY  ctrl+b a ◉   needs you 2  3 PRs to review   energy ▰▰▰▰▰▰▰▱▱▱ 72%   weekly limit 59% left
+◈ NEXUS  Grok 4.7   ◉ OBSERVATORY  ctrl+b a ◉   2 tasks need your attention  3 PRs to review   energy ▰▰▰▰▰▰▰▱▱▱ 72%   weekly limit 59% left
 ```
 
-- After the Observatory stands how many cards are open and the title of the newest, or `The Khala is at peace`.
+- After the Observatory stands how many cards are open, as `2 tasks` alone where the whole sentence does not fit beside the other parts, and the title of the newest, or `The Khala is at peace`.
   For a minute after a card opened or was rewritten, the row names that card instead, marked `new`.
 - Energy ends where Grok compacts: at `auto_compact_threshold_percent` in Grok's own settings file, or at 85 percent without it.
 - The weekly limit is xAI's, from [the home's file](#the-limits).
