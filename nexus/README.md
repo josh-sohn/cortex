@@ -99,7 +99,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`IP5`](integration-points/IP5): the hooks in `bin/fm-tool-update-check.sh` that load the update notice repeat fix; see [update notice](docs/update-notice.md).
 - [`IP6`](integration-points/IP6): the hook in `bin/fm-claude-stop-autoarm.sh` that loads the error pause; see [error pause](docs/error-pause.md).
 - [`IP7`](integration-points/IP7): the block of Nexus prose files at the top of the surfaces list in `docs/documentation-audiences.json`, upstream's documentation inventory; [`tests/documentation-inventory.test.sh`](tests/documentation-inventory.test.sh) checks it.
-- [`IP8`](integration-points/IP8): the hook in `bin/backends/herdr.sh` that gives the homes' and tasks' herdr workspaces their Nexus names; see [the names herdr shows](docs/second-mates.md#the-names-herdr-shows).
+- [`IP8`](integration-points/IP8): the hook in `bin/backends/herdr.sh` that gives the homes' and tasks' herdr workspaces their Nexus names, and has tasks open in the window of the probes; see [the names herdr shows](docs/second-mates.md#the-names-herdr-shows) and [the sidebar](docs/second-mates.md#the-sidebar).
 
 ## Quality texts and rules
 

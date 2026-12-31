@@ -10,9 +10,12 @@
 #             Nexus and the order of the workspaces, and reports to herdr only
 #             what changed. Without config/nexus-sidebar in the home it does
 #             nothing and calls nothing
-#   clear     closes that window and takes everything sync reported away again,
-#             with or without the switch. While the switch is there, the next
-#             sync puts it back
+#             Where tasks open in tabs, config/herdr-presentation-spaces off,
+#             it keeps the window of the probes as well
+#   clear     closes those windows and takes everything sync reported away
+#             again, with or without the switch. While the switch is there, the
+#             next sync puts it back. A window of the probes that still has a
+#             task stays, renamed to `old probes`
 #   settings  prints the sidebar rows for herdr's own settings file. --apply
 #             adds them to <file> after copying it to <file>.bak-<epoch>, and
 #             refuses a file that defines the sidebar's rows already. --remove
@@ -26,8 +29,8 @@
 # herdr session is HERDR_SESSION, or `default`. The agents a task runs itself
 # are read from the files of Claude Code, in CLAUDE_CONFIG_DIR or ~/.claude.
 #
-# Nothing here changes a record, renames a workspace, sends anything to an
-# agent or starts a model. The one file written is state/nexus-sidebar.json in
+# Nothing here changes a record, renames a workspace of anybody else, sends
+# anything to an agent or starts a model. The one file written is state/nexus-sidebar.json in
 # the home, for the window, with a lock beside it. nexus/bin/nexus_sidebar.py
 # owns what a state is, the tokens, the picture and the rows, and
 # nexus/bin/nexus_base.py what the window draws. nexus/docs/second-mates.md
