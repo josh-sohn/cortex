@@ -74,13 +74,28 @@ engine() {
     "$python" -B "$SCRIPT_DIR/nexus_sidebar.py" "$@"
 }
 
+is_closed() {  # <home> <task>
+  local FM_HOME=$1
+  [ -f "$1/state/$2.review-park" ] || return 1
+  (
+    unset FM_CONFIG_OVERRIDE
+    # shellcheck source=/dev/null
+    . "$CODE_ROOT/bin/fm-backend.sh"
+    # shellcheck source=nexus/bin/nexus-close-finished-lib.sh
+    . "$SCRIPT_DIR/nexus-close-finished-lib.sh"
+    nexus_close_is_closed "$1/state" "$2"
+  ) >/dev/null 2>&1
+}
+
 # facts_home <id> <home>: the home's line, then one line per ship, scout or
 # second mate that herdr runs in this session, with 0x1f between the fields:
 #   home <id> <home> read|unread
 #   task <task> <kind> <workspace> <pane> <verb> job|-
 # <verb> is the first word of the status line that bin/fm-classify-lib.sh takes
 # for the current one, empty without a status yet, and `job` says that this
-# line waits for a job of the worker's own.
+# line waits for a job of the worker's own. A task whose window was closed on
+# purpose has no line until it is opened again; nexus-close-finished-lib.sh
+# says which those are.
 SEP=$'\037'
 facts_home() {
   local id=$1 home=$2 meta line task kind backend session workspace pane current verb job
@@ -105,6 +120,7 @@ facts_home() {
     done 2>/dev/null < "$meta"
     case $kind in ship | scout | secondmate) ;; *) continue ;; esac
     [ "$backend" = herdr ] && [ "$session" = "$SESSION" ] || continue
+    ! is_closed "$home" "$task" || continue
     current=$(status_current_line "$home/state/$task.status" "$kind" 2>/dev/null)
     verb=$(status_line_verb "$current")
     job=-

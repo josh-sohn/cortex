@@ -44,6 +44,8 @@ cat >"$TMP/bin/gh" <<'GH'
 # from $FAKE_GH_DIR/prs.json. A file fail-<METHOD> makes requests of that
 # method fail, with the file's text as gh's error line when it has one. An
 # executable on-<METHOD> runs once, before the next request of that method.
+# A pull request whose head is the original's branch is refused, as GitHub
+# refuses it, unless it says that maintainers may not edit that branch.
 set -u
 dir=${FAKE_GH_DIR:?}
 while ! mkdir "$dir/lock" 2>/dev/null; do sleep 0.02; done
@@ -76,7 +78,7 @@ fi
 n_calls=$(wc -l <"$dir/calls" | tr -d ' ')
 [ -z "$input" ] || cp "$input" "$dir/request-$n_calls.json"
 if [ -e "$dir/fail-$method" ]; then
-  echo '{"message":"refused by the test"}'
+  echo '{"message":"refused by the test","errors":[{"resource":"PullRequest","code":"custom","message":"a reason of its own"},"and another"]}'
   if [ -s "$dir/fail-$method" ]; then cat "$dir/fail-$method" >&2
   else echo "gh: Resource not accessible by integration (HTTP 403)" >&2; fi
   exit 1
@@ -90,6 +92,11 @@ case "$method $path" in
   "POST repos/"*/pulls)
     repo=${path#repos/}
     repo=${repo%/pulls}
+    if jq -e '.head == "example:main" and .maintainer_can_modify != false' "$input" >/dev/null; then
+      echo '{"message":"Validation Failed","errors":[{"resource":"PullRequest","field":"fork_collab","code":"invalid"}],"status":"422"}'
+      echo "gh: Validation Failed (HTTP 422)" >&2
+      exit 1
+    fi
     jq --slurpfile req "$input" --arg repo "$repo" '. + [{
         number: (length + 1), state: "open", title: $req[0].title, body: $req[0].body,
         base: {ref: $req[0].base}, head: {label: $req[0].head},
@@ -235,10 +242,10 @@ pstack_record() {
         {path: "skills/tdd/SKILL.md", blob: $tdd, local: ["nexus/quality/standard.md"]}]}'
 }
 
-# run_sync <subcommand>: runs the clone's copy of the script; leaves its
+# run_sync <subcommand> [--fresh] [--report]: runs the clone's copy of the script; leaves its
 # output in $W/<subcommand>.out and .err and its exit status in STATUS.
 run_sync() {
-  FAKE_GH_DIR=$W/gh bash "$W/clone/nexus/bin/nexus-sync.sh" "$1" >"$W/$1.out" 2>"$W/$1.err"
+  FAKE_GH_DIR=$W/gh bash "$W/clone/nexus/bin/nexus-sync.sh" "$@" >"$W/$1.out" 2>"$W/$1.err"
   STATUS=$?
 }
 
@@ -525,6 +532,27 @@ expect "firstmate still succeeds" status_is 0
 expect "both pull requests now" equal "$(open_prs)" 2
 finish simulated "one upstream failing does not stop the other, either way round"
 
+# --fresh: a home's own branch is only as new as its last update, so the
+# comparison is with the branch the Nexus repository has now.
+world fresh
+firstmate_commits 2
+gitc "$W/up-nexus" pull -q --no-rebase --no-edit "$W/firstmate.git" main 2>/dev/null
+gitc "$W/up-nexus" push -q origin HEAD:main
+before=$(state)
+run_sync firstmate --fresh
+expect "exits 0" status_is 0
+expect "what the Nexus repository already holds is nothing new" contains "$W/firstmate.out" "firstmate: nothing new"
+expect "the clone's own branch and settings are as they were" equal "$(state)" "$before"
+expect "no temporary ref left" no_temp_refs
+run_sync pstack --fresh
+expect "pstack takes it too" status_is 0
+firstmate_commits 1
+run_sync firstmate --fresh
+expect "only the commit the Nexus repository lacks is counted" contains "$W/firstmate.out" "1 new upstream commit "
+run_sync firstmate
+expect "without it the older local branch is compared" contains "$W/firstmate.out" "3 new upstream commits "
+finish "automated git, simulated GitHub" "--fresh compares with the Nexus repository's branch as it is now and leaves the clone's own branch alone"
+
 # Duplicate runs change nothing and open nothing; a later upstream change
 # updates the same pull requests.
 world duplicate
@@ -592,7 +620,7 @@ run_sync firstmate
 expect "refused pull request: exit 1" status_is 1
 expect "refused pull request: one line" one_error_line firstmate
 expect "refused pull request: names the request and GitHub's answer" contains "$W/firstmate.err" \
-  "cannot open a pull request on github.com/example/nexus: gh: Resource not accessible by integration (HTTP 403)"
+  "cannot open a pull request on github.com/example/nexus: gh: Resource not accessible by integration (HTTP 403): a reason of its own; and another"
 run_sync pstack
 expect "pstack, refused pull request: exit 1" status_is 1
 expect "pstack, refused pull request: the pushed branch is put back" contains "$W/pstack.err" "branch sync/pstack is back as it was"
@@ -793,6 +821,43 @@ expect "pstack, unwritable report: exit 1" status_is 1
 expect "pstack, unwritable report: one line" one_error_line pstack
 expect "nothing asked, nothing pushed, nothing changed" equal "$(n_calls):$(state)" "0:$before"
 finish automated "no report for nothing new, and a report that cannot be written stops the run first"
+
+# With --report, as the two workflows run it: the same report as the pull
+# request would carry, and nothing asked, pushed or changed, whether something
+# is new, nothing is, or a proposal is already waiting.
+world report-only
+for sub in firstmate pstack; do
+  NEXUS_SYNC_REPORT=$W/none.md run_sync "$sub" --report
+  expect "$sub, nothing new: exit 0" status_is 0
+  expect "$sub, nothing new: says so" contains "$W/$sub.out" "nothing new"
+done
+expect "nothing new: no report" test ! -e "$W/none.md"
+firstmate_commits 1
+pstack_change "add skill" 'mkdir -p pstack/skills/new-one && echo "# new" >pstack/skills/new-one/SKILL.md'
+before=$(state)
+for sub in firstmate pstack; do
+  NEXUS_SYNC_REPORT=$W/$sub-only.md run_sync "$sub" --report
+  expect "$sub: exit 0" status_is 0
+  expect "$sub: its line says that it only reported" contains "$W/$sub.out" "; report only, no pull request opened or changed"
+done
+expect "the result is in the line as well" contains "$W/firstmate.out" "1 new upstream commit "
+expect "and pstack's" contains "$W/pstack.out" "skills and principles 1 added, 0 removed, 0 renamed, 0 changed"
+expect "nothing asked, nothing pushed, nothing changed" equal "$(n_calls):$(state)" "0:$before"
+run_sync firstmate
+run_sync pstack
+expect "firstmate: the report is what the pull request then holds" \
+  equal "$(cat "$W/firstmate-only.md")" "$(body_of example:main)"
+expect "pstack: the report is what the proposal then holds" \
+  equal "$(cat "$W/pstack-only.md")" "$(body_of example:sync/pstack)"
+before=$(state)
+asked=$(n_calls)
+NEXUS_SYNC_REPORT=$W/pstack-again.md run_sync pstack --report --fresh
+expect "a waiting proposal: exit 0" status_is 0
+expect "a waiting proposal: named, and only reported" \
+  grep -q 'nothing new since the proposal at .*; report only, no pull request opened or changed$' "$W/pstack.out"
+expect "a waiting proposal: the same report" equal "$(cat "$W/pstack-again.md")" "$(cat "$W/pstack-only.md")"
+expect "a waiting proposal: nothing asked, pushed or changed" equal "$(n_calls):$(state)" "$asked:$before"
+finish "automated git, simulated GitHub" "--report delivers the report a pull request would hold, asks GitHub nothing and pushes nothing"
 
 world usage
 bash "$W/clone/nexus/bin/nexus-sync.sh" >/dev/null 2>&1

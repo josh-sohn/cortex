@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-from nexus_sidebar import SidebarError, replace_settings
+from nexus_settings import SettingsError, replace
 
 BIN = os.path.dirname(os.path.abspath(__file__))
 SETTINGS = os.path.join(os.path.dirname(BIN), "settings")
@@ -146,14 +146,10 @@ def herdr_text(before):
     return before + ours, None
 
 
-def part_script(part):
-    return os.path.join(BIN, "nexus-%s.sh" % part)
-
-
 def with_part(text, part):
     """The text with the lines that part's own command adds, and why not when it refuses."""
     def settings(*arguments):
-        return subprocess.run([part_script(part), "settings", *arguments], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        return subprocess.run([os.path.join(BIN, "nexus-%s.sh" % part), "settings", *arguments], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, encoding="utf-8")
 
     lines = settings()
@@ -182,13 +178,11 @@ def config_folder():
 
 
 def home_rows():
-    """(kind, name, value, what it does) for each line of home.tsv that this copy can act on."""
+    """(kind, name, value, what it does) for each line of home.tsv."""
     for line in recommended("home.tsv").splitlines():
         place, value, meaning = line.split("\t")
         kind, name = place.split("/")
-        part = name[len("nexus-"):] if name in ("nexus-sidebar", "nexus-board") else None
-        if part is None or os.path.exists(part_script(part)):
-            yield kind, name, value, meaning
+        yield kind, name, value, meaning
 
 
 def claude_environment():
@@ -238,10 +232,10 @@ class Run:
                 print("made: %s" % path)
                 self.way_back.append("rm %s" % shlex.quote(path))
             else:
-                backup = replace_settings(path, before, after)
+                backup = replace(path, before, after)
                 print("changed: %s; the file as it was is %s" % (path, backup))
                 self.way_back.append("cp %s %s" % (shlex.quote(backup), shlex.quote(path)))
-        except (OSError, SidebarError) as error:
+        except (OSError, SettingsError) as error:
             self.leave(path, str(error))
 
     def wezterm(self):
@@ -261,9 +255,8 @@ class Run:
             return
         after, *reasons = herdr_text(before)
         for part in ("sidebar", "board"):
-            if os.path.exists(part_script(part)):
-                after, reason = with_part(after, part)
-                reasons.append(reason)
+            after, reason = with_part(after, part)
+            reasons.append(reason)
         # One part that cannot go in does not keep the others out.
         for reason in filter(None, reasons):
             self.leave("a part of " + path, reason)

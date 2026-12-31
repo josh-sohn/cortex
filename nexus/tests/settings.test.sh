@@ -8,9 +8,7 @@
 # temporary. HOME is moved, the variables that could name a real settings file
 # are unset, and no --apply runs before a look has shown that every file it
 # would write is under the test's own folder: the test ends there otherwise.
-# No herdr, WezTerm or Claude Code runs. The Observatory's command is a
-# stand-in, in a copy of the scripts, so that both a copy with it and one
-# without it are tried.
+# No herdr, WezTerm or Claude Code runs.
 set -u
 
 # shellcheck source=tests/lib.sh
@@ -21,11 +19,7 @@ TMP_ROOT=$(CDPATH='' cd -P -- "$TMP_ROOT" && pwd -P)
 unset WEZTERM_CONFIG_FILE WEZTERM_CONFIG_DIR HERDR_CONFIG_PATH XDG_CONFIG_HOME CLAUDE_CONFIG_DIR FM_HOME
 export HOME=$TMP_ROOT/nobody
 
-COPY=$TMP_ROOT/copy
-mkdir -p "$COPY/nexus"
-cp -R "$ROOT/nexus/bin" "$ROOT/nexus/settings" "$COPY/nexus/"
-rm -f "$COPY/nexus/bin/nexus-board.sh"
-COMMAND=$COPY/nexus/bin/nexus-settings.sh
+COMMAND=$ROOT/nexus/bin/nexus-settings.sh
 
 # world <name>: a person's folder and a home, both empty; sets PERSON, HOME_DIR,
 # WEZTERM and HERDR.
@@ -111,7 +105,8 @@ test_a_new_computer() {
   assert_equals protoss "$(cat "$HOME_DIR/config/nexus-theme")" "the theme"
   assert_equals off "$(cat "$HOME_DIR/config/herdr-presentation-spaces")" "tasks in tabs"
   assert_present "$HOME_DIR/config/nexus-sidebar" "the switch of the sidebar"
-  assert_absent "$HOME_DIR/config/nexus-board" "the switch of an Observatory this copy does not have"
+  assert_present "$HOME_DIR/config/nexus-board" "the switch of the Observatory"
+  assert_contains "$(cat "$HERDR")" "FM_HOME=$HOME_DIR " "herdr's file, with the keys of the Observatory for this home"
   before=$(everything)
   settings --apply > "$TMP_ROOT/again" || fail "a second --apply: exit $?"
   assert_equals "$before" "$(everything)" "the files after a second --apply"
@@ -158,12 +153,12 @@ test_an_older_block_is_renewed_in_place() {
   cp "$WEZTERM" "$WORLD/wezterm"
   cp "$HERDR" "$WORLD/herdr"
   for path in "$WEZTERM" "$HERDR"; do
-    sed 's/#0b0f1a/#000000/; s/nexus_working/nexus_older/' "$path" > "$WORLD/new" && cat "$WORLD/new" > "$path"
+    sed 's/#0b0f1a/#000000/; s/nexus_working/nexus_older/; s/the Observatory/the board/' "$path" > "$WORLD/new" && cat "$WORLD/new" > "$path"
   done
   settings --apply > /dev/null || fail "exit $?"
   cmp -s "$WORLD/wezterm" "$WEZTERM" || fail "WezTerm's block was not renewed in place"
   cmp -s "$WORLD/herdr" "$HERDR" || fail "herdr's blocks were not renewed in place"
-  pass "a block of an earlier version is renewed where it stands, the sidebar's too"
+  pass "a block of an earlier version is renewed where it stands, and so are the sidebar's and the Observatory's"
 }
 
 # left_alone <case> <file> <reason>: an --apply says so, exits 1 and leaves the
@@ -256,31 +251,6 @@ test_the_files_the_programs_read() {
   pass "it changes the file each program reads, wherever a variable or an older place puts it"
 }
 
-test_a_copy_with_the_observatory() {
-  local said
-  world observatory
-  files
-  cat > "$COPY/nexus/bin/nexus-board.sh" <<'SH'
-#!/bin/sh
-lines='# >>> board
-[[keys.command]]
-# <<< board'
-[ "$1" = settings ] || exit 2
-case ${2:-} in
-  '') printf '%s\n' "$lines" ;;
-  --apply) printf '\n%s\n' "$lines" >> "$3" ;;
-esac
-SH
-  chmod +x "$COPY/nexus/bin/nexus-board.sh"
-  said=$(settings --apply) || fail "exit $?: $said"
-  settings --apply > /dev/null || fail "a second --apply: exit $?"
-  assert_equals 1 "$(grep -c '^\[\[keys.command\]\]' "$HERDR")" "the lines of the Observatory"
-  valid_toml "$HERDR"
-  assert_present "$HOME_DIR/config/nexus-board" "the switch of the Observatory"
-  rm -f "$COPY/nexus/bin/nexus-board.sh"
-  pass "in a copy that has the Observatory, its own command adds its keys, once, and its switch is made"
-}
-
 test_refusals() {
   local before said
   world mate
@@ -306,5 +276,4 @@ test_files_it_does_not_understand
 test_herdr_settings_of_the_person
 test_what_is_left_to_do_by_hand
 test_the_files_the_programs_read
-test_a_copy_with_the_observatory
 test_refusals

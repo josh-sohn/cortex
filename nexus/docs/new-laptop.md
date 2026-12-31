@@ -38,7 +38,7 @@ nexus/bin/nexus settings recommended --apply
 7. By hand: in herdr, go to the folder of the clone and start the primary with `nexus/bin/nexus`.
    Within 30 seconds the sidebar shows the Nexus.
 8. By hand: drag the line above herdr's lower list, `agents`, up to `probes`, once.
-9. Compare: the window is dark blue and nothing behind it shows through, the sidebar has the picture of the Nexus above the name `nexus`, and the line under the prompt starts with `◈ NEXUS`.
+9. Compare: the window is dark blue and nothing behind it shows through, the sidebar has the picture of the Nexus above the name `nexus`, the line under the prompt starts with `◈ NEXUS`, and the left option key with `a` opens the Observatory.
 
 ## What the command changes
 
@@ -47,7 +47,7 @@ The recommended values are three files, and each says what its lines are for:
 | File | Goes to |
 | --- | --- |
 | [`settings/wezterm.lua`](../settings/wezterm.lua) | A marked block in WezTerm's file, before its last line, `return config` |
-| [`settings/herdr.toml`](../settings/herdr.toml) | A marked block at the end of herdr's file, followed by the lines of [the sidebar](second-mates.md#the-sidebar) |
+| [`settings/herdr.toml`](../settings/herdr.toml) | A marked block at the end of herdr's file, followed by the lines of [the sidebar](second-mates.md#the-sidebar) and the keys of [the Observatory](second-mates.md#the-observatory) |
 | [`settings/home.tsv`](../settings/home.tsv) | The switches in the home's `config/` folder, which [configuration](configuration.md#files-in-a-homes-config-folder) describes, and the one value to set by hand |
 
 - A file that is there is copied first, and a file that is a link stays one.

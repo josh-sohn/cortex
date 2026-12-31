@@ -955,6 +955,10 @@ cmd_list() {
   done
 }
 
+# nexus:IP9 - with Nexus's switch on, a finished lane's window is closed too, and more lanes count as finished.
+# shellcheck source=/dev/null
+[ ! -f "$SCRIPT_DIR/../nexus/bin/nexus-close-finished-lib.sh" ] || { . "$SCRIPT_DIR/../nexus/bin/nexus-close-finished-lib.sh" && nexus_close_park "$@"; }
+
 case "${1:-}" in
   idle-check) shift; agent_idle "${1:?}" ;;
   -h|--help) usage ;;

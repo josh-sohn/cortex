@@ -14,7 +14,7 @@
 # What is recommended stands in nexus/settings/: wezterm.lua for WezTerm,
 # herdr.toml for herdr, and home.tsv for the switches of the home, each with
 # what it does. herdr's file also gets the lines of `nexus sidebar settings`
-# and, in a copy that has it, `nexus board settings`.
+# and `nexus board settings`.
 #
 # The files changed are the ones the programs read: WEZTERM_CONFIG_FILE,
 # ~/.wezterm.lua or ~/.config/wezterm/wezterm.lua; HERDR_CONFIG_PATH or

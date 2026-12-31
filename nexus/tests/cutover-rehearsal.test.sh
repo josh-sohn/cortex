@@ -921,6 +921,27 @@ test_activation_switches_home_by_home() {
   finish "activation step 6: the dry run creates nothing, apply creates the empty files of one home and prints each way back, a second apply changes nothing, and the pair is judged by the code the home runs"
 }
 
+test_activation_daily_updates() {
+  local primary before
+  on_page activation
+  primary=$(primary_of main)
+  before=$(snapshot_installation main)
+  step main daily-updates-on
+  expect "on: exit $RC" [ "$RC" -eq 0 ]
+  expect "it adds the switch, the check and its registration, and nothing else" \
+    [ "$(changed_paths "$before" "$(snapshot_installation main)")" = \
+      $'primary config/nexus-daily-updates\nprimary state/nexus-daily.check-trust\nprimary state/nexus-daily.check.sh' ]
+  step main check
+  expect "the check after the step: exit $RC" [ "$RC" -eq 0 ]
+  expect "the status report says this home checks" line_has "$OUT" "firstmate schedule: " "on: this home checks it"
+  step_in "$primary" daily-updates-on "FM_HOME=$(mate_home main linked)"
+  expect "a second mate's home is refused (exit $RC)" [ "$RC" -eq 1 ]
+  step main daily-updates-off
+  expect "off: exit $RC" [ "$RC" -eq 0 ]
+  expect "off leaves every home as it was" [ -z "$(changed_paths "$before" "$(snapshot_installation main)")" ]
+  finish "activation step 9: the daily updates go on in the primary alone, by a switch and a registered check, and off leaves the home as it was"
+}
+
 test_activation_touches_nothing_else_and_can_be_undone() {
   local after id home
   on_page activation
@@ -1102,6 +1123,30 @@ test_the_sidebar_is_switched_on_and_off() {
   rm -f "$home/config/herdr-presentation-spaces"
   sidebar_stand_in_stop
   finish "the page's two blocks switch the sidebar on and off again: its windows come and go, and herdr's settings are as they were"
+}
+
+test_the_board_is_switched_on_and_off() {
+  local stand_in=$WORLD/board home settings with
+  on_page second-mates
+  home=$(primary_of main)
+  settings=$stand_in/config.toml
+  mkdir -p "$stand_in/bin"
+  printf '#!/bin/sh\necho "$*" >> "%s/calls"\n' "$stand_in" > "$stand_in/bin/herdr"
+  chmod +x "$stand_in/bin/herdr"
+  printf '[ui]\nsidebar_width = 44\n' > "$settings"
+  cp "$settings" "$settings.before"
+  with=("HERDR_SETTINGS=$settings" "PATH=$stand_in/bin:$PATH")
+  step main board-on "${with[@]}"
+  expect "on: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "herdr's settings have the keys, for this home" grep -q "^command = .*FM_HOME=$home .*nexus-board.sh" "$settings"
+  expect "the switch is there" [ -e "$home/config/nexus-board" ]
+  step main board-off "${with[@]}"
+  expect "off: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "the switch is gone" absent "$home/config/nexus-board"
+  expect "herdr's settings are as they were" cmp -s "$settings.before" "$settings"
+  expect "herdr read its settings each time and was asked nothing else" \
+    [ "$(cat "$stand_in/calls")" = "$(printf 'server reload-config\nserver reload-config')" ]
+  finish "the page's two blocks switch the Observatory on and off again, and herdr's settings are as they were"
 }
 
 test_a_new_laptop_gets_the_recommended_settings() {
@@ -1661,11 +1706,17 @@ test_activation_starts_from_a_clone() {
     [ "$(publication_target "$fresh")" = "path:$WORLD/nexus.git" ]
   git -C "$fresh" remote remove upstream
 
+  step_in "$WORLD" clone-watch-list "FM_HOME=$fresh" "CLONE_DIR=$fresh"
+  expect "the list of watched tools: exit $RC" [ "$RC" -eq 0 ]
+  expect "it watches this folder" \
+    [ "$(jq -r '.tools[] | select(.name == "nexus") | .git.repo' "$fresh/config/watched-tools.json")" = "$fresh" ]
+  expect "and the watcher will read it" [ -f "$fresh/state/tool-updates.check-trust" ]
+
   step_in "$WORLD" clone-check "FM_HOME=$fresh" "CLONE_DIR=$fresh"
   expect "after them the doctor passes (exit $RC)" [ "$RC" -eq 0 ]
   expect "every line of it" line_has "$OUT" "summary: " " 0 failed, 0 skipped"
   expect "its lines name origin" line_has "$OUT" "pass address: " "remote origin"
-  finish "activation from a clone of the Nexus repository: the clone brings no private folder, the doctor passes in it before and after the page's two settings, and with them a publishing task goes to Nexus and not to the original"
+  finish "activation from a clone of the Nexus repository: the clone brings no private folder, the doctor passes in it before and after the page's two settings, with them a publishing task goes to Nexus and not to the original, and the page's list of watched tools leaves the doctor nothing to skip"
 }
 
 publication_target() {  # <repository>: where a task that publishes from it goes
@@ -1843,12 +1894,14 @@ test_activation_launcher_link
 test_activation_private_layer_home_by_home
 test_activation_quality_mode_home_by_home
 test_activation_switches_home_by_home
+test_activation_daily_updates
 test_activation_touches_nothing_else_and_can_be_undone
 test_second_mate_homes_are_checked_and_a_lagging_one_catches_up
 test_second_mate_home_that_diverged_keeps_its_commits
 test_second_mate_home_with_an_uncommitted_edit_is_left_alone
 test_the_homes_workspaces_get_the_names_herdr_shows
 test_the_sidebar_is_switched_on_and_off
+test_the_board_is_switched_on_and_off
 test_a_new_laptop_gets_the_recommended_settings
 rehearsal_build_review
 test_a_new_part_is_held_to_its_lines_by_the_registry_tests

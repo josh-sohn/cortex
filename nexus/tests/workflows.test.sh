@@ -104,27 +104,7 @@ contains() { grep -qF -- "$2" "$1"; }  # <file> <text>
 lacks() { ! grep -qF -- "$2" "$1"; }  # <file> <text>
 has_text() { case $1 in *"$2"*) return 0 ;; esac; return 1; }  # <string> <text>
 line_of() { grep -n -F -e "$2" "$1" | head -n 1 | cut -d: -f1; }  # <file> <text>: the number of its first line holding the text
-line_holds() {  # <file> <text>...: one line of the file holds every text
-  local file=$1 line text found
-  shift
-  while IFS= read -r line; do
-    found=1
-    for text in "$@"; do
-      case $line in *"$text"*) ;; *) found=0 ;; esac
-    done
-    [ "$found" -eq 0 ] || return 0
-  done <"$file"
-  return 1
-}
 is_true() { jq -e "${@:2}" "$1" >/dev/null 2>&1; }  # <doc> <jq options and filter...>
-
-none_contains() {  # <text> <file>...
-  local text=$1 file
-  shift
-  for file in "$@"; do
-    [ ! -e "$file" ] || ! grep -qF -- "$text" "$file" || return 1
-  done
-}
 
 # --- reading a workflow ---------------------------------------------------------
 
@@ -432,9 +412,9 @@ finish "static inspection" "the two sync workflows share no concurrency group, n
 PERMISSIONS='(.permissions) as $top | .jobs | map_values(.permissions // $top)'
 
 expect "nexus-sync-firstmate.yml" equal "$(jq -cS "$PERMISSIONS" "$FM")" \
-  '{"sync":{"contents":"read","pull-requests":"write"}}'
+  '{"sync":{"contents":"read"}}'
 expect "nexus-sync-pstack.yml" equal "$(jq -cS "$PERMISSIONS" "$PS")" \
-  '{"sync":{"contents":"write","pull-requests":"write"}}'
+  '{"sync":{"contents":"read"}}'
 expect "nexus-ci.yml" equal "$(jq -cS "$PERMISSIONS" "$CIJ")" \
   '{"lint":{"contents":"read"},"publish-check":{"contents":"read"},"tests":{"contents":"read"}}'
 for name in "${NAMES[@]}"; do
@@ -484,7 +464,7 @@ for name in "${NAMES[@]}"; do
       | all(.jobs[]; ((.permissions // \$top) | type == \"object\" and .contents == \"write\") as \$pushes
         | all($CHECKOUTS; .with.\"persist-credentials\" == \$pushes))"
 done
-finish "static inspection" "only the job that pushes keeps the built-in token in git's configuration"
+finish "static inspection" "no job keeps the built-in token in git's configuration, since none may push"
 
 # actionlint checks an action's inputs only when the reference is a version
 # tag it knows. Pinned to a commit, a misspelled input passes it unnoticed and
@@ -597,7 +577,7 @@ sync_sandbox() {  # a sandbox with a recording sync script and recording network
   recorder "$S" git gh curl wget
 }
 
-# --- a job that can write ----------------------------------------------------------
+# --- the sync jobs ------------------------------------------------------------------
 
 # shellcheck disable=SC2016 # A jq program: jq expands these, not the shell.
 WRITERS='(.permissions) as $top | [.jobs | to_entries[]
@@ -605,9 +585,9 @@ WRITERS='(.permissions) as $top | [.jobs | to_entries[]
       | (type == "string" and . != "read-all") or (type == "object" and any(.[]; . == "write")))
   | .key]'
 
-expect "the firstmate job can write" equal "$(jq -c "$WRITERS" "$FM")" '["sync"]'
-expect "the pstack job can write" equal "$(jq -c "$WRITERS" "$PS")" '["sync"]'
-expect "no Nexus CI job can write" equal "$(jq -c "$WRITERS" "$CIJ")" '[]'
+for name in "${NAMES[@]}"; do
+  expect "$name: no job can write" equal "$(jq -c "$WRITERS" "$TMP/$name.json")" '[]'
+done
 for name in firstmate pstack; do
   doc=$TMP/$name.json
   # Only this repository's own schedule and its own collaborators start the
@@ -643,66 +623,52 @@ for name in firstmate pstack; do
   expect "$name: the guard says which branch to use" contains "$S/step.out" \
     "::error title=Nexus sync refused::Start this workflow from main, not from sync/pstack"
 
+  expect "$name: the sync step is given no token" equal \
+    "$(jq -c '.jobs.sync.steps[] | select(.id == "sync") | .env' "$doc")" "{\"SYNC_UPSTREAM\":\"$name\"}"
   sync_sandbox
-  CONTEXT=(github.token=test-token)
+  CONTEXT=()
   run_step "$doc" sync sync "$S" "STUB_OUT=nexus-sync $name: nothing new"
-  expect "$name: the sync step ran the sync script once, for its own upstream" equal "$(calls "$S/script-calls")" "$name"
+  expect "$name: the sync step ran the sync script once, for its own upstream, to report only" \
+    equal "$(calls "$S/script-calls")" "$name --report"
   expect "$name: the sync step itself ran no git, gh, curl or wget" equal "$(calls "$S/tool-calls")" ""
-  expect "$name: the token is in no output" none_contains test-token "$S/step.out" "$S/step.err" "$S/summary.md"
 done
-finish "static inspection, simulated" "a job that can write starts only on schedule or by hand, checks out only this repository at its default branch, and runs only the sync script"
+finish "static inspection, simulated" "a sync job can write nothing, starts only on schedule or by hand, checks out only this repository at its default branch, and runs only the sync script, to report only"
 
 # --- what a sync run reports ---------------------------------------------------------
 
+report_text='## A computed report'
 for name in firstmate pstack; do
   doc=$TMP/$name.json
-  CONTEXT=(github.token=test-token)
+  CONTEXT=()
 
   sync_sandbox
-  line="nexus-sync $name: 3 new upstream commits 0123456789ab..ba9876543210, merges cleanly, ready once its checks pass; sync pull request https://github.com/example/nexus/pull/7 opened"
-  run_step "$doc" sync sync "$S" "STUB_OUT=$line"
+  line="nexus-sync $name: 3 new upstream commits 0123456789ab..ba9876543210, merges cleanly, ready once its checks pass; report only, no pull request opened or changed"
+  run_step "$doc" sync sync "$S" "STUB_OUT=$line" "STUB_REPORT=$report_text"
   expect "$name, done: exit 0" status_is 0
   expect "$name, done: the result is in the log" contains "$S/step.out" "$line"
   expect "$name, done: the result is in the job summary" contains "$S/summary.md" "$line"
   expect "$name, done: no error is raised" lacks "$S/step.out" "::error"
-
-  # The first of the three untested GitHub behaviors, as the script reports it.
-  sync_sandbox
-  line="nexus-sync $name: cannot open a pull request on github.com/example/nexus: gh: Resource not accessible by integration (HTTP 403)"
-  run_step "$doc" sync sync "$S" "STUB_ERR=$line" STUB_STATUS=1
-  expect "$name, refused request: exit 1" status_is 1
-  expect "$name, refused request: the script's line is the error, with where to look" contains "$S/step.out" \
-    "::error title=Nexus sync $name failed::$line See nexus/docs/workflows.md, \"When a run fails\"."
-  expect "$name, refused request: the line is in the log" contains "$S/step.err" "$line"
-  expect "$name, refused request: the line is in the job summary" contains "$S/summary.md" "$line"
-  expect "$name, refused request: the summary says where to look" contains "$S/summary.md" \
-    'nexus/docs/workflows.md, "When a run fails"'
-  expect "$name, refused request: the script ran once and was not retried" equal "$(calls "$S/script-calls")" "$name"
-
-  # The report file: named for the script, and in the summary only when the
-  # script failed after writing it.
-  report_text='## A computed report'
-  expect "$name, refused request: the script was given a report file in the runner's temporary folder" \
+  expect "$name, done: the script was given a report file in the runner's temporary folder" \
     grep -q "^$S/runner-temp/." "$S/script-report"
-  expect "$name, refused request: no report written, none in the summary" lacks "$S/summary.md" "The report the run computed"
-
-  sync_sandbox
-  line="nexus-sync $name: cannot open a pull request on github.com/example/nexus: gh: refused (HTTP 403)"
-  run_step "$doc" sync sync "$S" "STUB_ERR=$line" STUB_STATUS=1 "STUB_REPORT=$report_text"
-  expect "$name, refused after the report: exit 1" status_is 1
-  expect "$name, refused after the report: the error is still the script's line" contains "$S/step.out" \
-    "::error title=Nexus sync $name failed::$line"
-  expect "$name, refused after the report: the report is in the job summary" contains "$S/summary.md" "$report_text"
-  expect "$name, refused after the report: after the failure line" \
+  expect "$name, done: the report is in the job summary" contains "$S/summary.md" "$report_text"
+  expect "$name, done: after the result" \
     [ "$(line_of "$S/summary.md" "$report_text")" -gt "$(line_of "$S/summary.md" "$line")" ]
-  expect "$name, refused after the report: the report is not in the log" lacks "$S/step.out" "$report_text"
+  expect "$name, done: with how to get the pull request" contains "$S/summary.md" "\`nexus sync $name\` run by a person"
+  expect "$name, done: the report is not in the log" lacks "$S/step.out" "$report_text"
 
   sync_sandbox
-  line="nexus-sync $name: 1 new upstream commit; sync pull request https://github.com/example/nexus/pull/7 opened"
-  run_step "$doc" sync sync "$S" "STUB_OUT=$line" "STUB_REPORT=$report_text"
-  expect "$name, done with a report: exit 0" status_is 0
-  expect "$name, done with a report: the summary holds the result" contains "$S/summary.md" "$line"
-  expect "$name, done with a report: and not the report, which the pull request holds" lacks "$S/summary.md" "$report_text"
+  line="nexus-sync $name: cannot fetch branch main of github.com/example/firstmate: Could not resolve host: github.com"
+  run_step "$doc" sync sync "$S" "STUB_ERR=$line" STUB_STATUS=1
+  expect "$name, failed run: exit 1" status_is 1
+  expect "$name, failed run: the script's line is the error, with where to look" contains "$S/step.out" \
+    "::error title=Nexus sync $name failed::$line See nexus/docs/workflows.md, \"When a run fails\"."
+  expect "$name, failed run: the line is in the log" contains "$S/step.err" "$line"
+  expect "$name, failed run: the line is in the job summary" contains "$S/summary.md" "$line"
+  expect "$name, failed run: the summary says where to look" contains "$S/summary.md" \
+    'nexus/docs/workflows.md, "When a run fails"'
+  expect "$name, failed run: the script ran once and was not retried" equal "$(calls "$S/script-calls")" "$name --report"
+
+  expect "$name, failed run: no report written, none in the summary" lacks "$S/summary.md" "The report, which"
 
   sync_sandbox
   run_step "$doc" sync sync "$S" "STUB_ERR=nexus-sync: unknown subcommand" STUB_STATUS=2
@@ -751,10 +717,10 @@ for name in firstmate pstack; do
     jq --arg r "$spelling" '.nexus.repository = $r' "$S/nexus/provenance/firstmate.json" >"$S/record.json"
     mv "$S/record.json" "$S/nexus/provenance/firstmate.json"
     run_step "$doc" sync sync "$S" "STUB_OUT=nexus-sync $name: nothing new"
-    expect "$name: the record may spell this repository $spelling" equal "$STATUS:$(calls "$S/script-calls")" "0:$name"
+    expect "$name: the record may spell this repository $spelling" equal "$STATUS:$(calls "$S/script-calls")" "0:$name --report"
   done
 done
-finish simulated "a sync step puts the script's result in the job summary, fails with the script's one line and exit status, adds the report the script computed before failing, and acts only in the repository the record names"
+finish simulated "a sync step puts the script's result and its report in the job summary, fails with the script's one line and exit status, and acts only in the repository the record names"
 
 # --- the firstmate step with the real sync script ----------------------------------------
 
@@ -764,8 +730,8 @@ finish simulated "a sync step puts the script's result in the job summary, fails
 # Nexus repository, against
 # another that plays the original. Git reaches the original through a
 # url.<base>.insteadOf rewrite of the address the record names, and
-# GIT_ALLOW_PROTOCOL=file stops anything else. gh is a stand-in for GitHub that
-# lists no pull request and accepts or refuses the request to open one.
+# GIT_ALLOW_PROTOCOL=file stops anything else. gh is a stand-in that records a
+# call and fails it, because a run that only reports asks GitHub nothing.
 
 rgit() {  # <dir> <git-args...>: git with a fixed test identity
   git -C "$1" -c user.name=Test -c user.email=test@example.invalid "${@:2}"
@@ -813,20 +779,8 @@ real_world() {
   cat >"$S/bin/gh" <<'GH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$SANDBOX/gh-calls"
-case " $* " in
-  *" --method GET repos/example/nexus/pulls "*) echo '[]' ;;
-  *" --method POST repos/example/nexus/pulls "*)
-    if [ -n "${FAKE_GH_REFUSES:-}" ]; then
-      echo "gh: Resource not accessible by integration (HTTP 403)" >&2
-      exit 1
-    fi
-    echo '{"number": 1, "html_url": "https://github.com/example/nexus/pull/1"}'
-    ;;
-  *)
-    echo "fake gh: unexpected request: $*" >&2
-    exit 1
-    ;;
-esac
+echo "stand-in gh: no request is expected: $*" >&2
+exit 1
 GH
   chmod +x "$S/bin/gh"
   REAL_ENV=(GIT_ALLOW_PROTOCOL=file GIT_CONFIG_COUNT=1
@@ -841,47 +795,20 @@ real_state() {  # everything a run could change: the checkout's refs, HEAD and t
   git -C "$NEXUS_GIT" for-each-ref
 }
 
-CONTEXT=(github.token=test-token)
+CONTEXT=()
 
-# The script's lines are its own; the step owns where they go. So these
-# assertions match the script's line by its prefix, "nexus-sync firstmate: ",
-# and by what the stand-ins put in it: the pull request's address and
-# GitHub's reason.
 real_world 2
 before=$(real_state)
 run_step "$FM" sync sync "$S" "${REAL_ENV[@]}"
-expect "new commits, request accepted: exit 0" status_is 0
-expect "new commits, request accepted: the summary holds the script's result line, with the pull request's address" \
-  grep -q '^nexus-sync firstmate: .*https://github.com/example/nexus/pull/1' "$S/summary.md"
-expect "new commits, request accepted: GitHub was asked for the list, then to open one" \
-  equal "$(wc -l <"$S/gh-calls" | tr -d ' ')" 2
-# A call line names the request file, which the script makes in the temporary
-# folder this run was given, so that folder's path is taken out before the
-# lines are searched: a word in its name is not a word of the call.
-GIVEN_TMP=${TMPDIR:-/tmp}
-GH_CALLS=$(cat "$S/gh-calls")
-GH_CALLS=${GH_CALLS//"$GIVEN_TMP"/<tmp>}
-expect "new commits, request accepted: the pull request is asked of the Nexus repository only" \
-  equal "$(grep -c -v 'repos/example/nexus/pulls' <<<"$GH_CALLS" || true)" 0
-expect "new commits, request accepted: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
-expect "new commits, request accepted: the report is in the pull request, not the summary" \
-  lacks "$S/summary.md" "<!-- nexus-sync firstmate "
-
-# What the first untested GitHub behavior looks like if it fails.
-real_world 2
-before=$(real_state)
-run_step "$FM" sync sync "$S" "${REAL_ENV[@]}" FAKE_GH_REFUSES=1
-expect "request refused: exit 1" status_is 1
-expect "request refused: the script's own line is the error, with GitHub's reason and where to look" \
-  line_holds "$S/step.out" '::error title=Nexus sync firstmate failed::nexus-sync firstmate: ' \
-  'Resource not accessible by integration (HTTP 403)' ' See nexus/docs/workflows.md, "When a run fails".'
-expect "request refused: the same line is in the job summary" \
-  grep -q '^nexus-sync firstmate: .*Resource not accessible by integration (HTTP 403)' "$S/summary.md"
-expect "request refused: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
+expect "new commits: exit 0" status_is 0
+expect "new commits: the summary holds the script's result line, which says that it only reported" \
+  grep -q '^nexus-sync firstmate: 2 new upstream commits .*; report only, no pull request opened or changed$' "$S/summary.md"
+expect "new commits: GitHub is not asked anything" test ! -e "$S/gh-calls"
+expect "new commits: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
 # The report's stable lines, as nexus/docs/sync.md states them.
-expect "request refused: the whole report the script computed is in the job summary" \
+expect "new commits: the whole report is in the job summary" \
   grep -q '^<!-- nexus-sync firstmate [0-9a-f]\{40\} -->$' "$S/summary.md"
-expect "request refused: with its merge result" grep -q '^- Merge: clean\.$' "$S/summary.md"
+expect "new commits: with its merge result" grep -q '^- Merge: clean\.$' "$S/summary.md"
 
 real_world 0
 run_step "$FM" sync sync "$S" "${REAL_ENV[@]}"
@@ -900,7 +827,7 @@ expect "original unreachable: the error names the original the script could not 
 expect "original unreachable: GitHub is not asked anything" test ! -e "$S/gh-calls"
 expect "original unreachable: no ref, branch or tracked file changed" equal "$(real_state)" "$before"
 expect "original unreachable: no report, since none was computed" lacks "$S/summary.md" "<!-- nexus-sync"
-finish "simulated: real script and git, stand-in GitHub" "the firstmate step with the real sync script: an accepted, a refused and an unneeded request, and an unreachable original, each end with a clear line and nothing changed, and the refused one leaves its whole report in the summary"
+finish "simulated: real script and git" "the firstmate step with the real sync script: new commits leave the whole report in the summary, and with nothing new or an unreachable original it ends with a clear line; none asks GitHub anything or changes anything"
 
 # --- Nexus CI -----------------------------------------------------------------------
 

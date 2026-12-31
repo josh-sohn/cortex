@@ -1,0 +1,1 @@
+bin/fm-park.sh	nexus:IP9	Hook that loads nexus/bin/nexus-close-finished-lib.sh, which is active only while the primary's home has config/nexus-close-finished: a tick then also closes the herdr window of every finished lane, a resume opens one of the lane's own again, and a merged lane goes to the guarded cleanup	nexus/tests/close-finished.test.sh

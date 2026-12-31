@@ -63,6 +63,33 @@ What it cannot show is the size and content of a real home, or a live session.
 Every name a second mate depends on also keeps its form; [compatibility](compatibility.md) lists them.
 What herdr shows for its workspace is the one that changes, and only as the next section says.
 
+## The windows of finished workers
+
+With `config/nexus-close-finished` in the primary's home, herdr holds a window only for a worker that has something to do.
+Every home on this machine follows that one file, the second mates' through the record that names their primary, and looks at its own ship tasks every five minutes:
+
+| The lane | What happens |
+| --- | --- |
+| Its pull request is merged | The ordinary cleanup, never forced; a refusal is reported and the lane stays |
+| Its pull request waits for a review or the merge, is held as a draft, or was closed | The agent is stopped and the window closes |
+| It has no pull request and the backlog holds its item | The same |
+| Anything else | It keeps its window |
+
+- A window stays while its worker is in a turn, waits for a job of its own or until a time it named, or has an unread instruction or an open question.
+  It also stays while somebody looks at it, and when a check fails, a conflict or a review thread is open, or something cannot be read.
+- The branch, the local copy, the task's record and the pull request stay.
+  A window closes only over a clean copy whose commit is the pull request's, or on a remote branch when there is none.
+- A closed lane opens again by itself, in a window of its own under its home, on review activity, a failing check, a conflict, or an instruction sent with `bin/fm-send.sh` as to any worker.
+  A fresh agent starts there with the lane's instructions and a note that says what brought it back.
+- [The sidebar](#the-sidebar) leaves out a closed lane, in the list and in the counts, until it is open again.
+- A base branch that moves on brings a conflict to a draft sooner or later, and each conflict starts a worker.
+
+Look first, in any home: `bin/fm-park.sh would-close` changes nothing and says for each lane what would happen and why.
+Then update every home, as above, and switch it on in the primary's home with `touch config/nexus-close-finished`, and off with `rm config/nexus-close-finished`.
+`bin/fm-park.sh park <task>` closes one lane at once, also one without a pull request that the backlog does not hold, and `bin/fm-park.sh list` shows the closed ones.
+[The library's header](../bin/nexus-close-finished-lib.sh) owns the rules.
+Workers on another backend than herdr, scouts and second mates are left alone.
+
 ## The names herdr shows
 
 On herdr each home's sessions stand in a workspace of their own, a task's own workspace stands under its home's, and Nexus gives them its own names:
@@ -213,6 +240,59 @@ Tasks that still run stay in the window of the probes, which is then named `old 
 - The rows cannot tell whether a sync has run, so with the rows in place and nothing reported yet, the lines of the homes are empty and the lower list has none.
   After a restart of herdr that lasts until the primary is started again.
 - The rows and Firstmate's own [project groups](../../docs/herdr-backend.md#project-groups) are two uses of one place: choose one.
+
+## The Observatory
+
+With `config/nexus-board` in the primary's home, the prefix and then `a`, or `alt+a` alone, open the Observatory, a board over the chat, and escape gives the chat back as it was:
+
+| Column | Holds |
+| --- | --- |
+| Gateway, next | Tasks that are free to start, or wait for another task or a date; the parked ones are counted, and `p` lists them |
+| Warping In, working | Every probe and observer at work, and for how long |
+| Hierarch, needs you | The [open cards](launcher.md#the-cards-and-the-four-columns), oldest first |
+| Khala, awaiting merge | Finished pull requests, and what each waits for |
+
+- The arrows or `h` `j` `k` `l` move, enter opens a card with its background, a number or the arrows choose an option, and enter sends the answer.
+  The mouse does the same.
+- `n` takes a new task in one line, with the home it goes to; tab shows one home after the other; `?` lists every key.
+- `a` acknowledges a card that came from a message.
+  Any other card needs an answer.
+- A column longer than the window scrolls with the chosen card and says how many more there are.
+
+The Observatory only talks to the primary.
+An answer, a new task or a "start now" is one line typed into the primary's chat, starting with `Observatory:`, and the primary acts on it as on anything its owner writes; [its header](../bin/nexus_board.py) lists the forms.
+The card stays, marked with the answer, until the primary closes it.
+
+- A line goes only into the pane in which the holder of the home's session lock runs, and only into an empty prompt.
+  While the prompt holds unsent text, the Observatory says so and keeps the answer; it is there again at the next opening, until it is sent or dropped with escape.
+- An answer to a card with a drafted text names that exact text by the start of its SHA-256, so a draft that changed afterwards can be told apart.
+- It reads the records again every ten seconds while it is open, and nothing of it runs while it is closed.
+- In a window lower than 40 rows the pictures of the header make room for the cards, and a narrow one shows fewer columns at a time.
+
+Switch it on in the primary's home, with `HERDR_SETTINGS` set as for [the sidebar](#the-sidebar):
+
+<!-- rehearsed: board-on -->
+```sh
+nexus/bin/nexus board settings --apply "$HERDR_SETTINGS"
+touch config/nexus-board
+herdr server reload-config
+```
+
+The first command copies the file before it adds the two keys, and refuses a file that uses one of them already.
+On a Mac, `alt` is the option key, and the terminal has to pass it on as alt.
+To take a newer version of the keys into the file, run the command with `--remove` and then with `--apply`.
+
+Switch it off in the same home:
+
+<!-- rehearsed: board-off -->
+```sh
+rm config/nexus-board
+nexus/bin/nexus board settings --remove "$HERDR_SETTINGS"
+herdr server reload-config
+rm -f state/nexus-board.json
+```
+
+herdr writes the word `popup` in the frame and leaves the sidebar beside the Observatory; it has no setting for either.
 
 ## Check each home
 
