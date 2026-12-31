@@ -28,16 +28,16 @@
 #     (DIRECT below).
 #   - a program that opens a session on another machine or copies to one
 #     (REMOTE below).
-# Four files are admitted more. The two halves of the fleet view get one thing
+# Three files are admitted more. The two halves of the fleet view get one thing
 # each, by their own path and nothing wider (FLEET_GATE and
 # FLEET_CALLER below): the gate may run three of upstream's read-only views,
 # each with exactly the one argument listed for it, and the caller may run
 # ssh. A third, the library that closes finished workers' windows (CLOSER
 # below), may run three of upstream's commands, one of which starts a worker
-# again that Firstmate had launched. A fourth, the message checks' command,
-# may put its own check on the watcher and take it off, with the two upstream
-# commands for that and exactly its own name (MESSAGES below). All four stay
-# held to every other rule, and so does every other file.
+# again that Firstmate had launched. All three stay held to every other rule,
+# and so does every other file.
+# One is held to more: the message checks' command may use the two of
+# UPSTREAM_COMMANDS for its own check alone (MESSAGES below).
 # A command is found wherever the shell would run one: in a substitution, a
 # pipeline, a subshell, a condition, a loop, a case branch, a function body,
 # by path, as the default of ${NAME:-default}, and behind a command that runs
