@@ -18,6 +18,12 @@ To turn it off, delete that file, and from the next sweep the check behaves exac
 Without that file, or in a copy without `nexus/bin/nexus-update-notice-lib.sh`, the check behaves exactly as Firstmate's.
 The flag is not passed on to second-mate homes, so each home opts in for itself.
 
+## The axi tools the daily updates keep
+
+A second switch, `config/nexus-daily-updates`, belongs to the [daily updates](daily-updates.md), which install the axi tools' new versions themselves.
+While it is on, an `update available` for one of those five tools is left out of the notice, with or without the switch above.
+Everything else about them, such as an older copy that hides the new one on the PATH, is announced as before.
+
 ## State
 
 With the fix on, the check keeps its extra state in `state/.tool-updates-nexus`, beside Firstmate's own `state/.tool-updates`, whose format does not change.

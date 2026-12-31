@@ -1,0 +1,23 @@
+{
+  "tools": [
+    { "name": "nexus", "git": { "repo": "/absolute/path/to/this/home", "remote": "origin" } },
+    { "name": "herdr", "command": "herdr", "published": { "source": "github", "repo": "herdrdev/herdr" } },
+    { "name": "treehouse", "command": "treehouse", "published": { "source": "github", "repo": "kunchenguid/treehouse" } },
+    {
+      "name": "no-mistakes",
+      "command": "no-mistakes",
+      "announce_args": ["--help"],
+      "announce_pattern": "A new version of no-mistakes is available: [^ ]+ -> [^ ]+"
+    },
+    { "name": "claude", "command": "claude", "version_url": "https://downloads.claude.ai/claude-code-releases/latest" },
+    { "name": "gh-axi", "command": "gh-axi", "published": { "source": "npm", "package": "gh-axi" } },
+    { "name": "tasks-axi", "command": "tasks-axi", "published": { "source": "npm", "package": "tasks-axi" } },
+    { "name": "quota-axi", "command": "quota-axi", "published": { "source": "npm", "package": "quota-axi" } },
+    { "name": "lavish-axi", "command": "lavish-axi", "published": { "source": "npm", "package": "lavish-axi" } },
+    {
+      "name": "chrome-devtools-axi",
+      "command": "chrome-devtools-axi",
+      "published": { "source": "npm", "package": "chrome-devtools-axi" }
+    }
+  ]
+}

@@ -278,6 +278,27 @@ session() {
   model --arg pane "$PANE" --arg id "$1" '(.agents[] | select(.pane_id == $pane)) += {agent_session: {agent: "claude", value: $id}}'
 }
 
+test_a_task_whose_window_was_closed() {
+  local closed="paused [at=1]: PR $PR/9 is held as a draft; window closed, it opens again when there is something to do"
+  world closed-window
+  workspace nexus idle
+  task main mine "Mine" "$closed" none
+  mate search
+  printf 'schema=fm-secondmate-parent.v1\nroute=local\nparent_home=%s\n' "$HOME_DIR" > "$WORLD/search/.fm-secondmate-parent"
+  echo search > "$WORLD/search/.fm-secondmate-home"
+  task search theirs "Theirs" "$closed" none
+  task search open "Open" ''
+  touch "$HOME_DIR/config/nexus-close-finished" "$HOME_DIR/state/mine.review-park" "$WORLD/search/state/theirs.review-park"
+  sync_well "with two closed"
+  assert_equals $'idle=nexus - Probes 0 - Observers 0\nidle=archon-search - Probes 1 - Observers 0' "$(upper)" "the counts without the closed ones"
+  assert_equals "idle=Open, search" "$(lower)" "the list without the closed ones"
+  rm "$WORLD/search/state/theirs.review-park"
+  sync_well "with one opened again"
+  assert_contains "$(upper)" "idle=archon-search - Probes 2 - Observers 0" "the count with the one that is back"
+  assert_contains "$(lower)" "idle=Theirs, search" "the one that is back"
+  pass "a task whose window was closed on purpose is in no list and no count until it is open again"
+}
+
 test_the_agents_a_task_runs_itself() {
   local folder dead MINUTE=0
   world own-agents
@@ -443,7 +464,7 @@ test_the_window_draws_and_answers_clicks() {
   local said
   world drawing
   cat > "$TMP_ROOT/window.py" <<'PY'
-import fcntl, json, os, pty, re, select, struct, sys, termios, time
+import codecs, fcntl, json, os, pty, re, select, struct, sys, termios, time
 program, view, herdr, calls = sys.argv[1:]
 def write(state):
     homes = [{"name": "nexus", "state": "working", "workspace": "w1", "tasks": []},
@@ -458,23 +479,30 @@ if pid == 0:
     time.sleep(0.2)
     os.execv(sys.executable, [sys.executable, "-B", program, view, herdr, "default"])
 fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", 55, 118, 0, 0))
+# A read can end in the middle of a character or of an escape sequence.
+decoder = codecs.getincrementaldecoder("utf-8")("replace")
+def rows_of(text):
+    return [re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", row).rstrip("\r") for row in text.split("\x1b[H")[-1].split("\r\n")]
+def is_whole(text):
+    rows = rows_of(text)
+    return len(rows) >= 55 and "\x1b" not in rows[-1] and len(rows[-1]) >= 118
 def until(done):
     text, end = "", time.time() + 10
     while time.time() < end and not done(text):
         if select.select([terminal], [], [], 0.1)[0]:
             try:
-                text += os.read(terminal, 65536).decode("utf-8", "replace")
+                text += decoder.decode(os.read(terminal, 65536))
             except OSError:
                 break
     return text
 color = {"working": "255;215;95", "idle": "109;179;255", "stuck": "255;107;107"}
 def has(state, name):
     return lambda text: re.search("38;2;%s;49m%s" % (color[state], name), text)
-text = until(lambda t: has("idle", "guides")(t) and t.count("\r\n") >= 54)
+text = until(lambda t: has("idle", "guides")(t) and is_whole(t))
 for state, name in (("working", "nexus"), ("idle", "search"), ("stuck", "- Faster rows")):
     print("drawn" if has(state, name)(text) else "missing", state, name)
-rows = [re.sub(r"\x1b\[[0-9;?]*[a-zA-Z]", "", row) for row in text.split("\x1b[H")[-1].split("\r\n")]
-print("rows", len(rows), "columns", max(len(row.rstrip("\r")) for row in rows))
+rows = rows_of(text)
+print("rows", len(rows), "columns", max(len(row) for row in rows))
 row = next(i for i, line in enumerate(rows) if "search" in line)
 os.write(terminal, b"\x1b[<0;%d;%dM" % (rows[row].index("search") + 2, row + 1))
 os.write(terminal, b"\x1b[<0;1;1M")
@@ -598,6 +626,7 @@ test_homes_and_their_counts
 test_a_card_needs_the_owner
 test_names
 test_a_task_without_an_agent_is_still_shown
+test_a_task_whose_window_was_closed
 test_the_agents_a_task_runs_itself
 test_every_workspace_keeps_a_name
 test_the_window_is_kept

@@ -3,9 +3,17 @@
 #
 # One subcommand per upstream, and the two share no state.
 #
-# Usage: nexus-sync.sh firstmate     (reached as `nexus sync firstmate`)
-#        nexus-sync.sh pstack
+# Usage: nexus-sync.sh firstmate [--fresh] [--report]     (reached as `nexus sync firstmate`)
+#        nexus-sync.sh pstack [--fresh] [--report]
 #        nexus-sync.sh -h | --help
+#
+#   --fresh    compares with Nexus's branch as its repository holds it now,
+#              fetched by address into a temporary ref, instead of this
+#              clone's local branch, which in a home is only as new as the
+#              home's last update
+#   --report   stops once the report is computed: asks GitHub nothing, opens
+#              and changes no pull request and pushes nothing. The two sync
+#              workflows run it so, because no workflow may open one
 #
 #   firstmate  compares the original Firstmate branch with Nexus's branch and
 #              keeps one sync pull request on the Nexus repository, head the
@@ -66,6 +74,8 @@ CS_ROOT=$(CDPATH='' cd -P -- "$(dirname -- "$CS_SCRIPT")/../.." && pwd -P)
 . "$(dirname -- "$CS_SCRIPT")/nexus-provenance-lib.sh"
 CS_FIRSTMATE_RECORD=${NEXUS_SYNC_FIRSTMATE_RECORD:-$CS_ROOT/$NEXUS_PROVENANCE_FIRSTMATE}
 CS_SUB=
+CS_FRESH=no
+CS_REPORT_ONLY=no
 CS_TMP=
 CS_REFS=refs/nexus-sync/$$
 
@@ -96,7 +106,7 @@ die() {  # <message>: print it as one line on stderr and exit 1
 
 die_usage() {  # <message>
   printf 'nexus-sync: %s\n' "$1" >&2
-  echo "usage: nexus-sync.sh firstmate|pstack (see --help)" >&2
+  echo "usage: nexus-sync.sh firstmate|pstack [--fresh] [--report] (see --help)" >&2
   exit 2
 }
 
@@ -157,13 +167,21 @@ cs_net() {
 }
 
 # cs_gh <gh-api-args...>: every GitHub request. On failure CS_GH_ERROR holds
-# gh's last line.
+# gh's last line and the reasons GitHub's answer lists.
 cs_gh() {
+  local details
   CS_GH_ERROR=
-  if gh api ${CS_GH_HOSTNAME:+--hostname "$CS_GH_HOSTNAME"} "$@" 2>"$CS_TMP/gh.err"; then
+  if gh api ${CS_GH_HOSTNAME:+--hostname "$CS_GH_HOSTNAME"} "$@" >"$CS_TMP/gh.out" 2>"$CS_TMP/gh.err"; then
+    cat "$CS_TMP/gh.out"
     return 0
   fi
   CS_GH_ERROR=$(cs_last_line "$CS_TMP/gh.err")
+  # gh's line names only the kind of refusal, such as "Validation Failed"; the
+  # reasons are in the answer's list of errors.
+  details=$(jq -r '[.errors[]? | if type == "string" then .
+      else .message // ([.resource, .field, .code] | map(strings) | join(" ")) end] | join("; ")' \
+    "$CS_TMP/gh.out" 2>/dev/null || true)
+  [ -z "$details" ] || CS_GH_ERROR="$CS_GH_ERROR: $details"
   return 1
 }
 
@@ -190,9 +208,10 @@ cs_show_path() {  # <path>: relative to the clone when inside it
 }
 
 # Reads both repositories from the Firstmate provenance record and finds
-# Nexus's branch in this clone. Sets CS_ORIG_URL, CS_ORIG_OWNER, CS_ORIG_ID,
-# CS_ORIG_BRANCH, CS_NEXUS_URL, CS_NEXUS_SLUG, CS_NEXUS_OWNER,
-# CS_NEXUS_ID, CS_NEXUS_BRANCH, CS_GH_HOSTNAME and CS_MAIN.
+# Nexus's branch, in this clone or, with --fresh, in its repository. Sets
+# CS_ORIG_URL, CS_ORIG_OWNER, CS_ORIG_ID, CS_ORIG_BRANCH, CS_NEXUS_URL,
+# CS_NEXUS_SLUG, CS_NEXUS_OWNER, CS_NEXUS_ID, CS_NEXUS_BRANCH,
+# CS_GH_HOSTNAME and CS_MAIN.
 cs_read_addresses() {
   local shown
   shown=$(cs_show_path "$CS_FIRSTMATE_RECORD")
@@ -205,6 +224,13 @@ cs_read_addresses() {
   # GitHub requests go to the Nexus repository's host; gh's default is github.com.
   CS_GH_HOSTNAME=
   [ "${CS_NEXUS_ID%%/*}" = github.com ] || CS_GH_HOSTNAME=${CS_NEXUS_ID%%/*}
+  if [ "$CS_FRESH" = yes ]; then
+    cs_net -C "$CS_ROOT" fetch --quiet --no-tags --no-write-fetch-head "$CS_NEXUS_URL" \
+      "+refs/heads/$CS_NEXUS_BRANCH:$CS_REFS/nexus" ||
+      die "cannot fetch branch $CS_NEXUS_BRANCH of $CS_NEXUS_ID: $CS_NET_ERROR"
+    CS_MAIN=$(git -C "$CS_ROOT" rev-parse --verify "$CS_REFS/nexus^{commit}")
+    return 0
+  fi
   CS_MAIN=$(git -C "$CS_ROOT" rev-parse -q --verify "refs/heads/$CS_NEXUS_BRANCH^{commit}") ||
     die "this clone has no local branch $CS_NEXUS_BRANCH, the Nexus branch $shown names"
 }
@@ -218,6 +244,9 @@ cs_deliver_report() {
   cat "$1" 2>/dev/null >"$NEXUS_SYNC_REPORT" ||
     die "cannot write the report to $NEXUS_SYNC_REPORT, the file NEXUS_SYNC_REPORT names"
 }
+
+# What a run with --report says where another names its pull request.
+CS_REPORTED="report only, no pull request opened or changed"
 
 # --- GitHub: one pull request per subcommand ----------------------------------
 
@@ -253,12 +282,15 @@ cs_pr_lookup() {
 # commit other than <key>, and otherwise leaves it alone. Sets CS_PR_URL and
 # CS_PR_ACTION (opened, updated or unchanged); returns 1 with CS_PR_ERROR set
 # when the request fails.
+# maintainer_can_modify is sent as false because GitHub takes a missing value as
+# true, and refuses to let someone grant edits to a head they cannot push to:
+# the original's branch.
 cs_pr_write() {
   local request=$CS_TMP/request.json response=$CS_TMP/response.json
   CS_PR_ERROR=
   if [ -z "$CS_PR_NUMBER" ]; then
     jq -n --arg title "$2" --arg head "$1" --arg base "$CS_NEXUS_BRANCH" --rawfile body "$4" \
-      '{title: $title, head: $head, base: $base, body: $body}' >"$request"
+      '{title: $title, head: $head, base: $base, body: $body, maintainer_can_modify: false}' >"$request"
     if ! cs_gh --method POST "repos/$CS_NEXUS_SLUG/pulls" --input "$request" >"$response"; then
       CS_PR_ERROR="cannot open a pull request on $CS_NEXUS_ID: $CS_GH_ERROR"
       return 1
@@ -595,7 +627,7 @@ cs_firstmate_report() {
 }
 
 cs_firstmate() {
-  local ref=$CS_REFS/firstmate tip base count merge readiness
+  local ref=$CS_REFS/firstmate tip base count merge readiness request
   cs_read_addresses
   cs_net -C "$CS_ROOT" fetch --quiet --no-tags --no-write-fetch-head "$CS_ORIG_URL" \
     "+refs/heads/$CS_ORIG_BRANCH:$ref" ||
@@ -613,12 +645,16 @@ cs_firstmate() {
   cs_check_points
   cs_firstmate_report "$tip" "$base" "$count" >"$CS_TMP/body.md"
   cs_deliver_report "$CS_TMP/body.md"
-  cs_pr_lookup "$CS_ORIG_OWNER:$CS_ORIG_BRANCH"
-  cs_pr_write "$CS_ORIG_OWNER:$CS_ORIG_BRANCH" "Nexus sync: Firstmate upstream changes" "$tip" "$CS_TMP/body.md" ||
-    die "$CS_PR_ERROR"
+  request=$CS_REPORTED
+  if [ "$CS_REPORT_ONLY" = no ]; then
+    cs_pr_lookup "$CS_ORIG_OWNER:$CS_ORIG_BRANCH"
+    cs_pr_write "$CS_ORIG_OWNER:$CS_ORIG_BRANCH" "Nexus sync: Firstmate upstream changes" "$tip" "$CS_TMP/body.md" ||
+      die "$CS_PR_ERROR"
+    request="sync pull request $CS_PR_URL $CS_PR_ACTION"
+  fi
   if [ "$CF_N" -eq 0 ]; then merge="merges cleanly"; else merge=$(cs_plural "$CF_N" "conflicting file"); fi
   if [ "$CS_READY" = yes ]; then readiness="ready once its checks pass"; else readiness="not ready"; fi
-  echo "nexus-sync firstmate: $(cs_plural "$count" "new upstream commit") $(cs_short "$base")..$(cs_short "$tip"), $merge, $readiness; sync pull request $CS_PR_URL $CS_PR_ACTION"
+  echo "nexus-sync firstmate: $(cs_plural "$count" "new upstream commit") $(cs_short "$base")..$(cs_short "$tip"), $merge, $readiness; $request"
 }
 
 # --- pstack --------------------------------------------------------------------
@@ -820,7 +856,7 @@ ps_rollback() {
 cs_pstack() {
   local main_record=$CS_TMP/main-record.json record=$CS_TMP/record.json new_record=$CS_TMP/new-record.json
   local inventory=$CS_TMP/inventory.json ps_repo tip tree detected remote base where last reviewed reviewed_tree
-  local commit label
+  local commit label changes request
   cs_read_addresses
   git -C "$CS_ROOT" show "$CS_MAIN:$PS_RECORD" >"$main_record" 2>/dev/null ||
     die "Nexus $CS_NEXUS_BRANCH has no $PS_RECORD"
@@ -881,10 +917,14 @@ cs_pstack() {
     git -C "$CS_ROOT" show "$base:$PS_INVENTORY" >"$inventory" 2>/dev/null || die "$where has no $PS_INVENTORY"
     ps_render "$inventory" body >"$CS_TMP/body.md" || die "$PS_INVENTORY in $where cannot be read"
     cs_deliver_report "$CS_TMP/body.md"
-    cs_pr_lookup "$label"
-    cs_pr_write "$label" "Nexus sync: pstack changes to review" "$(jq -r .to.commit "$inventory")" "$CS_TMP/body.md" ||
-      die "$CS_PR_ERROR"
-    echo "nexus-sync pstack: nothing new since the proposal at $(cs_short "$(jq -r .to.commit "$inventory")"); proposal pull request $CS_PR_URL $CS_PR_ACTION"
+    request=$CS_REPORTED
+    if [ "$CS_REPORT_ONLY" = no ]; then
+      cs_pr_lookup "$label"
+      cs_pr_write "$label" "Nexus sync: pstack changes to review" "$(jq -r .to.commit "$inventory")" "$CS_TMP/body.md" ||
+        die "$CS_PR_ERROR"
+      request="proposal pull request $CS_PR_URL $CS_PR_ACTION"
+    fi
+    echo "nexus-sync pstack: nothing new since the proposal at $(cs_short "$(jq -r .to.commit "$inventory")"); $request"
     return 0
   fi
 
@@ -897,8 +937,14 @@ cs_pstack() {
     "$record" >"$new_record"
   [ "$(jq -cS 'del(.last_detected)' "$record")" = "$(jq -cS 'del(.last_detected)' "$new_record")" ] ||
     die "updating last_detected would change another field of $PS_RECORD"
-  ps_render "$inventory" message >"$CS_TMP/message"
+  changes="change detected at $(cs_short "$detected"): skills and principles $(jq -r '[.skills[] | .change] | "\(map(select(. == "added")) | length) added, \(map(select(. == "removed")) | length) removed, \(map(select(. == "renamed")) | length) renamed, \(map(select(. == "changed")) | length) changed"' "$inventory")"
   ps_render "$inventory" body >"$CS_TMP/body.md"
+  if [ "$CS_REPORT_ONLY" = yes ]; then
+    cs_deliver_report "$CS_TMP/body.md"
+    echo "nexus-sync pstack: $changes; $CS_REPORTED"
+    return 0
+  fi
+  ps_render "$inventory" message >"$CS_TMP/message"
   commit=$(ps_commit "$base" "$new_record" "$inventory" "$CS_TMP/message")
   cs_deliver_report "$CS_TMP/body.md"
 
@@ -911,7 +957,7 @@ cs_pstack() {
     fi
     die "$CS_PR_ERROR; putting branch $PS_BRANCH back also failed ($CS_NET_ERROR), so it holds $(cs_short "$commit") without a pull request until the next run opens one"
   fi
-  echo "nexus-sync pstack: change detected at $(cs_short "$detected"): skills and principles $(jq -r '[.skills[] | .change] | "\(map(select(. == "added")) | length) added, \(map(select(. == "removed")) | length) removed, \(map(select(. == "renamed")) | length) renamed, \(map(select(. == "changed")) | length) changed"' "$inventory"); branch $PS_BRANCH at $(cs_short "$commit"); proposal pull request $CS_PR_URL $CS_PR_ACTION"
+  echo "nexus-sync pstack: $changes; branch $PS_BRANCH at $(cs_short "$commit"); proposal pull request $CS_PR_URL $CS_PR_ACTION"
 }
 
 # --- main ----------------------------------------------------------------------
@@ -925,7 +971,15 @@ case ${1:-} in
   '') die_usage "name a subcommand: firstmate or pstack" ;;
   *) die_usage "unknown subcommand '$1'" ;;
 esac
-[ "$#" -eq 1 ] || die_usage "$CS_SUB takes no arguments"
+shift
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    --fresh) CS_FRESH=yes ;;
+    --report) CS_REPORT_ONLY=yes ;;
+    *) die_usage "$CS_SUB takes no argument but --fresh and --report" ;;
+  esac
+  shift
+done
 
 command -v jq >/dev/null 2>&1 || die "jq is not installed"
 git -C "$CS_ROOT" rev-parse --git-dir >/dev/null 2>&1 || die "$CS_ROOT is not a git repository"

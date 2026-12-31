@@ -30,8 +30,8 @@
 # the turn record alone to decide.
 #
 # Read-only: it writes nothing, sends nothing to a session, contacts no other
-# machine and starts no model. The Protoss screen calls it at most every 30
-# seconds; nexus/docs/launcher.md describes the screen.
+# machine and starts no model. The Protoss screen calls it when a chat
+# starts; nexus/docs/launcher.md describes the screen.
 #
 # Exit status: 0 the three lines were printed; 1 there is no such home; 2 usage
 # error.

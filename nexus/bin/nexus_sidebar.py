@@ -71,6 +71,8 @@ import sys
 import time
 import typing
 
+from nexus_settings import Block, SettingsError
+
 SOURCE = "nexus"
 TIMEOUT_SECONDS = 5
 # herdr takes this many tokens in one report, and twice as many for one thing.
@@ -150,8 +152,7 @@ BACKLOG_ITEM = re.compile(r"^- \[ \] (\S+) - (.*)$")
 # Where the title of a backlog item ends and its fields begin.
 BACKLOG_FIELDS = re.compile(r" (?=https?://|blocked-by: |\((?:repo|kind|priority|hold|hold-until): |\(since [0-9])")
 
-BLOCK_START = "# >>> nexus sidebar: added by nexus sidebar settings --apply"
-BLOCK_END = "# <<< nexus sidebar"
+SETTINGS = Block("sidebar", "the sidebar rows")
 SIDEBAR_TABLE = re.compile(r"^(?:[^#]*[^#A-Za-z0-9_-])?sidebar\"?\s*[].=]", re.MULTILINE)
 
 
@@ -741,56 +742,7 @@ def settings_rows(names):
     def table(name, rows):
         return ["[ui.sidebar.%s]" % name, "rows = [", *("  [%s]," % ", ".join(row) for row in rows), "]"]
 
-    return "\n".join([BLOCK_START, *table("agents", agents), *table("spaces", spaces), BLOCK_END]) + "\n"
-
-
-def read_settings(path):
-    if not os.path.isfile(path):
-        raise SidebarError("%s is not a file" % path)
-    try:
-        with open(path, encoding="utf-8", newline="") as handle:
-            return handle.read()
-    except (OSError, UnicodeDecodeError) as error:
-        raise SidebarError("cannot read %s: %s" % (path, error))
-
-
-def replace_settings(path, before, after):
-    """Writes the file in place, so its mode and a link to it stay, after a copy."""
-    stamp = int(time.time())
-    try:
-        while True:
-            backup = "%s.bak-%d" % (path, stamp)
-            try:
-                with open(backup, "x", encoding="utf-8", newline="") as handle:
-                    handle.write(before)
-                break
-            except FileExistsError:
-                stamp += 1
-        os.chmod(backup, os.stat(path).st_mode & 0o777)
-        with open(path, "w", encoding="utf-8", newline="") as handle:
-            handle.write(after)
-    except OSError as error:
-        raise SidebarError("cannot change %s: %s" % (path, error))
-    return backup
-
-
-def apply_settings(path, rows):
-    before = read_settings(path)
-    if SIDEBAR_TABLE.search(before):
-        raise SidebarError("%s defines rows for the sidebar already; nothing was changed" % path)
-    # The empty line before the rows goes again with them, so a file that did
-    # not end in a line break comes back as it was, too.
-    backup = replace_settings(path, before, before + "\n" + rows)
-    print("added the sidebar rows to %s; the file as it was is %s" % (path, backup))
-
-
-def remove_settings(path):
-    before = read_settings(path)
-    start, end = before.find("\n" + BLOCK_START), before.find(BLOCK_END + "\n")
-    if start < 0 or end < start or before.count(BLOCK_START) != 1 or before.count(BLOCK_END) != 1:
-        raise SidebarError("%s does not hold the rows as --apply added them; nothing was changed" % path)
-    backup = replace_settings(path, before, before[:start] + before[end + len(BLOCK_END) + 1:])
-    print("took the sidebar rows out of %s; the file as it was is %s" % (path, backup))
+    return [*table("agents", agents), *table("spaces", spaces)]
 
 
 def warn(text):
@@ -807,12 +759,12 @@ def main(arguments):
         elif command == "clear":
             clear(rest[0], names, view_file)
         elif command == "rows":
-            sys.stdout.write(settings_rows(names))
+            sys.stdout.write(SETTINGS.lines(settings_rows(names)))
         elif command == "apply":
-            apply_settings(rest[0], settings_rows(names))
+            SETTINGS.apply(rest[0], settings_rows(names), SIDEBAR_TABLE, "defines rows for the sidebar already")
         elif command == "remove":
-            remove_settings(rest[0])
-    except SidebarError as error:
+            SETTINGS.remove(rest[0])
+    except (SidebarError, SettingsError) as error:
         warn(str(error))
         return 1
     return 0

@@ -695,6 +695,8 @@ prefetch_task_observations() {  # <meta> <id>
         endpoint_exists=true
       else
         endpoint_exists=false
+        # shellcheck source=/dev/null
+        [ ! -f "$SCRIPT_DIR/../nexus/bin/nexus-close-finished-lib.sh" ] || { . "$SCRIPT_DIR/../nexus/bin/nexus-close-finished-lib.sh" && ! nexus_close_is_closed "$STATE" "$id" || endpoint_exists=null; } # nexus:IP12
       fi
       if [ "$kind" = secondmate ]; then
         agent_alive=$(fm_backend_agent_alive "$backend" "$target" 2>/dev/null || printf unknown)

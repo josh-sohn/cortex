@@ -985,6 +985,10 @@ for meta in "$STATE"/*.meta; do
     elif [ "$endpoint_rc" -eq 124 ] || [ "$endpoint_rc" -ge 128 ]; then
       printf 'endpoint: error (backend=%s window=%s - the endpoint read died or hit its %ss bound; the digest continued past it)\n' \
         "$backend" "$window" "$ENDPOINT_TIMEOUT"
+    elif [ -f "$SCRIPT_DIR/../nexus/bin/nexus-close-finished-lib.sh" ] && { # nexus:IP11
+      # shellcheck source=/dev/null
+      . "$SCRIPT_DIR/../nexus/bin/nexus-close-finished-lib.sh" && nexus_close_is_closed "$STATE" "$id"; }; then
+      printf 'endpoint: closed on purpose, nothing to recover (the finished lane opens again by itself; bin/fm-send.sh reaches it as ever)\n'
     else
       printf 'endpoint: dead (backend=%s window=%s)\n' "$backend" "$window"
     fi

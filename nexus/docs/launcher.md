@@ -50,7 +50,8 @@ It verifies:
 - the primary's commit is the last fetched Nexus branch or an ancestor of it, so the next update can fast-forward it, which catches a Nexus branch that went backwards or was replaced, as a forced fork sync would do;
 - the three local git settings that keep a plain `git pull` on Nexus: `branch.main.remote nexus`, `branch.main.merge refs/heads/main` and `pull.ff only`;
 - every registered second-mate home is at the primary's commit;
-- every integration point under `nexus/integration-points/` still finds its marker text in its upstream file.
+- every integration point under `nexus/integration-points/` still finds its marker text in its upstream file;
+- every tool in the home's `config/watched-tools.json` names where its newest version is published, without which [its updates are never reported](daily-updates.md#the-list-of-watched-tools); this one is a `skip` when it is not so, since it stands in the way of no update.
 
 In a [clone of the Nexus repository](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) there is no settings file and no remote `nexus`: the same checks read `origin` instead, and `pull.ff`, which the cutover sets, is skipped while it is unset.
 
@@ -94,22 +95,40 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 
 ```text
 ✳ Consulting the Khala… (12s · ↓ 300 tokens)
-waiting on you 2   Drive sync tonight · 3 PRs to review
+⢀⣴⠞⠛⠛⠳⣦⡀
+⣾⠁⣴⢋⡉⢀⠈⣷   needs you 2
+⢿⡀⠁⣈⣡⠟⢀⡿   new 3 PRs to review · Drive sync tonight
+⠈⠻⢦⣤⣤⡴⠟⠁
 ────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────
-  ◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%   archons 6   probes 4   observers 1
+  ◈ NEXUS  Opus 5.6 xhigh   ◉ OBSERVATORY  ctrl+b a ◉   energy ▰▰▰▰▰▰▰▱▱▱ 72%   weekly limit 62% left, resets Fri 4:30 PM   5 hour limit 80% left
 ```
 
+- A new chat starts with the Nexus in place of Claude Code's logo, in the largest of three sizes that fits the window, with who is on duty and how much needs the owner.
+  On duty are the second mates, workers and scouts in the middle of a turn on this machine when the chat starts, counted by [`nexus working`](../bin/nexus-working.sh); a kind that cannot be read, or has nobody, is left out.
+  A narrow or low window gets the words alone.
 - The status line stands in for the one Claude Code's `statusLine` setting prints, and leaves that setting alone.
-  Energy is how much of the context window is left; under 20 percent it turns red, and before the first answer it is not known and not shown.
-  The counts are the second mates, workers and scouts in the middle of a turn on this machine, read every 30 seconds by [`nexus working`](../bin/nexus-working.sh); one that cannot be read is left out.
-  A narrow window loses the counts first, then the bar.
+  After the model stands its effort, as `/effort` has it now, or nothing for a model without one.
+  An effort that nobody set, the model's own, is known once a turn has ended.
+  Energy is how far the chat is from the point where it compacts: 100 percent in an empty chat, 0 where it compacts, with `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` counted in, and red under 20 percent.
+  A chat that never compacts by itself is measured to the end of its window.
+  Then follows what is left of the account's weekly and five hour limits, as Claude Code read them with its last answer, also red under 20 percent.
+  The weekly one says when it resets, by the time alone within a day of it; a limit without a reading, or whose reset has passed, is left out.
+  In a home with `config/nexus-board` the board, the Observatory, stands after the model with the keys that open it.
+  The keys are the ones in the block that the board adds to herdr's settings, read when the session starts or at `/reload-plugins`: one that is pressed alone, such as `opt + a`, or else the one after the prefix.
+  A narrow window loses the five hour limit first, then the time of the reset, the effort, the day, the weekly limit, the bar, the energy, and the Observatory last.
 - The working words replace Claude Code's own, one for each turn, and a turn closes with `Warped in 3s`.
   What Claude Code says instead of a word, such as that it is compacting or retrying, stays as it is.
   The full transcript (`ctrl+o`) keeps Claude Code's whole closing line.
-- The row above the prompt shows what waits for the owner, the titles of the [open cards](#the-cards-and-the-four-columns), oldest first.
-  Without a card there is no row.
+- Above the prompt stands a psi orb, two currents around a bright core, which fills from below with the energy and turns red when it is low, beside the titles of the [open cards](#the-cards-and-the-four-columns) of every home on this machine, newest first and in five rows at most.
+  Without a card it stands there all the same, beside `The Khala is at peace`.
+  It is one row without the orb in a narrow or low window.
+  It stays while a turn runs.
+  The tools that read the window know a running turn by `esc to interrupt`, which Claude Code's footer drops while text is typed or the window is narrow, so the status line says it then.
+- A card that opens is marked `new` until the next turn begins, and is said once for eight seconds in the corner above the orb.
+  That waits while the prompt holds typed text, writes nothing into the chat, and stands on the line under the prompt when Claude Code's `tui` setting is not fullscreen.
+  The screen looks for changed cards every three seconds, and runs [`nexus waiting`](../bin/nexus-waiting.sh) only when it finds one.
 
 Switch it on with `echo protoss > config/nexus-theme` in the home, and off by deleting that file.
 A session that is running follows at `/reload-plugins`; a new one starts with it.
@@ -143,5 +162,5 @@ A home that cannot be read is named with the reason, and records that contradict
 `nexus cards check` names what needs tidying, among it each captain hold that has no card: such a hold is in no column.
 Closing a card never answers the hold it stands for.
 
-[`nexus waiting list`](../bin/nexus-waiting.sh) prints the open cards' titles alone, and writes the file the Protoss screen reads.
+[`nexus waiting list`](../bin/nexus-waiting.sh) prints the open cards' titles alone, as the Protoss screen shows them.
 There is nothing to switch on: a home without a card or a name shows its columns all the same, and no other command or running session reads any of it but the screen.

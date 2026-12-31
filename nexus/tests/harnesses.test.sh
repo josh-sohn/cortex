@@ -312,7 +312,7 @@ mkdir -p "$NEW/nexus/bin" "$NEW/nexus/hooks" "$NEW/nexus/quality" "$NEW/nexus/in
 : > "$NEW/nexus/bin/nexus-new-lib.sh"
 : > "$NEW/nexus/hooks/post-merge"
 : > "$NEW/nexus/quality/extra.md"
-: > "$NEW/nexus/integration-points/IP9"
+: > "$NEW/nexus/integration-points/IP99"
 : > "$NEW/.github/workflows/nexus-new.yml"
 : > "$NEW/.agents/skills/newskill/SKILL.md"
 : > "$NEW/.github/NOTES.md"
@@ -323,7 +323,7 @@ rejects "a new script without a row is rejected" "nexus/bin/nexus-new.sh has no 
 rejects "a new sourced library without a row is rejected" "nexus/bin/nexus-new-lib.sh has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
 rejects "a new hook without a row is rejected" "nexus/hooks/post-merge has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
 rejects "a new quality file without a row is rejected" "nexus/quality/extra.md has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
-rejects "a new integration point without a row is rejected" "nexus/integration-points/IP9 has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
+rejects "a new integration point without a row is rejected" "nexus/integration-points/IP99 has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
 rejects "a new workflow without a row is rejected" ".github/workflows/nexus-new.yml has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
 rejects "a new skill without a row is rejected" ".agents/skills/newskill/SKILL.md has no row" check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE"
 case "$(check_parts "$PAGE" "$NEW" "$NEW_OUTSIDE")" in
@@ -337,7 +337,7 @@ cat > "$FIXTURE_PAGE" <<'EOF'
 | Row | Parts | Claude Code | Pi | Codex CLI | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | `scripts` | [a](../bin/nexus-new.sh), [b](../bin/nexus-new-lib.sh), [c](../hooks/post-merge) | automated test | automated test | automated test | [t](../tests/new.test.sh) |
-| `rest` | [d](../quality/extra.md), [e](../integration-points/IP9), [f](../../.github/workflows/nexus-new.yml), [g](../../.agents/skills/newskill/SKILL.md) | static inspection | static inspection, absent | untested assumption, advisory | the code |
+| `rest` | [d](../quality/extra.md), [e](../integration-points/IP99), [f](../../.github/workflows/nexus-new.yml), [g](../../.agents/skills/newskill/SKILL.md) | static inspection | static inspection, absent | untested assumption, advisory | the code |
 
 | Harness | Version | Date | Rows |
 | --- | --- | --- | --- |

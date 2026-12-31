@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# nexus_columns.py - reads the four columns of the Nexus board from every home's own records, at each call and without writing any.
+# nexus_columns.py - reads the four columns of the Observatory from every home's own records, at each call and without writing any.
 #
 # Used by nexus/bin/nexus_cards.py, and importable by a script beside it:
 #   read_board(primary) -> Board
@@ -26,7 +26,8 @@
 #   parked    its backlog row is held, and it is neither in the middle of a turn
 #             nor waiting for its own job; or it paused and its worker is gone
 #   finished  it said `done` or `failed` without such a pull request
-#   working   everything else whose worker herdr does not call gone
+#   working   everything else whose worker herdr does not call gone, and whose
+#             window was not closed on purpose, which `turn` says
 # A backlog row with no task record:
 #   next      it is queued, and is free, or waits for another task or a date
 #   parked    it is held without a date to come, or held for the owner and is
@@ -323,7 +324,7 @@ class Home:
         pull = self.pulls.get(task, {})
         url = self.url(task)
         name = self.name(task)
-        is_gone = is_worker_gone(meta, agents)
+        is_gone = self.fact(task, "turn") == "closed" or is_worker_gone(meta, agents)
         is_at_work = is_busy or said in ("working", "job", "asks")
         is_held = bool(row) and row["state"] != "done" and self.is_deferred(row, today)
         is_owners = is_held and row.get("hold_bucket") in ("live", "aged")
