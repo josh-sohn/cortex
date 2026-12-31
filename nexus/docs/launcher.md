@@ -113,12 +113,43 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 Switch it on with `echo protoss > config/nexus-theme` in the home, and off by deleting that file.
 A session that is running follows at `/reload-plugins`; a new one starts with it.
 
-The screen is a [mod for Claude Code](../../.agents/skills/nexus-protoss/hooks/register.ts), so another harness never shows it.
-It stays out of every other window: a worker's and a second mate's sessions carry the same files, and [the module](../../.agents/skills/nexus-protoss/hooks/register.ts) says how it tells them from the primary's.
+The screen is a [mod for Claude Code](../../.agents/skills/nexus-protoss/hooks/register.ts), and Pi has [its own layer](#the-protoss-screen-on-pi) over the same texts and pictures; another harness never shows it.
+It stays out of every other window: a worker's and a second mate's sessions carry the same files, and [the reading of the home](../../.agents/skills/nexus-protoss/lib/nexus-protoss-home.ts) says how they are told from the primary's.
 Its colors are for a dark window, and darker ones are used when Claude Code's `theme` is a light one.
 With the theme `auto` it can learn of a light window only from the terminal's `COLORFGBG`, so on a light terminal that does not set it, choose a light theme in `/config`.
 
 The tools that type into the primary's window read it first, and the screen does not change what they find: [`protoss-screen.test.sh`](../tests/protoss-screen.test.sh) runs their readers over the same screens with it on and off.
+
+### The Protoss screen on Pi
+
+With the same `config/nexus-theme`, a primary that runs on Pi shows the same pieces, drawn by [the extension](../../.pi/extensions/nexus-protoss.ts) in `.pi/extensions/`, which Pi loads once the project is trusted:
+
+```text
+⢀⣴⠞⠛⠛⠳⣦⡀                                needs you  3 PRs to review
+⣾⠁⣴⢋⡉⢀⠈⣷   needs you 2
+⢿⡀⠁⣈⣡⠟⢀⡿   new 3 PRs to review · Drive sync tonight
+⠈⠻⢦⣤⣤⡴⠟⠁
+── ⠋ Consulting the Khala ───────────────────────────────────
+
+─────────────────────────────────────────────────────────────
+◈ NEXUS  GPT-6.2 Sol high   ◉ OBSERVATORY  ctrl+b a ◉   energy ▰▰▰▰▰▰▰▱▱▱ 72%   Working...
+```
+
+What differs from Claude Code:
+
+- The model has the name Pi gives it, whichever provider it is of, and its thinking level as its effort.
+- Energy ends where Pi compacts: at the window less the reserve in Pi's `compaction` settings, 16,384 tokens unless they say otherwise, for all models or for this one.
+  With `compaction.enabled` off it is measured to the end of the window.
+- Pi writes its working word into the rule above the input.
+  The status line says `Working...` while a run lasts, because the tools that read the window know a running turn on Pi by it, and Pi 1.12.0 itself no longer writes the three dots.
+- The alert stands at the right of the orb's first row, and in a narrow window in place of that row.
+- Pi closes a turn with no line of its own, so there is no `Warped in 3s`.
+- The Observatory opens with the keys the line names, as on Claude Code: herdr takes them, and a click in the window cannot reach it.
+- The start of a chat keeps the numbers it was drawn with.
+- What other extensions say in Pi's own footer keeps a row under the status line.
+
+A session that is running follows a change of the setting at `/reload`.
+The extension is written against Pi 1.12.0, and no Pi has shown it yet; [harnesses](harnesses.md#the-protoss-screen-on-pi) says what is proved.
 
 ## The cards and the four columns
 

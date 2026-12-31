@@ -48,6 +48,7 @@ PARITY_OUTSIDE='.agents/skills/nexus-protoss/.claude-plugin/plugin.json
 .github/workflows/nexus-ci.yml
 .github/workflows/nexus-sync-firstmate.yml
 .github/workflows/nexus-sync-pstack.yml
+.pi/extensions/nexus-protoss.ts
 THIRD_PARTY_NOTICES.md'
 
 # PARITY_FOLDERS is every name the folder has had in the history, the present
