@@ -61,7 +61,7 @@ engine() {
   # shellcheck source=nexus/bin/nexus-herdr-labels-lib.sh
   . "$SCRIPT_DIR/nexus-herdr-labels-lib.sh"
   NEXUS_SIDEBAR_PRIMARY=$NEXUS_HERDR_LABELS_PRIMARY NEXUS_SIDEBAR_MATE=$NEXUS_HERDR_LABELS_MATE \
-    NEXUS_SIDEBAR_VIEW=$FM_HOME/state/nexus-sidebar.json \
+    NEXUS_SIDEBAR_VIEW=$FM_HOME/state/nexus-sidebar.json NEXUS_SIDEBAR_CLAUDE=${CLAUDE_CONFIG_DIR:-$HOME/.claude} \
     "$python" -B "$SCRIPT_DIR/nexus_sidebar.py" "$@"
 }
 

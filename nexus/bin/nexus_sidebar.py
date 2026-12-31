@@ -4,8 +4,8 @@
 # Run only by nexus-sidebar.sh, whose header owns the commands. It passes the
 # homes' records on standard input, in the form its facts functions describe,
 # and in the environment the names herdr shows for the homes,
-# NEXUS_SIDEBAR_PRIMARY and NEXUS_SIDEBAR_MATE, and the file the window reads,
-# NEXUS_SIDEBAR_VIEW.
+# NEXUS_SIDEBAR_PRIMARY and NEXUS_SIDEBAR_MATE, the file the window reads,
+# NEXUS_SIDEBAR_VIEW, and Claude Code's own folder, NEXUS_SIDEBAR_CLAUDE.
 #
 # The primary, a second mate and a task each have one state, from the first of
 # these that holds:
@@ -29,7 +29,8 @@
 #                        name, because a token has one color; and nexus_counts,
 #                        its open probes and observers
 #   a task's pane        one of the same three, holding the task's name;
-#                        nexus_home, whose it is; and nexus_order, its place
+#                        nexus_home, whose it is; nexus_order, its place; and
+#                        nexus_own_1 to nexus_own_4, the agents it runs itself
 #   another pane         nexus_gone_1a and on: the tasks whose agent is gone.
 #                        herdr lists only panes with an agent, so those stand
 #                        in lines of their own at the pane of their second mate,
@@ -60,6 +61,7 @@ import socket
 import subprocess
 import sys
 import time
+import typing
 
 SOURCE = "nexus"
 TIMEOUT_SECONDS = 5
@@ -106,8 +108,10 @@ PICTURE_INDENT = "     "
 # The words beside a name.
 DIM = "#7488aa"
 
-# A pane shows this many tasks without an agent; the rest are a number.
+# A pane shows this many tasks without an agent, and under a task this many of
+# the agents it runs itself; of more, the last line is the number of the rest.
 GONE_LINES = 8
+OWN_LINES = 4
 
 
 
@@ -121,7 +125,8 @@ STATE_TOKENS = ["nexus_" + state for state in COLORS]
 WORKSPACE_TOKENS = [name for line in picture_tokens() for name, _, _ in line] + STATE_TOKENS + ["nexus_counts"]
 # A line for a task without an agent: its name when stuck, when idle, its home.
 GONE_TOKENS = [["nexus_gone_%d%s" % (number, part) for part in "abc"] for number in range(1, GONE_LINES + 1)]
-PANE_TOKENS = ["nexus_order"] + STATE_TOKENS + ["nexus_home"] + [name for line in GONE_TOKENS for name in line]
+OWN_TOKENS = ["nexus_own_%d" % number for number in range(1, OWN_LINES + 1)]
+PANE_TOKENS = ["nexus_order"] + STATE_TOKENS + ["nexus_home"] + OWN_TOKENS + [name for line in GONE_TOKENS for name in line]
 
 # How a task's workspace and tab are named: bin/backends/herdr.sh.
 TASK_MARK = "└ "
@@ -257,6 +262,103 @@ def read_homes(lines):
     return homes
 
 
+# --- the agents a worker runs itself -------------------------------------------
+
+
+class ClaudeSessions:
+    """What Claude Code writes down about its running sessions and the agents each one started.
+
+    It keeps a file per process in sessions/, and beside a session's transcript
+    a folder subagents/ with two files per agent: agent-<id>.meta.json, which
+    has the description it was started with and gets `finished` when it ends,
+    until it is woken again; and agent-<id>.jsonl, its transcript. One that was
+    interrupted ends with a line that says so. One whose session ended with it
+    gets neither, and was last written to before that session's next process
+    began. Checked with Claude Code 2.1.358."""
+
+    INTERRUPTED = "[Request interrupted by user"
+
+    def __init__(self, folder):
+        self.projects = os.path.join(folder, "projects")
+        self.started, self.folders = {}, {}
+        for entry in self._files(os.path.join(folder, "sessions"), ".json"):
+            session = self._object(entry)
+            pid, began = session.get("pid"), session.get("startedAt")
+            if isinstance(pid, int) and isinstance(began, (int, float)) and is_running(pid):
+                self.started[session.get("sessionId")] = max(began / 1000, self.started.get(session.get("sessionId"), 0))
+                self.folders[session.get("sessionId")] = re.sub(r"[^A-Za-z0-9]", "-", str(session.get("cwd")))
+
+    @staticmethod
+    def _files(folder, ending):
+        try:
+            return [os.path.join(folder, name) for name in os.listdir(folder) if name.endswith(ending)]
+        except OSError:
+            return []
+
+    @staticmethod
+    def _object(path):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                found = json.load(handle)
+        except (OSError, ValueError):
+            return {}
+        return found if isinstance(found, dict) else {}
+
+    def agents_of(self, session):
+        """What the session's own running agents are called, the longest running first."""
+        if not session or session not in self.started:
+            return []
+        # The folder of a project is named for where its session was started,
+        # which need not be where the session is now.
+        projects = [self.folders[session]]
+        if not os.path.exists(os.path.join(self.projects, projects[0], session + ".jsonl")):
+            try:
+                projects = os.listdir(self.projects)
+            except OSError:
+                return []
+        found = []
+        for project in projects:
+            for path in self._files(os.path.join(self.projects, project, session, "subagents"), ".meta.json"):
+                about = self._object(path)
+                name = one_line(str(about.get("description") or ""))
+                # An agent of an agent is that agent's own.
+                if name and not about.get("finished") and about.get("spawnDepth", 1) == 1:
+                    since = self._running_since(path, self.started[session])
+                    if since is not None:
+                        found.append((since, name))
+        return [name for _, name in sorted(found)]
+
+    def _running_since(self, path, began):
+        """When the agent was started or last woken, or None when it was interrupted or its process is gone."""
+        try:
+            since = os.stat(path).st_mtime
+            with open(path[:-len(".meta.json")] + ".jsonl", "rb") as handle:
+                if os.fstat(handle.fileno()).st_mtime < began:
+                    return None
+                size = handle.seek(0, os.SEEK_END)
+                handle.seek(max(0, size - 4096))
+                last = handle.read().rstrip(b"\n").rsplit(b"\n", 1)[-1]
+        except OSError:
+            return None
+        try:
+            content = json.loads(last.decode("utf-8", "replace"))["message"]["content"]
+            text = content if isinstance(content, str) else content[0].get("text", "")
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            # Longer than what was read, or another kind of line: work goes on.
+            return since
+        return None if str(text).startswith(self.INTERRUPTED) else since
+
+
+def is_running(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
+
+
 # --- what is to be shown -------------------------------------------------------
 
 
@@ -268,7 +370,7 @@ class Shown:
         self.view = {"homes": []}
 
 
-def plan(homes, workspaces, panes, agents, primary, mate):
+def plan(homes, workspaces, agents, primary, mate, sessions=None):
     shown = Shown()
     shown.view["primary"] = primary
     by_label = {}
@@ -281,10 +383,12 @@ def plan(homes, workspaces, panes, agents, primary, mate):
             for number, line in enumerate(picture_tokens()) for name, _, text in line}
 
     def seen(worker):
-        workspace, state, tab = agents.get(worker.pane, (None, None, ""))
+        agent = agents.get(worker.pane)
         # herdr can give an id out again, so the tab must not be another task's.
-        ours = workspace == worker.workspace and (tab == TASK_TAB + worker.id or not tab.startswith(TASK_TAB))
-        return state if ours else None
+        if agent and agent.workspace == worker.workspace and (
+                agent.tab == TASK_TAB + worker.id or not agent.tab.startswith(TASK_TAB)):
+            return agent.state
+        return None
 
     lines = []
     labels = [mate + home.id if home.id else primary for home in homes]
@@ -314,7 +418,12 @@ def plan(homes, workspaces, panes, agents, primary, mate):
             continue
         shown.panes[task.pane] = {
             "nexus_order": "%04d" % place, "nexus_" + state: fitted(name, columns), "nexus_home": short[number]}
-    first = next((pane for pane, (workspace, _, _) in agents.items() if workspace == by_label.get(primary) and pane not in shown.panes), None)
+        own = ["- " + name for name in sessions.agents_of(agents[task.pane].session)] if sessions else []
+        if len(own) > OWN_LINES:
+            own[OWN_LINES - 1:] = ["+%d more" % (len(own) - OWN_LINES + 1)]
+        shown.panes[task.pane].update(
+            (token, fitted(name, LINE_COLUMNS - 2).rstrip(BLANK)) for token, name in zip(OWN_TOKENS, own))
+    first = next((pane for pane, agent in agents.items() if agent.workspace == by_label.get(primary) and pane not in shown.panes), None)
     carried = {}
     for number, tasks in gone.items():
         pane = homes[number].worker.pane if seen(homes[number].worker) else first
@@ -345,7 +454,7 @@ def fitted(name, columns):
 def primary_state(home, workspace_id, agents):
     """The state of a home that no record gives a pane: any agent of its workspace that no task has."""
     tasks = {task.pane for task in home.tasks} if home else set()
-    words = {state for pane, (workspace, state, _) in agents.items() if workspace == workspace_id and pane not in tasks}
+    words = {agent.state for pane, agent in agents.items() if agent.workspace == workspace_id and pane not in tasks}
     seen = next((word for word in ("blocked", "working", "idle") if word in words), "idle" if words else None)
     return (home.worker if home else Worker()).state(seen)
 
@@ -364,6 +473,15 @@ def changes(entries, kind, names, wanted):
 
 
 # --- herdr -------------------------------------------------------------------
+
+
+class Agent(typing.NamedTuple):
+    """An agent as herdr sees it; its session only when it is Claude Code."""
+
+    workspace: str
+    state: str
+    tab: str
+    session: typing.Optional[str]
 
 
 class Herdr:
@@ -400,12 +518,16 @@ class Herdr:
         return answer
 
     def snapshot(self):
-        """The workspaces, the panes, and by pane the workspace, the state and the tab's name of each agent."""
+        """The workspaces, the panes, and by pane the agents."""
         try:
             found = self.call("api", "snapshot")["result"]["snapshot"]
             tabs = {tab["tab_id"]: tab["label"] for tab in found["tabs"]}
-            agents = {agent["pane_id"]: (agent["workspace_id"], agent["agent_status"], tabs.get(agent["tab_id"], ""))
-                      for agent in found["agents"]}
+            agents = {}
+            for agent in found["agents"]:
+                session = agent.get("agent_session") or {}
+                agents[agent["pane_id"]] = Agent(
+                    agent["workspace_id"], agent["agent_status"], tabs.get(agent["tab_id"], ""),
+                    session.get("value") if session.get("agent") == "claude" else None)
             workspaces = [dict(entry, workspace_id=entry["workspace_id"], label=entry["label"]) for entry in found["workspaces"]]
             return workspaces, found["panes"], agents
         except (KeyError, TypeError):
@@ -473,7 +595,7 @@ def write_view(path, view):
         raise SidebarError("cannot write %s: %s" % (path, error.strerror))
 
 
-def sync(session, primary, mate, view_file):
+def sync(session, primary, mate, view_file, claude):
     homes = read_homes(sys.stdin)
     herdr = Herdr(session)
     # Two syncs at once would each make a window.
@@ -483,9 +605,9 @@ def sync(session, primary, mate, view_file):
         except OSError:
             return
         workspaces, panes, agents = herdr.snapshot()
-        write_view(view_file, plan(homes, workspaces, panes, agents, primary, mate).view)
+        write_view(view_file, plan(homes, workspaces, agents, primary, mate).view)
         workspaces = keep_base(herdr, workspaces, panes, view_file, homes[0].path)
-        shown = plan(homes, workspaces, panes, agents, primary, mate)
+        shown = plan(homes, workspaces, agents, primary, mate, ClaudeSessions(claude))
         if [entry["workspace_id"] for entry in workspaces] != shown.order:
             herdr.ask("workspace.move_block", {"workspace_ids": shown.order, "before_workspace_id": None})
         reports = (changes(workspaces, "workspace", WORKSPACE_TOKENS, shown.workspaces)
@@ -545,6 +667,7 @@ def settings_rows(primary, mate):
     agents = [[token("$" + stuck, color(COLORS["stuck"])), token("$" + idle, color(COLORS["idle"])), token("$" + whose, color(DIM))]
               for stuck, idle, whose in GONE_TOKENS]
     agents.append([*states, token("$nexus_home", color(DIM))])
+    agents += [[token("$" + name, color(COLORS["working"]))] for name in OWN_TOKENS]
 
     def table(name, rows):
         return ["[ui.sidebar.%s]" % name, "rows = [", *("  [%s]," % ", ".join(row) for row in rows), "]"]
@@ -611,7 +734,7 @@ def main(arguments):
     view_file = os.environ["NEXUS_SIDEBAR_VIEW"]
     try:
         if command == "sync":
-            sync(rest[0], primary, mate, view_file)
+            sync(rest[0], primary, mate, view_file, os.environ["NEXUS_SIDEBAR_CLAUDE"])
         elif command == "clear":
             clear(rest[0], view_file)
         elif command == "rows":
