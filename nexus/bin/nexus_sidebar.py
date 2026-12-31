@@ -96,7 +96,7 @@ BACKLOG_ITEM = re.compile(r"^- \[ \] (\S+) - (.*)$")
 BACKLOG_FIELDS = re.compile(r" (?=https?://|blocked-by: |\((?:repo|kind|priority|hold|hold-until): |\(since [0-9])")
 BACKLOG_HOLD = re.compile(r" \(hold: ")
 
-BLOCK_START = "# >>> nexus sidebar: added by `nexus sidebar settings --apply`"
+BLOCK_START = "# >>> nexus sidebar: added by nexus sidebar settings --apply"
 BLOCK_END = "# <<< nexus sidebar"
 SIDEBAR_TABLE = re.compile(r"^(?:[^#]*[^#A-Za-z0-9_-])?sidebar\"?\s*[].=]", re.MULTILINE)
 
