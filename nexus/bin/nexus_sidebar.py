@@ -386,6 +386,9 @@ def settings_rows(primary, mate):
         return "fg = " + json.dumps(value)
 
     hides_tasks = "{ starts_with = %s, hide = true }" % json.dumps(TASK_MARK, ensure_ascii=False)
+    # A task can also be a tab in its home's workspace.
+    hides_ours = "{ equals = %s, hide = true }, { starts_with = %s, hide = true }, %s" % (
+        json.dumps(primary), json.dumps(mate), hides_tasks)
     own_name = token("workspace", "rules = [%s]" % ", ".join([
         hides_tasks,
         "{ equals = %s, %s, bold = true }" % (json.dumps(primary), color(NAME_COLOR)),
@@ -394,7 +397,7 @@ def settings_rows(primary, mate):
     spaces = [[own_name] + [token("$nexus_" + state, color(value)) for state, value in COLORS.items()]]
     # Until the view is set, and once it is cleared, herdr lists every agent.
     agents = [
-        [token("$nexus_what", color(NAME_COLOR), "bold = true"), token("workspace", "rules = [%s]" % hides_tasks)],
+        [token("$nexus_what", color(NAME_COLOR), "bold = true"), token("workspace", "rules = [%s]" % hides_ours)],
         [token("$nexus_state", color(COLORS["working"]), "rules = [%s]" % ", ".join([
             "{ equals = %s, %s }" % (json.dumps(NEEDS_YOU), color(COLORS["needs"])),
             "{ equals = %s, %s }" % (json.dumps(CHECKS_RUNNING), color(COLORS["merge"])),
