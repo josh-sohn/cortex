@@ -286,11 +286,18 @@ def missing_programs():
         yield "the font Hack Nerd Font is not installed: brew install --cask font-hack-nerd-font, or https://www.nerdfonts.com"
 
 
+def grok_row():
+    """What to do for the Nexus row on Grok: its settings are changed only by the command that owns them."""
+    program, command = "grok", os.path.join(BIN, "nexus-grok.sh")
+    if shutil.which(program) and subprocess.run([command, "settings", "--check"], stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        yield "Grok does not show the Nexus row of this home: nexus grok settings --apply"
+
+
 def main(arguments):
     run = Run(arguments == ["--apply"])
     run.wezterm()
     run.herdr()
-    by_hand = list(missing_programs())
+    by_hand = [*missing_programs(), *grok_row()]
     for kind, name, value, meaning in home_rows():
         if kind == "config":
             run.switch(name, value, meaning)

@@ -29,10 +29,16 @@
 # Adding to it is a deliberate change.
 # shellcheck disable=SC2034 # Read by the tests that source this file.
 PARITY_OUTSIDE='.agents/skills/nexus-protoss/.claude-plugin/plugin.json
+.agents/skills/nexus-protoss/grok/nexus-protoss-grok.ts
 .agents/skills/nexus-protoss/hooks/hooks.json
+.agents/skills/nexus-protoss/hooks/nexus-protoss-claude.ts
 .agents/skills/nexus-protoss/hooks/register.ts
+.agents/skills/nexus-protoss/lib/nexus-protoss-drawings.ts
+.agents/skills/nexus-protoss/lib/nexus-protoss-home.ts
+.agents/skills/nexus-protoss/lib/nexus-protoss-node.ts
 .agents/skills/nexus-protoss/lib/nexus-protoss-pictures.ts
 .agents/skills/nexus-protoss/lib/nexus-protoss-screen.ts
+.agents/skills/nexus-protoss/lib/nexus-protoss-terminal.ts
 .agents/skills/nexus-protoss/tests/protoss.test.ts
 .agents/skills/nexus-sidebar/.claude-plugin/plugin.json
 .agents/skills/nexus-sidebar/hooks/hooks.json
@@ -44,6 +50,7 @@ PARITY_OUTSIDE='.agents/skills/nexus-protoss/.claude-plugin/plugin.json
 .github/workflows/nexus-ci.yml
 .github/workflows/nexus-sync-firstmate.yml
 .github/workflows/nexus-sync-pstack.yml
+.pi/extensions/nexus-protoss.ts
 THIRD_PARTY_NOTICES.md'
 
 # PARITY_FOLDERS is every name the folder has had in the history, the present

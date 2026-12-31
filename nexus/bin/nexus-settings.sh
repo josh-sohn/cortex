@@ -23,7 +23,9 @@
 # written, and a link stays a link. A file that has settings of its own where
 # the block would go, or that cannot be read as expected, is left alone and
 # named. Claude Code's settings.json has no room for a marked block, so it is
-# only read, and what to put there is said.
+# only read, and what to put there is said. Where Grok is installed and does
+# not show the Nexus row, the command that adds it, `nexus grok settings`, is
+# named and not run.
 #
 # The home is FM_HOME, which defaults to the repository this file is in. A
 # second mate's home is refused. Nothing is installed: a program or font that is

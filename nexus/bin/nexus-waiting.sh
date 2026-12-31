@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # nexus-waiting.sh - prints the short list of what waits for the owner, which is the titles of the open cards and is shown above the prompt by the Protoss screen.
 #
-# Usage: nexus-waiting.sh list                    (reached as `nexus waiting`)
+# Usage: nexus-waiting.sh list [--written]        (reached as `nexus waiting`)
 #        nexus-waiting.sh add <key> "<words>"
 #        nexus-waiting.sh done <key>
 #        nexus-waiting.sh watched
 #        nexus-waiting.sh -h | --help
 #
 #   list     prints each open card of every home on this machine as <key>, a
-#            tab and its title, oldest first. A home whose cards cannot be read
-#            is named on standard error
+#            tab and its title, oldest first. --written puts between them when
+#            the card was last written, in seconds since 1970. A home whose
+#            cards cannot be read is named on standard error
 #   add      gives the open card <key> of this home a new title; a key with no
 #            card is refused, because a card needs its background
 #   done     closes the card <key> of this home, as `nexus cards close` does; a

@@ -27,7 +27,9 @@ Outside this folder Nexus owns:
 - the landing page [`.github/README.md`](../.github/README.md);
 - the identity section at the end of [`AGENTS.md`](../AGENTS.md);
 - the update command, the [`updatenexus`](../.agents/skills/updatenexus/SKILL.md) skill;
-- the [Protoss screen](docs/launcher.md#the-protoss-screen), a mod for Claude Code: its [manifest](../.agents/skills/nexus-protoss/.claude-plugin/plugin.json), its [module list](../.agents/skills/nexus-protoss/hooks/hooks.json), the [module](../.agents/skills/nexus-protoss/hooks/register.ts), its [texts and widths](../.agents/skills/nexus-protoss/lib/nexus-protoss-screen.ts), its [pictures](../.agents/skills/nexus-protoss/lib/nexus-protoss-pictures.ts) and its [tests](../.agents/skills/nexus-protoss/tests/protoss.test.ts);
+- the [Protoss screen](docs/launcher.md#the-protoss-screen), a mod for Claude Code: its [manifest](../.agents/skills/nexus-protoss/.claude-plugin/plugin.json), its [module list](../.agents/skills/nexus-protoss/hooks/hooks.json), the [module](../.agents/skills/nexus-protoss/hooks/register.ts), [what Claude Code says](../.agents/skills/nexus-protoss/hooks/nexus-protoss-claude.ts) and its [tests](../.agents/skills/nexus-protoss/tests/protoss.test.ts), and in the same folder the files that know no tool: the [texts and widths](../.agents/skills/nexus-protoss/lib/nexus-protoss-screen.ts), the [pictures](../.agents/skills/nexus-protoss/lib/nexus-protoss-pictures.ts), [drawings](../.agents/skills/nexus-protoss/lib/nexus-protoss-drawings.ts), [terminal text](../.agents/skills/nexus-protoss/lib/nexus-protoss-terminal.ts), [reading of the home](../.agents/skills/nexus-protoss/lib/nexus-protoss-home.ts) and [what it needs of Node](../.agents/skills/nexus-protoss/lib/nexus-protoss-node.ts);
+- the same screen [on Pi](docs/launcher.md#the-protoss-screen-on-pi), the extension [`.pi/extensions/nexus-protoss.ts`](../.pi/extensions/nexus-protoss.ts), which draws with the files that know no tool;
+- its [one row on Grok](docs/launcher.md#the-nexus-row-on-grok), [printed](../.agents/skills/nexus-protoss/grok/nexus-protoss-grok.ts) with the same files;
 - the [sidebar's clock](docs/second-mates.md#the-sidebar), a mod for Claude Code: its [manifest](../.agents/skills/nexus-sidebar/.claude-plugin/plugin.json), its [module list](../.agents/skills/nexus-sidebar/hooks/hooks.json), the [module](../.agents/skills/nexus-sidebar/hooks/register.ts) and its [tests](../.agents/skills/nexus-sidebar/tests/sidebar.test.ts);
 - the three GitHub workflows [`.github/workflows/nexus-ci.yml`](../.github/workflows/nexus-ci.yml), [`.github/workflows/nexus-sync-firstmate.yml`](../.github/workflows/nexus-sync-firstmate.yml) and [`.github/workflows/nexus-sync-pstack.yml`](../.github/workflows/nexus-sync-pstack.yml), described in [workflows](docs/workflows.md);
 - [`.github/CODEOWNERS`](../.github/CODEOWNERS), the one line that names who approves a change; see [who may merge](docs/maintenance.md#who-may-merge);
@@ -47,7 +49,9 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-doctor.sh`](bin/nexus-doctor.sh) | `nexus doctor` |
 | [`bin/nexus-fleet.sh`](bin/nexus-fleet.sh) | `nexus fleet` |
 | [`bin/nexus-fleet-gate.sh`](bin/nexus-fleet-gate.sh) | `nexus fleet-gate`; run by the SSH server as the forced command of the key another machine reads this one with |
+| [`bin/nexus-grok.sh`](bin/nexus-grok.sh) | `nexus grok`; run by Grok for its status line |
 | [`bin/nexus-herdr-labels.sh`](bin/nexus-herdr-labels.sh) | `nexus herdr-labels` |
+| [`bin/nexus-limits.sh`](bin/nexus-limits.sh) | `nexus limits`; run by the watcher of the primary's home once it is armed |
 | [`bin/nexus-messages.sh`](bin/nexus-messages.sh) | `nexus messages`; run by the watcher of the primary's home once it is armed |
 | [`bin/nexus-private.sh`](bin/nexus-private.sh) | `nexus private` |
 | [`bin/nexus-publish-check.sh`](bin/nexus-publish-check.sh) | `nexus publish-check` |
@@ -84,7 +88,8 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus_recommended.py`](bin/nexus_recommended.py) | run by `nexus settings`: compares this computer with the recommended settings and changes it |
 | [`bin/nexus_sidebar.py`](bin/nexus_sidebar.py) | run by `nexus sidebar`: what the sidebar shows, and how herdr is told |
 | [`bin/nexus_base.py`](bin/nexus_base.py) | run by `nexus sidebar` in a window of its own: the Nexus with the second mates and tasks around it; `bin/nexus_board.py` draws the Nexus with it |
-| [`bin/nexus_settings.py`](bin/nexus_settings.py) | imported by `bin/nexus_board.py` and `bin/nexus_sidebar.py`: adds their lines to herdr's settings file and takes them out |
+| [`bin/nexus_grok.py`](bin/nexus_grok.py) | run by `nexus grok settings`: the section in Grok's settings file |
+| [`bin/nexus_settings.py`](bin/nexus_settings.py) | imported by `bin/nexus_board.py`, `bin/nexus_sidebar.py` and `bin/nexus_grok.py`: adds their lines to herdr's or Grok's settings file and takes them out |
 | [`hooks/pre-push`](hooks/pre-push) | installed by hand as a development copy's pre-push hook |
 
 ## Commands
@@ -149,7 +154,7 @@ Without any of them a Nexus home behaves as a Firstmate home does, but for one l
 - [`docs/daily-updates.md`](docs/daily-updates.md): the daily check for what is new in the original, pstack, the axi tools and the plugins, what each notification asks for, and how each tool is updated; [`docs/watched-tools.example.json`](docs/watched-tools.example.json) is the list of watched tools a new home starts from.
 - [`docs/error-pause.md`](docs/error-pause.md): the pause after error-ended turns.
 - [`docs/fleet.md`](docs/fleet.md): `nexus fleet status`, the read-only view of several machines, and the setup on each.
-- [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and how it is known.
+- [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and for the one row on Grok, and how it is known.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor, the update command, the Protoss screen, the cards and the messages.
 - [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, who may merge and how that rule is set, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
 - [`docs/messages-page.example.md`](docs/messages-page.example.md): the empty page on which a person says what matters in their messages.

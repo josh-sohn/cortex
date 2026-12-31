@@ -5,7 +5,7 @@
 # Offline. Prints one line per case and stops at the first that fails.
 #
 # The primary's window is also read by the tools that type into it. So the main
-# case runs their real readers, bin/fm-composer-lib.sh, over the same screens
+# case runs their real readers, through window-lib.sh, over the same screens
 # of Claude Code 2.1.358 taken with the screen on and with it off, and holds
 # each reader to one answer for both. Only a running turn may be found with the
 # screen on where it is not without it, never the other way. A capture is a
@@ -24,43 +24,14 @@ set -u
 
 # shellcheck source=tests/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../../tests/lib.sh"
-# shellcheck source=bin/fm-composer-lib.sh
-. "$ROOT/bin/fm-composer-lib.sh"
+# shellcheck source=nexus/tests/window-lib.sh
+. "$ROOT/nexus/tests/window-lib.sh"
 
 MOD=$ROOT/.agents/skills/nexus-protoss
 SCREENS=$ROOT/nexus/tests/fixtures/protoss-screen
 TMP_ROOT=$(fm_test_tmproot nexus-protoss-screen)
-TMUX_CAPS=$'styled=1\ncursor=1\nidentity=1\nrows=0'
-HERDR_CAPS=$'styled=1\ncursor=0\nidentity=1\ncortex=ask'
-
-# composer <caps> <screen> <cursor row> <identity>: the verdict an adapter ends
-# with, which asks again with the pane's identity when the first answer needs it.
-composer() {
-  local verdict
-  verdict=$(fm_composer_classify_screen "$1" "$2" "$3")
-  [ "$verdict" != need-identity ] || verdict=$(fm_composer_classify_screen "$1" "$2" "$3" "$4")
-  printf '%s' "$verdict"
-}
-
-# cursor_row <plain capture>: the last row of the prompt, above its lower rule.
-cursor_row() { awk '/^(─)+[[:space:]]*$/ { rule = NR } END { print rule - 2 }' <<< "$1"; }
-
-# answers <capture>: what each reader says about it, on one line: the composer
-# as tmux and as herdr read it, a running turn as Claude Code's and with no
-# harness named, a dialog, and the text the composer holds.
-answers() {
-  local screen plain tail held='' claude=idle any=idle
-  screen=$(cat "$1")
-  plain=$(printf '%s\n' "$screen" | fm_composer_strip_ansi)
-  tail=$(printf '%s\n' "$plain" | grep -v '^[[:space:]]*$' | tail -12)
-  ! printf '%s' "$tail" | fm_busy_lines_match claude || claude=busy
-  ! printf '%s' "$tail" | fm_busy_lines_match '' || any=busy
-  fm_composer_extract_selected_content styled=0 "$plain" held || held='(no composer)'
-  printf 'tmux=%s herdr=%s claude=%s any=%s dialog=%s held=%s' \
-    "$(composer "$TMUX_CAPS" "$screen" "$(cursor_row "$plain")" probe-absent)" \
-    "$(composer "$HERDR_CAPS" "$screen" '' $'claude\tidle')" \
-    "$claude" "$any" "$(fm_composer_blocking_dialog "$screen")" "$held"
-}
+WINDOW_TMUX_IDENTITY='probe-absent'
+claude_answers() { answers "$1" claude $'claude\tidle'; }
 
 # A pair of captures proves nothing about a drawing that is not in it.
 test_the_captures_show_every_drawing() {
@@ -94,8 +65,8 @@ test_the_readers_answer_the_same() {
   while IFS='|' read -r name want on; do
     assert_contains "$(fm_composer_strip_ansi < "$SCREENS/with/$name.ansi")" '◈ NEXUS' "$name: the capture with the screen on does not show it"
     assert_no_grep 'NEXUS' "$SCREENS/without/$name.ansi" "$name: the capture with the screen off shows it"
-    assert_equals "$want" "$(answers "$SCREENS/without/$name.ansi")" "$name, with the screen off"
-    assert_equals "${on:-$want}" "$(answers "$SCREENS/with/$name.ansi")" "$name, with the screen on"
+    assert_equals "$want" "$(claude_answers "$SCREENS/without/$name.ansi")" "$name, with the screen off"
+    assert_equals "${on:-$want}" "$(claude_answers "$SCREENS/with/$name.ansi")" "$name, with the screen on"
     count=$((count + 1))
   done <<'EOF'
 start|tmux=empty herdr=empty claude=idle any=idle dialog= held=

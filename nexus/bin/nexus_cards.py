@@ -353,10 +353,19 @@ class Commands:
             if home.path:
                 print(cards_folder(home.path))
 
-    def waiting_list(self):
+    def waiting_list(self, *options):
+        if options and options != ("--written",):
+            raise Usage("list takes --written")
         homes = columns.find_homes(self.home)
+        folders = {home.id: home.path for home in homes}
         for card in oldest_first(card for home in homes for card in cards_of(home)[0]):
-            print(f"{card['key']}\t{card['title']}")
+            fields = [card["key"], card["title"]]
+            if options:
+                try:
+                    fields.insert(1, str(int(os.stat(card_path(folders[card["home"]], card["key"])).st_mtime)))
+                except FileNotFoundError:
+                    continue
+            print("\t".join(fields))
         for home in homes:
             if home.read != "unread":
                 continue
@@ -459,7 +468,7 @@ def read_input(source):
 COMMANDS = {
     "cards": {"list": (0, 2), "add": (0, 1), "update": (1, 2), "close": (1, 1), "show": (1, 1), "check": (0, 0),
               "name": (2, 2)},
-    "waiting": {"add": (2, 2), "done": (1, 1), "list": (0, 0), "watched": (0, 0)},
+    "waiting": {"add": (2, 2), "done": (1, 1), "list": (0, 1), "watched": (0, 0)},
 }
 
 
