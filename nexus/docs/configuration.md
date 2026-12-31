@@ -73,7 +73,7 @@ The three `NEXUS_PRIVATE_*` and `NEXUS_QUALITY_DIR` variables exist so that test
 
 Nexus scripts also honor four of Firstmate's variables and one of herdr's, with the meaning they have there:
 
-- `FM_HOME`, the home a script acts on: the doctor, the status command, the fleet command, `nexus waiting`, `nexus working`, the quality script, the launch hook and the update notice fix read it, and the launcher refuses to start when it names another home than its own; for the fleet command it is the home whose machine list and record of reached machines are used.
+- `FM_HOME`, the home a script acts on: the doctor, the status command, the fleet command, `nexus cards`, `nexus waiting`, `nexus working`, the quality script, the launch hook and the update notice fix read it, and the launcher refuses to start when it names another home than its own; for the fleet command it is the home whose machine list and record of reached machines are used.
 - `FM_ROOT_OVERRIDE`, the code root: the doctor, the status command and the fleet command.
 - `FM_CONFIG_OVERRIDE`, the home's config folder: the quality script, the launch hook and the update notice fix.
 - `HERDR_SESSION`, the herdr session: `nexus herdr-labels` looks in it for the home's workspace, as a launch does, and in `default` without it.
@@ -119,5 +119,7 @@ These are written by Nexus's own code and are not settings.
 | `state/.tool-updates-nexus` | The update notice fix | Harmless; the fix starts again from Firstmate's own record. See [update notice](update-notice.md#state). |
 | `state/.nexus-error-pause` | The error pause | The next pause starts from Firstmate's fixed spacing. |
 | `state/nexus-fleet-reached` | `nexus fleet status`, in the home it is run from | Only the times are lost: the next run shows each machine as never reached from this home until it answers. See [fleet](fleet.md#the-record-of-reached-machines). |
-| `state/nexus-waiting` | `nexus waiting`, for the row above the prompt of the [Protoss screen](launcher.md#the-protoss-screen) | The list is empty. |
+| `state/nexus-cards/<key>.json` | `nexus cards`, one file per [open card](launcher.md#the-cards-and-the-four-columns) | The card is gone; a captain hold it stands for stays as it is. |
+| `state/nexus-names/<task>` | `nexus cards name` | The task is shown by its backlog title again. |
+| `state/nexus-waiting` | `nexus cards` and `nexus waiting` in the primary's home, for the row above the prompt of the [Protoss screen](launcher.md#the-protoss-screen) | The row is empty until `nexus waiting list` or the next change of a card writes it again. |
 | `data/<task-id>/quality.record` and `data/<task-id>/quality/` | The [launch hook](spawn-hook.md), at a ship worker's first launch | They describe a section already in the worker's instructions; nothing reads them at a later launch. |

@@ -88,14 +88,8 @@ waiting on you 2   Drive sync tonight · 3 PRs to review
 - The working words replace Claude Code's own, one for each turn, and a turn closes with `Warped in 3s`.
   What Claude Code says instead of a word, such as that it is compacting or retrying, stays as it is.
   The full transcript (`ctrl+o`) keeps Claude Code's whole closing line.
-- The row above the prompt shows what waits for the owner, from the list the primary keeps with [`nexus waiting`](../bin/nexus-waiting.sh).
-  Without an item there is no row.
-
-```sh
-nexus waiting add drive "Drive sync tonight"
-nexus waiting done drive
-nexus waiting list
-```
+- The row above the prompt shows what waits for the owner, the titles of the [open cards](#the-cards-and-the-four-columns), oldest first.
+  Without a card there is no row.
 
 Switch it on with `echo protoss > config/nexus-theme` in the home, and off by deleting that file.
 A session that is running follows at `/reload-plugins`; a new one starts with it.
@@ -106,3 +100,28 @@ Its colors are for a dark window, and darker ones are used when Claude Code's `t
 With the theme `auto` it can learn of a light window only from the terminal's `COLORFGBG`, so on a light terminal that does not set it, choose a light theme in `/config`.
 
 The tools that type into the primary's window read it first, and the screen does not change what they find: [`protoss-screen.test.sh`](../tests/protoss-screen.test.sh) runs their readers over the same screens with it on and off.
+
+## The cards and the four columns
+
+What waits for the owner is a card: one short record with a title, its background in plain words, the options and which of them is the pick.
+A card is added, changed and closed with [`nexus cards`](../bin/nexus-cards.sh), in the home that asks, and is deleted when it is closed.
+A second mate's home keeps its own cards.
+
+```sh
+nexus cards add card.json
+nexus cards name fix-login "Login works again"
+nexus cards list
+nexus cards close drive-sync
+```
+
+`nexus cards list` reads every home on this machine and shows four columns: next, working, needs you and awaiting merge.
+Only the cards are stored.
+The other columns are read at each call from the backlog, the task records and the saved pull request readings Firstmate keeps, and [`nexus_columns.py`](../bin/nexus_columns.py) says which record decides what.
+It asks GitHub nothing, so a pull request whose last reading is older than 15 minutes shows as awaiting merge without saying what it waits for.
+A home that cannot be read is named with the reason, and records that contradict each other are named under their home.
+
+`nexus cards check` names what needs tidying, among it each captain hold that has no card: such a hold is in no column.
+Closing a card never answers the hold it stands for.
+
+[`nexus waiting list`](../bin/nexus-waiting.sh) prints the open cards' titles alone, and writes the file the Protoss screen reads.
+There is nothing to switch on: a home without a card or a name shows its columns all the same, and no other command or running session reads any of it but the screen.

@@ -161,9 +161,6 @@ class Home:
             self.read, self.why = "unread", f"its records could not be read: {error.strerror}"
 
     def load_records(self):
-        if not os.path.isdir(self.state()) or not os.access(self.state(), os.R_OK | os.X_OK):
-            self.read, self.why = "unread", "it has no state folder that can be read"
-            return
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             snapshot = pool.submit(run, ["bash", os.path.join(CODE, "bin/fm-fleet-snapshot.sh"), "--contribution-input"],
                                    self.path)
@@ -462,6 +459,8 @@ def find_homes(primary):
         if place != "local":
             home.read = "unread"
             home.why = "it is on another machine" if place == "remote" else "its line in the list of second mates could not be read"
+        elif not os.access(home.state(), os.R_OK | os.X_OK):
+            home.read, home.why = "unread", "it has no state folder that can be read"
         homes.append(home)
     return homes
 
