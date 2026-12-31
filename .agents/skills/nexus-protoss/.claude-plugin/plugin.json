@@ -1,7 +1,7 @@
 {
   "name": "nexus-protoss",
   "version": "1.0.0",
-  "description": "The Protoss screen of a Nexus home's primary Claude Code session: the Nexus a chat starts with, a gold and blue status line, its own working words, and above the prompt a shield dome beside the open cards. It draws only in a home whose config/nexus-theme holds the word protoss, and is otherwise a complete no-op.",
+  "description": "The Protoss screen of a Nexus home's primary Claude Code session: the Nexus a chat starts with, a gold and blue status line, its own working words, and above the prompt a psi orb beside the open cards. It draws only in a home whose config/nexus-theme holds the word protoss, and is otherwise a complete no-op.",
   "author": {
     "name": "Nexus",
     "url": "https://github.com/josh-sohn/nexus"

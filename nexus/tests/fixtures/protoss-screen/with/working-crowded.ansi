@@ -15,20 +15,20 @@
 [38;2;168;168;168m[48;2;50;50;50m❯ [38;2;255;255;255mhello[39m
 
 [38;2;255;255;255m[49m⏺[39m Done.
-[38;2;168;168;168m✻ Warped in 0s · done 7:47 PM[39m
+[38;2;168;168;168m✻ Warped in 0s · done 8:06 PM[39m
 
 [38;2;168;168;168m[48;2;50;50;50m❯ [38;2;255;255;255msleep now[39m
 
-[38;2;240;112;113m[49m✻[39m [38;2;240;112;113mAligning pylons… [38;2;168;168;168m(16s)[39m
+[38;2;240;112;113m[49m·[39m [38;2;240;112;113mTracing warp paths… [38;2;168;168;168m(16s)[39m
 [38;2;168;168;168m  ⎿  Tip: Start small, ask Claude for a plan, and check its edits[39m
-             [1m[38;2;255;107;107mneeds you 12[0m                                                                                           [38;2;168;168;168m[-][39m
- [38;2;95;175;255m⢀⡴⠒⠛⠛⠒⢦⡀[39m    Made-up question 12, is it fine to go ahead? · Made-up question 11, is it fine to go ahead?
-[38;2;95;175;255m⢰⠋[39m  [38;2;210;236;255m╱╲[39m  [38;2;95;175;255m⠙⡆[39m   Made-up question 10, is it fine to go ahead? · Made-up question 9, is it fine to go ahead?
-[38;2;95;175;255m⠏[39m   [38;2;95;175;255m╲╱[39m   [38;2;95;175;255m⠹[39m   Made-up question 8, is it fine to go ahead? · Made-up question 7, is it fine to go ahead?
-[38;2;255;215;95m▔▔▔▔▔▔▔▔▔▔[39m   Made-up question 6, is it fine to go ahead? · Made-up question 5, is it fine to go ahead? · +4 more
+ [38;2;95;175;255m⣠[38;2;47;63;92m⠔⠊⠉⠉⠑⠢[38;2;95;175;255m⣄[39m    [1m[38;2;255;107;107mneeds you 12[0m                                                                                           [38;2;168;168;168m[-][39m
+[38;2;95;175;255m⡰⡁[39m [38;2;137;197;255m⡴⠋⠉⠙⠲⡌[38;2;95;175;255m⢆[39m   Made-up question 12, is it fine to go ahead? · Made-up question 11, is it fine to go ahead?
+[38;2;95;175;255m⡇[38;2;137;197;255m⣇⠘[39m [38;2;210;236;255m⢾⡷[38;2;137;197;255m⠐⡄⢹[38;2;95;175;255m⢸[39m   Made-up question 10, is it fine to go ahead? · Made-up question 9, is it fine to go ahead?
+[38;2;95;175;255m⠱[38;2;137;197;255m⡘⠦⣄⣀⣠⠞[39m [38;2;137;197;255m⢈[38;2;95;175;255m⠎[39m   Made-up question 8, is it fine to go ahead? · Made-up question 7, is it fine to go ahead?
+ [38;2;95;175;255m⠙⠢⢄⣀⣀⡠⠔⠋[39m    Made-up question 6, is it fine to go ahead? · Made-up question 5, is it fine to go ahead? · +4 more
 
 [38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 [38;2;168;168;168m❯ [7m[39m [0m
 [38;2;136;136;136m────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-[39m  [38;2;255;215;95m◈ NEXUS[39m  Opus 5.6[38;2;168;168;168m medium[39m   [1m[38;2;255;215;95m◉ OBSERVATORY[0m  ctrl+b a [1m[38;2;255;215;95m◉[0m   [38;2;95;175;255menergy ▰▰▰▰▰▰▰▰▰▱ [38;2;255;215;95m94%[39m   [38;2;95;175;255mweekly limit [38;2;255;215;95m62%[39m left, resets Sat
+[39m  [38;2;255;215;95m◈ NEXUS[39m  Opus 5.6[38;2;168;168;168m medium[39m   [1m[38;2;255;215;95m◉ OBSERVATORY[0m  ctrl+b a [1m[38;2;255;215;95m◉[0m   [38;2;95;175;255menergy ▰▰▰▰▰▰▰▰▱▱ [38;2;255;215;95m84%[39m   [38;2;95;175;255mweekly limit [38;2;255;215;95m62%[39m left, resets Sat
   [38;2;255;107;128m⏵⏵ bypass permissions on[38;2;168;168;168m (shift+tab to cycle) · esc to interrupt[39m

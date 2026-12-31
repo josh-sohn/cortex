@@ -1,5 +1,5 @@
 // The pictures of the Protoss screen: the Nexus a chat starts with, in three sizes, and the
-// shield dome above the prompt. Nothing here touches the engine.
+// psi orb above the prompt. Nothing here touches the engine.
 //
 // A Nexus is fixed rows of letters, each a color of its table, and `.` is the window's own
 // ground. Two rows of letters make one row of the window, because a half block shows two
@@ -163,50 +163,63 @@ function pictureOf(points: readonly string[]): Picture {
 /** The Nexus, the largest first. */
 export const NEXUS_PICTURES: readonly Picture[] = [LARGE, MIDDLE, SMALL].map(pictureOf);
 
-/** The shield dome over a small Nexus: a thin crystal on its ground. */
-const DOME = [
-  " ⢀⡴⠒⠛⠛⠒⢦⡀ ",
-  "⢰⠋  ╱╲  ⠙⡆",
-  "⠏   ╲╱   ⠹",
-  "▔▔▔▔▔▔▔▔▔▔",
+/** The psi orb: two currents that curl around a bright core, with dark between them, in braille dots. */
+const ORB = [
+  " ⣠⠔⠊⠉⠉⠑⠢⣄ ",
+  "⡰⡁ ⡴⠋⠉⠙⠲⡌⢆",
+  "⡇⣇⠘ ⢾⡷⠐⡄⢹⢸",
+  "⠱⡘⠦⣄⣀⣠⠞ ⢈⠎",
+  " ⠙⠢⢄⣀⣀⡠⠔⠋ ",
 ];
-/** What each of its cells is: `A` and `B` the crystal, `G` the ground, a number the part of the shield that empties then. */
-const DOME_PARTS = [
-  " 43211234 ",
-  "65  AA  56",
-  "7   BB   7",
-  "GGGGGGGGGG",
+/** What each of its cells is: `r` the rim, `c` a current, `C` the core. */
+const ORB_PARTS = [
+  " rrrrrrrr ",
+  "rr ccccccr",
+  "rcc CCcccr",
+  "rcccccc cr",
+  " rrrrrrrr ",
 ];
-const SHIELD_PARTS = 7;
 
-type DomeColors = { shield: string; empty: string; A: string; B: string; G: string };
-const DOME_COLORS = {
+type OrbColors = { empty: string; r: string; c: string; C: string };
+const ORB_COLORS = {
   dark: {
-    full: { shield: "#5fafff", empty: "#2f3f5c", A: "#d2ecff", B: "#5fafff", G: "#ffd75f" },
-    low: { shield: "#c84a35", empty: "#2f3f5c", A: "#ff8a6b", B: "#c84a35", G: "#b9822c" },
+    full: { empty: "#2f3f5c", r: "#5fafff", c: "#89c5ff", C: "#d2ecff" },
+    low: { empty: "#2f3f5c", r: "#c84a35", c: "#ff8a6b", C: "#ff8a6b" },
   },
   light: {
-    full: { shield: "#2e7fd1", empty: "#c3cedf", A: "#5fafff", B: "#1f5fa8", G: "#b9822c" },
-    low: { shield: "#c84a35", empty: "#c3cedf", A: "#e0694c", B: "#c84a35", G: "#8c611f" },
+    full: { empty: "#c3cedf", r: "#2e7fd1", c: "#4a98e8", C: "#1f5fa8" },
+    low: { empty: "#c3cedf", r: "#c84a35", c: "#e0694c", C: "#c84a35" },
   },
-} as const satisfies Record<"dark" | "light", Record<"full" | "low", DomeColors>>;
+} as const satisfies Record<"dark" | "light", Record<"full" | "low", OrbColors>>;
 
-export const DOME_COLUMNS = 10;
-export const DOME_ROWS = DOME.length;
+export const ORB_COLUMNS = 10;
+export const ORB_ROWS = ORB.length;
+/** A cell of braille is four rows of dots. */
+const DOT_ROWS = 4;
+/** The rows of dots that stay full however little is left, so that their red can be seen. */
+const LAST_DOT_ROWS = 4;
 
-/** The dome with `energy` percent of its shield, emptied from the top. The last part always stays, so that its red can be seen. */
-export function domePicture(energy: number, isLight: boolean): Picture {
-  const colors: DomeColors = DOME_COLORS[isLight ? "light" : "dark"][isLow(energy) ? "low" : "full"];
-  const empty = SHIELD_PARTS - Math.max(1, Math.round((energy / 100) * SHIELD_PARTS));
-  const rows = DOME.map((line, y) => {
+/** The rows, from 0 to 3, of the dots in a braille cell. */
+function dotRowsOf(cell: string): number[] {
+  const dots = (cell.codePointAt(0) ?? 0) - 0x2800;
+  return [0, 1, 2, 0, 1, 2, 3, 3].filter((_, bit) => (dots >> bit) & 1);
+}
+
+/** The orb filled to `energy` percent from below. What is empty stays faint, and what is left turns red when it is little. */
+export function orbPicture(energy: number, isLight: boolean): Picture {
+  const colors: OrbColors = ORB_COLORS[isLight ? "light" : "dark"][isLow(energy) ? "low" : "full"];
+  const dotRows = ORB_ROWS * DOT_ROWS;
+  const top = dotRows - Math.max(LAST_DOT_ROWS, Math.round((energy / 100) * dotRows));
+  const rows = ORB.map((line, y) => {
     const row: Cells[] = [];
     [...line].forEach((text, x) => {
-      const part = DOME_PARTS[y]?.[x] ?? " ";
-      if (part === " ") addCell(row, { text });
-      else if (part === "A" || part === "B" || part === "G") addCell(row, { text, color: colors[part] });
-      else addCell(row, { text, color: Number(part) <= empty ? colors.empty : colors.shield });
+      const part = ORB_PARTS[y]?.[x];
+      if (part !== "r" && part !== "c" && part !== "C") return addCell(row, { text });
+      const dots = dotRowsOf(text);
+      const isFull = dots.filter((dot) => y * DOT_ROWS + dot >= top).length * 2 >= dots.length;
+      addCell(row, { text, color: isFull ? colors[part] : colors.empty });
     });
     return row;
   });
-  return { columns: DOME_COLUMNS, rows };
+  return { columns: ORB_COLUMNS, rows };
 }

@@ -242,8 +242,9 @@ function cutTo(text: string, columns: number): string {
   return `${kept.trimEnd()}${CUT}`;
 }
 
-/** What stands in place of the cards while none is open. */
-const NOTHING: Run[] = [{ text: "nothing needs you", paint: "plain", isDim: true }];
+/** What the screen says in place of the cards while none is open. */
+export const AT_PEACE = "The Khala is at peace";
+const NOTHING: Run[] = [{ text: AT_PEACE, paint: "blue" }];
 
 function needsHead(count: number): Run[] {
   return [{ text: `needs you ${count}`, paint: "red", isBold: true }];
@@ -254,7 +255,7 @@ const MOST_LINES = 5;
 const BETWEEN = " · ";
 
 /**
- * The open cards beside the dome: how many there are, then their titles, whole ones side by
+ * The open cards beside the orb: how many there are, then their titles, whole ones side by
  * side as far as they fit, and how many more there are where the rows end. `newIds` are marked.
  */
 export function needsLines(cards: readonly Card[], newIds: ReadonlySet<string>, columns: number, rows: number): Run[][] {
@@ -313,7 +314,7 @@ export function startLines(counts: Counts, cards: number): Run[][] {
 /** The fewest columns an item is cut to; with less room the row keeps the number alone. */
 const SHORTEST_ITEM = 8;
 
-/** The open cards in one row, where there is no room for the dome: whole titles while they fit, then how many more there are. */
+/** The open cards in one row, where there is no room for the orb: whole titles while they fit, then how many more there are. */
 export function needsRow(cards: readonly Card[], columns: number): Run[] {
   if (cards.length === 0) return NOTHING;
   const items = cards.map((card) => card.title);

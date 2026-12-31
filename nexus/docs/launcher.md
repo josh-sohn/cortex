@@ -74,10 +74,11 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 
 ```text
 ✳ Consulting the Khala… (12s · ↓ 300 tokens)
- ⢀⡴⠒⠛⠛⠒⢦⡀
-⢰⠋  ╱╲  ⠙⡆   needs you 2
-⠏   ╲╱   ⠹   new 3 PRs to review · Drive sync tonight
-▔▔▔▔▔▔▔▔▔▔
+ ⣠⠔⠊⠉⠉⠑⠢⣄
+⡰⡁ ⡴⠋⠉⠙⠲⡌⢆
+⡇⣇⠘ ⢾⡷⠐⡄⢹⢸   needs you 2
+⠱⡘⠦⣄⣀⣠⠞ ⢈⠎   new 3 PRs to review · Drive sync tonight
+ ⠙⠢⢄⣀⣀⡠⠔⠋
 ────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────
@@ -100,11 +101,11 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 - The working words replace Claude Code's own, one for each turn, and a turn closes with `Warped in 3s`.
   What Claude Code says instead of a word, such as that it is compacting or retrying, stays as it is.
   The full transcript (`ctrl+o`) keeps Claude Code's whole closing line.
-- Above the prompt stands a shield dome over a small Nexus, which empties from the top with the energy and turns red when it is low, beside the titles of the [open cards](#the-cards-and-the-four-columns) of every home on this machine, newest first and in five rows at most.
-  Without a card it stands there all the same, beside `nothing needs you`.
-  It is one row without the dome in a narrow or low window.
+- Above the prompt stands a psi orb, two currents around a bright core, which fills from below with the energy and turns red when it is low, beside the titles of the [open cards](#the-cards-and-the-four-columns) of every home on this machine, newest first and in five rows at most.
+  Without a card it stands there all the same, beside `The Khala is at peace`.
+  It is one row without the orb in a narrow or low window.
   There is nothing while text is typed behind a running turn, where the tools that read the window need the room.
-- A card that opens is marked `new` until the next turn begins, and is said once for eight seconds in the corner above the dome.
+- A card that opens is marked `new` until the next turn begins, and is said once for eight seconds in the corner above the orb.
   That waits while the prompt holds typed text, writes nothing into the chat, and stands on the line under the prompt when Claude Code's `tui` setting is not fullscreen.
   The screen looks for changed cards every three seconds, and runs [`nexus waiting`](../bin/nexus-waiting.sh) only when it finds one.
 

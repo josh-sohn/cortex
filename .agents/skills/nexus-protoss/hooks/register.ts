@@ -1,7 +1,7 @@
 // The Protoss screen: the hooks module of the nexus-protoss mod for Claude Code.
 //
 // It draws in the primary's window: the Nexus a chat starts with, the status line, the working
-// word with the line that closes a turn, and above the prompt a shield dome beside the open cards. A
+// word with the line that closes a turn, and above the prompt a psi orb beside the open cards. A
 // card that opens is also said once in the corner above that, but never while the prompt holds typed text.
 // nexus/docs/launcher.md owns what a person sees and how it is switched.
 //
@@ -24,7 +24,7 @@
 // this window unaffected, and the pictures are in ../lib/nexus-protoss-pictures.ts. A drawing
 // that fails is Claude Code's own.
 import type { EngineInterface, Register, RenderElement, RenderInput } from "claude-code";
-import { DOME_COLUMNS, DOME_ROWS, domePicture, NEXUS_PICTURES, type Picture } from "../lib/nexus-protoss-pictures";
+import { NEXUS_PICTURES, ORB_COLUMNS, ORB_ROWS, orbPicture, type Picture } from "../lib/nexus-protoss-pictures";
 import {
   alertRuns,
   boardKeys,
@@ -59,9 +59,9 @@ const SCRIPT_TIMEOUT_MS = 5_000;
 const ALERT_MS = 8_000;
 /** The columns of an alert where there is no corner and it stands on the line by the prompt. */
 const ALERT_BAR_COLUMNS = 60;
-/** The empty columns between a picture and its words, and the fewest the words beside the dome get. */
+/** The empty columns between a picture and its words, and the fewest the words beside the orb get. */
 const PICTURE_GAP = 3;
-const DOME_WORDS = 30;
+const ORB_WORDS = 30;
 /** The rows of the window that are not left to the picture a chat starts with. */
 const ROWS_BESIDE_START = 16;
 
@@ -85,7 +85,7 @@ let hasCorner = false;
 let hasDraft = false;
 /** The keys that open the board, while it is switched on. */
 let board: string | undefined;
-/** Where the chat compacts, for the model and window it was asked for. */
+/** Where the chat compacts, for the model and window it was asked for since the last answer. */
 let compaction: { of: string; at: Promise<number | undefined> } | undefined;
 /**
  * What the header says of the model. It is drawn anew when the effort changes, but names only one
@@ -221,7 +221,7 @@ async function readCompaction($: EngineInterface): Promise<number | undefined> {
   return compactionPoint(breakdown.autoCompactThreshold, breakdown.rawMaxTokens, override);
 }
 
-/** The energy left. Where the chat compacts is asked once for each model and window. */
+/** The energy left. Where the chat compacts is asked once for each answer, model and window. */
 async function energyNow($: EngineInterface): Promise<number> {
   const { context } = await $.session.usage();
   const of = `${await $.session.model()} ${context.window}`;
@@ -309,7 +309,11 @@ export const register: Register = (on) => {
   });
 
   on("session.measure", async ($, e, next) => {
-    if ((await isOn($)) && (e.changed.includes("context") || e.changed.includes("rateLimits"))) $.ui.invalidate("ui.render");
+    if ((await isOn($)) && (e.changed.includes("context") || e.changed.includes("rateLimits"))) {
+      // What Claude Code says before the first answer may still be the point of another window.
+      if (e.changed.includes("context")) compaction = undefined;
+      $.ui.invalidate("ui.render");
+    }
     return next(e);
   });
 
@@ -404,13 +408,13 @@ export const register: Register = (on) => {
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     if (!(await isOn($)) || e.surface !== "terminal" || e.props.hasSurvey) return next(e);
     hasCorner = e.viewport?.isFullscreen === true;
-    const room = e.props.bodyColumns - DOME_COLUMNS - PICTURE_GAP;
+    const room = e.props.bodyColumns - ORB_COLUMNS - PICTURE_GAP;
     // While a turn runs behind a draft, the working word is the only sign of it, and the tools
     // that read this window look for it in the last twelve rows. Any row here could push it out.
     if (e.props.isWorking && hasDraft) return next(e);
     const isRead = readAt !== undefined;
-    if (room < DOME_WORDS || e.props.maxRows < DOME_ROWS) return isRead ? row($, e, needsRow(cards, e.props.bodyColumns)) : next(e);
+    if (room < ORB_WORDS || e.props.maxRows < ORB_ROWS) return isRead ? row($, e, needsRow(cards, e.props.bodyColumns)) : next(e);
     const lines = isRead ? needsLines(cards, newIds, room, e.props.maxRows) : [];
-    return beside($, e, domePicture(await energyNow($), palette.isLight), lines);
+    return beside($, e, orbPicture(await energyNow($), palette.isLight), lines);
   });
 };

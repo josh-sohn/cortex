@@ -2,9 +2,10 @@
 // over a mocked environment, clock, file system, process and drawing surface.
 import type { On } from "claude-code";
 import { describe, expect, mock, test, type Engine, type MockClock } from "claude-code/testing";
-import { domePicture, NEXUS_PICTURES, type Picture } from "../lib/nexus-protoss-pictures";
+import { NEXUS_PICTURES, orbPicture, type Picture } from "../lib/nexus-protoss-pictures";
 import {
   alertRuns,
+  AT_PEACE,
   boardKeys,
   closesTurn,
   compactionPoint,
@@ -149,6 +150,7 @@ function world(on: On, files: Record<string, string>, env: Record<string, string
   on("command.run", async () => ({ text: "Reloaded" }));
   on("turn.start", async (_$, e) => ({ turnId: e.turnId }));
   on("classic.Stop", async () => ({}));
+  on("session.measure", async (_$, e) => ({ changed: e.changed }));
   on("session.info", async () => ({ value: { platform: "macos" } as never }));
   on("session.model", async () => ({ value: "claude-opus-5-6" }));
   on("session.usage", async (_$, e) => {
@@ -247,8 +249,8 @@ async function drawAll($: Engine): Promise<string[]> {
 
 const ON = { [SWITCH]: "protoss\n" };
 const ALL_STOCK = Array.from({ length: 7 }, () => STOCK);
-/** The top of the shield dome. */
-const DOME = /⢀⡴⠒⠛⠛⠒⢦⡀/;
+/** The top of the psi orb. */
+const ORB = /⣠⠔⠊⠉⠉⠑⠢⣄/;
 
 describe("the switch", () => {
   const OFF: [string, Record<string, string>, Record<string, string>][] = [
@@ -318,7 +320,7 @@ describe("the status line", () => {
     expect(await line()).toBe(UP_TO_ENERGY);
   });
 
-  test("measures the energy to the point the chat compacts at, asked once for a model and window", async ($, on) => {
+  test("measures the energy to the point the chat compacts at, asked once for an answer, a model and a window", async ($, on) => {
     const made = world(on, ON);
     const energy = async () => /(\d+)%/.exec(textOf(await $.ui.render(statusLine())))?.[1];
     delete made.context.tokens;
@@ -330,6 +332,10 @@ describe("the status line", () => {
     made.context.tokens = 54_000;
     expect(await energy()).toBe("50");
     expect(made.calls.filter((call) => call === "breakdown").length).toBe(2);
+    await $.session.measure({ changed: ["context"] } as never);
+    expect(await energy()).toBe("50");
+    expect(await energy()).toBe("50");
+    expect(made.calls.filter((call) => call === "breakdown").length).toBe(3);
   });
 
   test("names the board between two eyes, with its keys, while it is switched on and herdr has them", async ($, on) => {
@@ -402,24 +408,24 @@ describe("the working words", () => {
 });
 
 describe("the open cards", () => {
-  test("stand beside the shield dome, newest first, and one dim line says when nothing is open", async ($, on) => {
+  test("stand beside the psi orb, newest first, and one line says when nothing is open", async ($, on) => {
     const made = world(on, ON);
     const drawn = async (more: Record<string, unknown> = {}) => textOf(await $.ui.render(abovePrompt(more)));
     await $.session.start(START);
     await made.clock.advance(3_000);
-    expect(await drawn()).toMatch(DOME);
-    expect(await drawn()).toContain(`▔nothing needs you${STOCK}`);
-    expect(JSON.stringify(await $.ui.render(abovePrompt()))).toMatch(/"dimColor":true[^{]*"nothing needs you"|"nothing needs you"[^{]*"dimColor":true/);
-    expect(await drawn({ bodyColumns: 39 })).toBe(`nothing needs you${STOCK}`);
+    expect(await drawn()).toMatch(ORB);
+    expect(await drawn()).toContain(`⠋ ${AT_PEACE}${STOCK}`);
+    expect(needsLines([], new Set(), 80, 9)).toEqual([[{ text: AT_PEACE, paint: "blue" }]]);
+    expect(await drawn({ bodyColumns: 39 })).toBe(`${AT_PEACE}${STOCK}`);
     made.waiting.stdout = CARDS;
     made.times.set(FOLDERS[1] ?? "", 2);
     await made.clock.advance(3_000);
-    expect(await drawn()).toMatch(DOME);
+    expect(await drawn()).toMatch(ORB);
     expect(await drawn()).toContain("needs you 2new Leave the chat app out? · new Which shared drive?");
     made.waiting.stdout = "";
     made.times.set(FOLDERS[0] ?? "", 2);
     await made.clock.advance(3_000);
-    expect(await drawn()).toContain(`▔nothing needs you${STOCK}`);
+    expect(await drawn()).toContain(`⠋ ${AT_PEACE}${STOCK}`);
   });
 
   test("are not said to be none before they could be read", async ($, on) => {
@@ -427,7 +433,7 @@ describe("the open cards", () => {
     made.waiting = { exitCode: 1, stdout: "" };
     await $.session.start(START);
     await made.clock.advance(3_000);
-    expect(textOf(await $.ui.render(abovePrompt()))).toContain(`▔${STOCK}`);
+    expect(textOf(await $.ui.render(abovePrompt()))).toContain(`⠔⠋ ${STOCK}`);
     expect(textOf(await $.ui.render(abovePrompt({ bodyColumns: 39 })))).toBe(STOCK);
   });
 
@@ -533,7 +539,7 @@ describe("the open cards", () => {
     expect(textOf(await $.ui.render(abovePrompt()))).toContain("needs you 2Leave the chat app out? · Which shared drive?");
   });
 
-  test("fold to one row where the dome has no room, and stay away behind a draft while a turn runs", async ($, on) => {
+  test("fold to one row where the orb has no room, and stay away behind a draft while a turn runs", async ($, on) => {
     const { clock, waiting } = world(on, ON);
     waiting.stdout = CARDS;
     await $.session.start(START);
@@ -542,12 +548,12 @@ describe("the open cards", () => {
     const drawn = async (more: Record<string, unknown>) => textOf(await $.ui.render(abovePrompt(more)));
     expect(await drawn({ maxRows: 3 })).toBe(ROW);
     expect(await drawn({ bodyColumns: 39 })).toBe(`needs you 2   Leave the chat⋯ · +1 more${STOCK}`);
-    expect(await drawn({ isWorking: true })).toMatch(DOME);
+    expect(await drawn({ isWorking: true })).toMatch(ORB);
     await $.ui.render(promptHint(true));
     expect(await drawn({ isWorking: true })).toBe(STOCK);
-    expect(await drawn({})).toMatch(DOME);
+    expect(await drawn({})).toMatch(ORB);
     await $.ui.render(promptHint(false));
-    expect(await drawn({ isWorking: true })).toMatch(DOME);
+    expect(await drawn({ isWorking: true })).toMatch(ORB);
   });
 
   test("give the place to a survey", async ($, on) => {
@@ -610,21 +616,24 @@ describe("the pictures", () => {
   const allColors = (picture: Picture) => new Set(picture.rows.flat().flatMap((cells) => [cells.color, cells.backgroundColor]));
 
   test("are as wide in every row as they say", () => {
-    for (const picture of [...NEXUS_PICTURES, domePicture(50, false)]) {
+    for (const picture of [...NEXUS_PICTURES, orbPicture(50, false)]) {
       for (const row of picture.rows) expect(row.map((cells) => cells.text).join("").length).toBe(picture.columns);
     }
   });
 
-  test("the shield of the dome empties from the top, its last part stays, and it is red while the energy is low", () => {
-    /** How many cells of the shield, its first three rows without the crystal, have a color. */
-    const cellsOf = (energy: number, isLight: boolean, wanted: string) =>
-      domePicture(energy, isLight).rows.slice(0, 3).flat().reduce((sum, { text, color }) => sum + (color === wanted ? text.replace(/[ ╱╲]/g, "").length : 0), 0);
+  test("the orb fills from below, keeps its figure faint where it is empty, and is red while the energy is low", () => {
+    const RIM = "#5fafff";
+    const [CURRENT, CORE, EMPTY, LOW] = ["#89c5ff", "#d2ecff", "#2f3f5c", ["#c84a35", "#ff8a6b"]] as const;
+    /** How many cells of the orb have one of these colors. */
+    const cellsOf = (energy: number, ...wanted: readonly string[]) =>
+      orbPicture(energy, false).rows.flat().reduce((sum, { text, color }) => sum + (color !== undefined && wanted.includes(color) ? text.length : 0), 0);
     const energies = [100, 90, 50, 20, 19, 0];
-    expect(energies.map((energy) => cellsOf(energy, false, "#2f3f5c"))).toEqual([0, 2, 6, 12, 12, 12]);
-    expect(energies.map((energy) => cellsOf(energy, false, "#5fafff"))).toEqual([14, 12, 8, 2, 0, 0]);
-    expect(energies.map((energy) => cellsOf(energy, false, "#c84a35"))).toEqual([0, 0, 0, 0, 2, 2]);
-    expect(domePicture(90, false).rows[0]?.map(({ text }) => text)).toEqual([" ", "⢀⡴⠒", "⠛⠛", "⠒⢦⡀", " "]);
-    expect(allColors(domePicture(50, true)).has("#2f3f5c")).toBe(false);
+    const counts = (...wanted: readonly string[]) => energies.map((energy) => cellsOf(energy, ...wanted));
+    expect(counts(RIM, CURRENT, CORE, EMPTY, ...LOW)).toEqual([43, 43, 43, 43, 43, 43]);
+    expect(counts(EMPTY)).toEqual([0, 4, 20, 35, 35, 35]);
+    expect(counts(CORE)).toEqual([2, 2, 2, 0, 0, 0]);
+    expect(counts(...LOW)).toEqual([0, 0, 0, 0, 8, 8]);
+    expect(allColors(orbPicture(50, true)).has(EMPTY)).toBe(false);
   });
 });
 
