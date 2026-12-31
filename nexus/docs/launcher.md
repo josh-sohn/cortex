@@ -172,7 +172,8 @@ What differs from Claude Code:
 - What other extensions say in Pi's own footer keeps a row under the status line.
 
 A session that is running follows a change of the setting at `/reload`.
-The extension is written against Pi 1.12.0, and no Pi has shown it yet; [harnesses](harnesses.md#the-protoss-screen-on-pi) says what is proved.
+While Pi works, the Observatory cannot read its input, so it keeps an answer and says that it was not sent; press enter there again once the run has ended.
+The extension is written against Pi 1.12.0 and was seen in sessions of it; [harnesses](harnesses.md#the-protoss-screen-on-pi) says what is proved.
 
 ### The Nexus row on Grok
 

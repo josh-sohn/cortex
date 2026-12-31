@@ -27,7 +27,7 @@ A cell may add one word after its label.
 
 | Row | Parts | What is claimed | Claude Code | Pi | Codex CLI | Evidence |
 | --- | --- | --- | --- | --- | --- | --- |
-| `launcher` | [`bin/nexus`](../bin/nexus), [`bin/nexus-primary-lib.sh`](../bin/nexus-primary-lib.sh), the settings `config/nexus-primary` and `config/nexus-primary-args` | It changes to the home and replaces itself with the configured harness command and the arguments kept for it, so no process of its own stays above the session, and it refuses a worker runtime's launch arguments | simulated test, enforced | simulated test, enforced | simulated test, enforced | [`tests/launcher.test.sh`](../tests/launcher.test.sh) |
+| `launcher` | [`bin/nexus`](../bin/nexus), [`bin/nexus-primary-lib.sh`](../bin/nexus-primary-lib.sh), the settings `config/nexus-primary` and `config/nexus-primary-args` | It changes to the home and replaces itself with the configured harness command and the arguments kept for it, so no process of its own stays above the session, and it refuses a worker runtime's launch arguments | simulated test, enforced | live test, enforced | simulated test, enforced | [`tests/launcher.test.sh`](../tests/launcher.test.sh) |
 | `doctor` | [`bin/nexus-doctor.sh`](../bin/nexus-doctor.sh) | It reads git settings and records and reports whether the home updates from Nexus alone, with no harness in the path | automated test | automated test | automated test | [`tests/doctor.test.sh`](../tests/doctor.test.sh) |
 | `status` | [`bin/nexus-status.sh`](../bin/nexus-status.sh) | It reports revisions, pending updates, each worker's recorded harness and the number of listed machines from records, and starts nothing | automated test | automated test | automated test | [`tests/status.test.sh`](../tests/status.test.sh) |
 | `fleet` | [`bin/nexus-fleet.sh`](../bin/nexus-fleet.sh), [`bin/nexus-fleet-lib.sh`](../bin/nexus-fleet-lib.sh), the private layer's `machines` file | A person runs it: it reads the machine list, asks each listed machine one fixed read-only question, over `ssh` or directly for the machine itself, and prints a digest, with no harness in the path and no session started or woken | automated test | automated test | automated test | [`tests/fleet.test.sh`](../tests/fleet.test.sh) |
@@ -54,7 +54,7 @@ A cell may add one word after its label.
 | `waiting-list` | [`bin/nexus-waiting.sh`](../bin/nexus-waiting.sh) | It prints the open cards' titles from the homes' files, with no harness in the path | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/waiting.test.sh`](../tests/waiting.test.sh) |
 | `working-counts` | [`bin/nexus-working.sh`](../bin/nexus-working.sh) | It counts the second mates, workers and scouts in the middle of a turn from upstream's records and herdr's list, whichever harness each of them runs, and starts nothing | automated test | automated test | automated test | [`tests/working.test.sh`](../tests/working.test.sh) |
 | `protoss-screen` | The mod in `.agents/skills/nexus-protoss`: [manifest](../../.agents/skills/nexus-protoss/.claude-plugin/plugin.json), [module list](../../.agents/skills/nexus-protoss/hooks/hooks.json), [module](../../.agents/skills/nexus-protoss/hooks/register.ts), [what Claude Code says](../../.agents/skills/nexus-protoss/hooks/nexus-protoss-claude.ts), [tests](../../.agents/skills/nexus-protoss/tests/protoss.test.ts); the setting `config/nexus-theme` | In the primary's Claude Code window it draws the picture a chat starts with, the status line, the working words, and the open cards with their alert, and changes nothing without its setting; no other harness loads a mod for Claude Code, and Pi has the row below | simulated test, enforced | static inspection, absent | static inspection, absent | [`tests/protoss-screen.test.sh`](../tests/protoss-screen.test.sh), [the Protoss screen](launcher.md#the-protoss-screen) |
-| `protoss-screen-pi` | The extension [`.pi/extensions/nexus-protoss.ts`](../../.pi/extensions/nexus-protoss.ts); the setting `config/nexus-theme` | In the primary's Pi window it draws the same pieces from the files in the next row, and changes nothing without the setting; no other harness loads Pi's extensions | static inspection, absent | simulated test, enforced | static inspection, absent | [`tests/pi-screen.test.sh`](../tests/pi-screen.test.sh), [the Protoss screen on Pi](#the-protoss-screen-on-pi) |
+| `protoss-screen-pi` | The extension [`.pi/extensions/nexus-protoss.ts`](../../.pi/extensions/nexus-protoss.ts); the setting `config/nexus-theme` | In the primary's Pi window it draws the same pieces from the files in the next row, and changes nothing without the setting; no other harness loads Pi's extensions | static inspection, absent | live test, enforced | static inspection, absent | [`tests/pi-screen.test.sh`](../tests/pi-screen.test.sh), [the Protoss screen on Pi](#the-protoss-screen-on-pi) |
 | `grok-row` | [`bin/nexus-grok.sh`](../bin/nexus-grok.sh), [`bin/nexus_grok.py`](../bin/nexus_grok.py), the [row](../../.agents/skills/nexus-protoss/grok/nexus-protoss-grok.ts), the setting `config/nexus-grok-colors` | xAI's Grok runs it for the one row it lets a command fill, where a person added the section to Grok's settings; none of the three harnesses here runs it | static inspection, absent | static inspection, absent | static inspection, absent | [`tests/grok.test.sh`](../tests/grok.test.sh), [the Nexus row on Grok](#the-nexus-row-on-grok) |
 | `protoss-core` | The files in `.agents/skills/nexus-protoss/lib` that know no tool: [texts and widths](../../.agents/skills/nexus-protoss/lib/nexus-protoss-screen.ts), [pictures](../../.agents/skills/nexus-protoss/lib/nexus-protoss-pictures.ts), [drawings](../../.agents/skills/nexus-protoss/lib/nexus-protoss-drawings.ts), [terminal text](../../.agents/skills/nexus-protoss/lib/nexus-protoss-terminal.ts), [reading of the home](../../.agents/skills/nexus-protoss/lib/nexus-protoss-home.ts) and [what it needs of Node](../../.agents/skills/nexus-protoss/lib/nexus-protoss-node.ts) | Each tool's own layer draws what they return, so a text, a width, a color and a picture is decided once; they run under Node with no harness | automated test | automated test | automated test | [`tests/protoss-core.test.sh`](../tests/protoss-core.test.sh) |
 | `sidebar` | [`bin/nexus-sidebar.sh`](../bin/nexus-sidebar.sh), [`bin/nexus_sidebar.py`](../bin/nexus_sidebar.py), [`bin/nexus_base.py`](../bin/nexus_base.py), the switch `config/nexus-sidebar` | It reads the homes' records, tells herdr what its sidebar shows, whichever harness a task runs, and keeps one window in which a small program draws the same; it starts no agent. The agents a task runs itself are shown for Claude Code only | automated test, enforced | automated test, enforced | automated test, enforced | [`tests/sidebar.test.sh`](../tests/sidebar.test.sh) |
@@ -71,7 +71,7 @@ Seven things to know when reading it.
 - A row labelled `automated test` in all three columns is a part that never meets a harness: a person, a workflow, another script or, for the fleet gate, an SSH server runs it.
   [`tests/responsibilities.test.sh`](../tests/responsibilities.test.sh) is the standing check that no Nexus script, hook line or workflow runs a harness command, the launcher's one start and the reading sessions of the messages apart.
 - The launcher's cases start stand-ins named `claude`, `codex`, `pi`, `grok` and a neutral name, so each of its three cells stands on a stand-in of that harness's own name.
-  The launcher treats the name as a command and nothing more, and none of the cases starts a real harness.
+  The launcher treats the name as a command and nothing more, and none of the cases starts a real harness; the one on Pi was started by hand, as [the live runs](#live-runs) say.
 - The launch hook's cases that launch a worker run three times, with the launch script's Codex, Claude Code and Pi command templates in turn, and each run must leave the same result; the Pi template is given a stand-in executable, because it looks for one.
   A template only builds the command that a fake terminal is handed, so no harness runs, and the quality section does not depend on the harness the hook is told of; what each harness then does with the file is under [Worker instruction delivery](#worker-instruction-delivery).
 - The cases of the list of allowed tools launch with the Claude Code, Pi and Grok command templates, and read the Codex CLI's name on the hook alone.
@@ -295,19 +295,24 @@ What changes with the primary beyond that is upstream's: its supervision protoco
 
 ## The Protoss screen on Pi
 
-The extension is written against Pi 1.12.0, the version of 2026-12-25, and no session of Pi has shown it yet.
+The extension is written against Pi 1.12.0, the version of 2026-12-25, and sessions of that version have shown it.
 
+- `live test`: real sessions of Pi 1.12.0, started with `nexus` in fresh clones inside an isolated herdr session, with a program of fixed answers in place of a model and Pi's settings in a folder of their own.
+  They showed the five pieces in an idle window and with a run under way, an alert when a card opens and one that waits for typed text, a crowded list, a narrow, a tiny and a light window, an aborted run, `/new`, and the screen going and coming back with the setting at `/reload`.
+  A second mate's home and a session with a worker's mark, each with the setting on, stayed Pi's own.
+- `live test`: upstream's own sender, `bin/backends/herdr.sh`, typed one message into the idle window and one into a run, and each arrived once.
+- `live test`: the start-of-session summary came with the first message, one call armed the supervision, and a line added to a made-up task's record woke the idle session by itself.
 - `simulated test`: a stand-in plays Pi, sends the extension Pi's events and records what it is asked to draw.
   It shows the five pieces, the energy under each compaction setting, the limits of the plan behind the model, the alert that waits while something is typed, the switch off, a worker's session and a second mate's home, a narrow window and a light ground.
 - `simulated test`: windows laid out as Pi 1.12.0 lays them out are read by upstream's own window reader, `bin/fm-composer-lib.sh`, with the screen on and off, and it answers the same for both, but that it finds a running turn only with the screen on.
 - `automated test`: the extension passes a strict type check against the types that version publishes.
-- `static inspection`: how Pi lays out its window, that it compacts at the window less its reserve, and that a row wider than the window ends it, were read in the published package.
-- `untested assumption`: that a real terminal shows it so, that `quota-axi` reads the ChatGPT plan with Pi's own sign-in as its code says, and that a message steered into a Pi session with the screen on arrives as it does without it.
+- `static inspection`: that Pi compacts at the window less its reserve, and that a row wider than the window ends it, were read in the published package.
+- `untested assumption`: that `quota-axi` reads the ChatGPT plan with Pi's own sign-in as its code says, and that a real model does what the summary and a waking event ask of it.
 
-Two things that reading showed are upstream's and stand with the screen on or off.
+Two things the live run showed are upstream's and stand with the screen on or off.
 Pi 1.12.0 writes `Working` without the three dots that upstream's reader takes for the sign of a running turn, and puts it inside the rule above the input, where the reader then finds no input at all until the turn ends.
-
-A live run has to show, in this order: the five pieces in an idle window, the same with a run under way, and one message steered into each.
+So a message that upstream's sender types into a run arrives, and the sender cannot say that it did.
+The Observatory asks the same reader first, so while Pi works it types nothing, says that the answer was not sent, and keeps it.
 
 ## The Nexus row on Grok
 
@@ -369,17 +374,18 @@ So what the list above says of waits, timers and background jobs is `static insp
 
 ## What can be claimed
 
-No session of a harness with a column was started for this page, so nothing in its tables is a `live test`; [the row on Grok](#the-nexus-row-on-grok) has its own run.
-It was written on 2026-12-23 on a machine where `command -v` found Claude Code 2.1.353 and found neither `pi` nor `codex`.
+Only the runs listed next, and the one on Grok in [its own section](#the-nexus-row-on-grok), stand behind a `live test`.
+The rest was written on 2026-12-23 on a machine where `command -v` found Claude Code 2.1.353 and found neither `pi` nor `codex`.
 Upstream's pages carry their own live evidence for their adapters, at the versions each records; this page repeats none of it as Nexus's.
 
 ### Live runs
 
 | Harness | Version | Date | Rows |
 | --- | --- | --- | --- |
+| Pi | 1.12.0 | 2026-12-31 | `launcher`, `protoss-screen-pi` |
 
-There are none yet.
-To record one, add a line with the harness as its column above names it, the version it printed, the date as `YYYY-MM-DD`, and the names of the rows the run showed, in backticks.
+That run had no sign-in and no model: a program on the same machine gave fixed answers, so it says nothing of what a model does.
+To record another one, add a line with the harness as its column above names it, the version it printed, the date as `YYYY-MM-DD`, and the names of the rows the run showed, in backticks.
 Then change those cells to `live test`; the test accepts a `live test` cell only when such a line names its row and its harness.
 
 ### What would turn each open claim into a tested one
@@ -388,7 +394,7 @@ For Claude Code, one ship worker launched from a disposable home with the qualit
 
 | Row | On Pi | On the Codex CLI |
 | --- | --- | --- |
-| `launcher` | Start `nexus` in a disposable home whose `config/nexus-primary` holds `pi`, and run upstream's opt-in Pi primary test there. | Start `nexus` in a disposable home whose `config/nexus-primary` holds `codex`, and confirm upstream's session-start digest arrives. |
+| `launcher` | Shown, see [the live runs](#live-runs); upstream's opt-in Pi primary test would add a real model. | Start `nexus` in a disposable home whose `config/nexus-primary` holds `codex`, and confirm upstream's session-start digest arrives. |
 | `quality-texts` | Launch one ship worker on Pi with the quality layer on, and read the section back from its first turn. | Launch one ship worker on the Codex CLI with the quality layer on, and read the section back from its first turn. |
 | `reference-copies` | In that worker, open a file the section names. | In that worker, open a file the section names, once under the default launch and once under each sandboxed mode. |
 | `evidence-check` | In that worker, run the check and write the evidence file, the raise line included. | The same, once under the default launch and once under each sandboxed mode. |
