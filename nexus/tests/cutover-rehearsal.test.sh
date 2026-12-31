@@ -53,7 +53,8 @@
 # The two steps that name the homes' herdr workspaces run against the stand-in
 # for herdr of nexus/tests/herdr-lib.sh, put on the PATH for them alone. The two
 # that switch the sidebar on and off run against the one of
-# nexus/tests/sidebar-lib.sh in the same way.
+# nexus/tests/sidebar-lib.sh in the same way. The two of the new laptop's page
+# run with a folder of the rehearsal's as the person's own, HOME.
 #
 # Not rehearsed: restarting live second mates (the installations have none, so
 # no terminal session is involved), a second-mate home on another machine, and
@@ -68,7 +69,7 @@ set -u
 ROOT=$(CDPATH='' cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 # The runbook pages, by file name under nexus/docs/. A step is read from the
 # page on_page chose last.
-PAGES='cutover activation second-mates maintenance upstream-review'
+PAGES='cutover activation new-laptop second-mates maintenance upstream-review'
 PAGE=cutover
 RUNBOOK=$ROOT/nexus/docs/cutover.md
 
@@ -920,6 +921,27 @@ test_activation_switches_home_by_home() {
   finish "activation step 6: the dry run creates nothing, apply creates the empty files of one home and prints each way back, a second apply changes nothing, and the pair is judged by the code the home runs"
 }
 
+test_activation_daily_updates() {
+  local primary before
+  on_page activation
+  primary=$(primary_of main)
+  before=$(snapshot_installation main)
+  step main daily-updates-on
+  expect "on: exit $RC" [ "$RC" -eq 0 ]
+  expect "it adds the switch, the check and its registration, and nothing else" \
+    [ "$(changed_paths "$before" "$(snapshot_installation main)")" = \
+      $'primary config/nexus-daily-updates\nprimary state/nexus-daily.check-trust\nprimary state/nexus-daily.check.sh' ]
+  step main check
+  expect "the check after the step: exit $RC" [ "$RC" -eq 0 ]
+  expect "the status report says this home checks" line_has "$OUT" "firstmate schedule: " "on: this home checks it"
+  step_in "$primary" daily-updates-on "FM_HOME=$(mate_home main linked)"
+  expect "a second mate's home is refused (exit $RC)" [ "$RC" -eq 1 ]
+  step main daily-updates-off
+  expect "off: exit $RC" [ "$RC" -eq 0 ]
+  expect "off leaves every home as it was" [ -z "$(changed_paths "$before" "$(snapshot_installation main)")" ]
+  finish "activation step 9: the daily updates go on in the primary alone, by a switch and a registered check, and off leaves the home as it was"
+}
+
 test_activation_touches_nothing_else_and_can_be_undone() {
   local after id home
   on_page activation
@@ -1125,6 +1147,37 @@ test_the_board_is_switched_on_and_off() {
   expect "herdr read its settings each time and was asked nothing else" \
     [ "$(cat "$stand_in/calls")" = "$(printf 'server reload-config\nserver reload-config')" ]
   finish "the page's two blocks switch the Observatory on and off again, and herdr's settings are as they were"
+}
+
+test_a_new_laptop_gets_the_recommended_settings() {
+  local person=$WORLD/person home back outside
+  on_page new-laptop
+  home=$(primary_of main)
+  mkdir -p "$person"
+  step main look "HOME=$person"
+  expect "the look: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "the look makes no file" [ -z "$(find "$person" -type f)" ]
+  expect "nor a switch" absent "$home/config/nexus-theme"
+  # The change is made only when every file it would write is the rehearsal's.
+  outside=$(printf '%s\n' "$OUT" | sed -n 's/^would [a-z]*: //p' | grep -v "^$WORLD/")
+  if [ -n "$outside" ] || ! has "$OUT" "would make: $person/"; then
+    expect "the look names only files of the rehearsal, so the change was not made: $OUT" false
+    RAN="$RAN$PAGE/apply "
+    finish "the page's two blocks show and make the recommended settings of a new laptop"
+    return 0
+  fi
+  step main apply "HOME=$person"
+  expect "the change: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "WezTerm's file has no transparency" grep -q '^config.window_background_opacity = 1.0$' "$person/.config/wezterm/wezterm.lua"
+  expect "herdr's file has the colors" grep -q '^\[theme.custom\]' "$person/.config/herdr/config.toml"
+  expect "and the rows of the sidebar" grep -q '^\[ui.sidebar.spaces\]' "$person/.config/herdr/config.toml"
+  expect "the home has the theme" [ "$(cat "$home/config/nexus-theme" 2>/dev/null)" = protoss ]
+  back=$(printf '%s\n' "$OUT" | sed -n '/^to go back:$/,/^$/s/^  //p')
+  typed "$home" bash -euc "$back"
+  expect "the way back: exit $RC: $OUT" [ "$RC" -eq 0 ]
+  expect "it leaves no file" [ -z "$(find "$person" -type f)" ]
+  expect "and no switch" absent "$home/config/nexus-theme"
+  finish "the page's two blocks show and make the recommended settings of a new laptop, and the printed way back removes them"
 }
 
 # --- maintenance and an upstream update, in a development copy ----------------
@@ -1653,11 +1706,17 @@ test_activation_starts_from_a_clone() {
     [ "$(publication_target "$fresh")" = "path:$WORLD/nexus.git" ]
   git -C "$fresh" remote remove upstream
 
+  step_in "$WORLD" clone-watch-list "FM_HOME=$fresh" "CLONE_DIR=$fresh"
+  expect "the list of watched tools: exit $RC" [ "$RC" -eq 0 ]
+  expect "it watches this folder" \
+    [ "$(jq -r '.tools[] | select(.name == "nexus") | .git.repo' "$fresh/config/watched-tools.json")" = "$fresh" ]
+  expect "and the watcher will read it" [ -f "$fresh/state/tool-updates.check-trust" ]
+
   step_in "$WORLD" clone-check "FM_HOME=$fresh" "CLONE_DIR=$fresh"
   expect "after them the doctor passes (exit $RC)" [ "$RC" -eq 0 ]
   expect "every line of it" line_has "$OUT" "summary: " " 0 failed, 0 skipped"
   expect "its lines name origin" line_has "$OUT" "pass address: " "remote origin"
-  finish "activation from a clone of the Nexus repository: the clone brings no private folder, the doctor passes in it before and after the page's two settings, and with them a publishing task goes to Nexus and not to the original"
+  finish "activation from a clone of the Nexus repository: the clone brings no private folder, the doctor passes in it before and after the page's two settings, with them a publishing task goes to Nexus and not to the original, and the page's list of watched tools leaves the doctor nothing to skip"
 }
 
 publication_target() {  # <repository>: where a task that publishes from it goes
@@ -1835,6 +1894,7 @@ test_activation_launcher_link
 test_activation_private_layer_home_by_home
 test_activation_quality_mode_home_by_home
 test_activation_switches_home_by_home
+test_activation_daily_updates
 test_activation_touches_nothing_else_and_can_be_undone
 test_second_mate_homes_are_checked_and_a_lagging_one_catches_up
 test_second_mate_home_that_diverged_keeps_its_commits
@@ -1842,6 +1902,7 @@ test_second_mate_home_with_an_uncommitted_edit_is_left_alone
 test_the_homes_workspaces_get_the_names_herdr_shows
 test_the_sidebar_is_switched_on_and_off
 test_the_board_is_switched_on_and_off
+test_a_new_laptop_gets_the_recommended_settings
 rehearsal_build_review
 test_a_new_part_is_held_to_its_lines_by_the_registry_tests
 test_a_clean_update_from_the_original_is_merged_locally_and_tested

@@ -14,6 +14,22 @@ Without that file the launcher starts `claude`.
 A file that is not one plain command name stops the launch rather than falling back to the default.
 So does the name `pi-signed` without `FM_PI_HARNESS=pi-signed` in the environment, as [harnesses](harnesses.md#the-launcher) explains.
 
+A model, a thinking level or an option such as Grok's `--trust` is written once in a second file, `config/nexus-primary-args`:
+
+```sh
+echo pi > config/nexus-primary
+echo '--model some-provider/some-model --thinking high' > config/nexus-primary-args
+```
+
+`nexus` then starts `pi --model some-provider/some-model --thinking high`.
+Whatever is typed after `nexus start` follows these arguments, and an option typed there replaces the same option in the file, so `nexus start --model another-provider/another-model` changes the model for one session and keeps the thinking level.
+Two spellings of one option, such as `-m` and `--model`, are not recognized as the same: both are passed, the typed one last.
+The line is split at its blanks and no shell reads it, so a line with a quote, a backslash or a variable in it is refused with one sentence, and so is an argument that itself holds a blank.
+[`nexus-primary-lib.sh`](../bin/nexus-primary-lib.sh) owns what the line may hold.
+The arguments belong to the tool they were written for: change or remove the file when `config/nexus-primary` changes.
+Keep no key or password in it, because the doctor prints the line.
+Without the file nothing is added.
+
 Any other first word runs the subcommand of that name: `nexus <name>` runs `nexus/bin/nexus-<name>.sh`.
 A new subcommand is added by adding that file; `nexus --help` lists the ones present.
 A `nexus-<name>-lib.sh` file is a library that other scripts source, so the launcher neither lists nor runs it.
@@ -22,6 +38,10 @@ A `nexus-<name>-lib.sh` file is a library that other scripts source, so the laun
 
 [`nexus/bin/nexus-doctor.sh`](../bin/nexus-doctor.sh) checks, without changing anything, that the home is set up to update from Nexus and from nothing else.
 It prints one `pass`, `fail` or `skip` line per check and exits non-zero when any check fails.
+Its `starts:` line shows the command `nexus` starts in this home, with the stored arguments.
+A `warn` line is about how the home starts its tools; it stands in the way of no update and leaves the exit status as it is.
+One warns when `nexus` starts another tool than Claude Code and Firstmate's `config/crew-harness` names none, because workers then copy the main tool: `echo claude > config/crew-harness` keeps them on Claude Code.
+Others name a [list of allowed tools](spawn-hook.md#which-work-may-go-to-which-tool) that cannot be read and a second-mate home that list does not reach.
 It verifies:
 
 - the home's `config/self-update-source` names the remote `nexus` and Nexus's branch;
@@ -30,7 +50,8 @@ It verifies:
 - the primary's commit is the last fetched Nexus branch or an ancestor of it, so the next update can fast-forward it, which catches a Nexus branch that went backwards or was replaced, as a forced fork sync would do;
 - the three local git settings that keep a plain `git pull` on Nexus: `branch.main.remote nexus`, `branch.main.merge refs/heads/main` and `pull.ff only`;
 - every registered second-mate home is at the primary's commit;
-- every integration point under `nexus/integration-points/` still finds its marker text in its upstream file.
+- every integration point under `nexus/integration-points/` still finds its marker text in its upstream file;
+- every tool in the home's `config/watched-tools.json` names where its newest version is published, without which [its updates are never reported](daily-updates.md#the-list-of-watched-tools); this one is a `skip` when it is not so, since it stands in the way of no update.
 
 In a [clone of the Nexus repository](activation.md#a-machine-or-folder-with-no-firstmate-to-convert) there is no settings file and no remote `nexus`: the same checks read `origin` instead, and `pull.ff`, which the cutover sets, is skipped while it is unset.
 
@@ -74,22 +95,40 @@ In a home whose `config/nexus-theme` holds the one word `protoss`, the primary's
 
 ```text
 ✳ Consulting the Khala… (12s · ↓ 300 tokens)
-waiting on you 2   Drive sync tonight · 3 PRs to review
+⢀⣴⠞⠛⠛⠳⣦⡀
+⣾⠁⣴⢋⡉⢀⠈⣷   needs you 2
+⢿⡀⠁⣈⣡⠟⢀⡿   new 3 PRs to review · Drive sync tonight
+⠈⠻⢦⣤⣤⡴⠟⠁
 ────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────
-  ◈ NEXUS  Opus 5.6   energy ▰▰▰▰▰▰▰▱▱▱ 72%   archons 6   probes 4   observers 1
+  ◈ NEXUS  Opus 5.6 xhigh   ◉ OBSERVATORY  ctrl+b a ◉   energy ▰▰▰▰▰▰▰▱▱▱ 72%   weekly limit 62% left, resets Fri 4:30 PM   5 hour limit 80% left
 ```
 
+- A new chat starts with the Nexus in place of Claude Code's logo, in the largest of three sizes that fits the window, with who is on duty and how much needs the owner.
+  On duty are the second mates, workers and scouts in the middle of a turn on this machine when the chat starts, counted by [`nexus working`](../bin/nexus-working.sh); a kind that cannot be read, or has nobody, is left out.
+  A narrow or low window gets the words alone.
 - The status line stands in for the one Claude Code's `statusLine` setting prints, and leaves that setting alone.
-  Energy is how much of the context window is left; under 20 percent it turns red, and before the first answer it is not known and not shown.
-  The counts are the second mates, workers and scouts in the middle of a turn on this machine, read every 30 seconds by [`nexus working`](../bin/nexus-working.sh); one that cannot be read is left out.
-  A narrow window loses the counts first, then the bar.
+  After the model stands its effort, as `/effort` has it now, or nothing for a model without one.
+  An effort that nobody set, the model's own, is known once a turn has ended.
+  Energy is how far the chat is from the point where it compacts: 100 percent in an empty chat, 0 where it compacts, with `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` counted in, and red under 20 percent.
+  A chat that never compacts by itself is measured to the end of its window.
+  Then follows what is left of the account's weekly and five hour limits, as Claude Code read them with its last answer, also red under 20 percent.
+  The weekly one says when it resets, by the time alone within a day of it; a limit without a reading, or whose reset has passed, is left out.
+  In a home with `config/nexus-board` the board, the Observatory, stands after the model with the keys that open it.
+  The keys are the ones in the block that the board adds to herdr's settings, read when the session starts or at `/reload-plugins`: one that is pressed alone, such as `opt + a`, or else the one after the prefix.
+  A narrow window loses the five hour limit first, then the time of the reset, the effort, the day, the weekly limit, the bar, the energy, and the Observatory last.
 - The working words replace Claude Code's own, one for each turn, and a turn closes with `Warped in 3s`.
   What Claude Code says instead of a word, such as that it is compacting or retrying, stays as it is.
   The full transcript (`ctrl+o`) keeps Claude Code's whole closing line.
-- The row above the prompt shows what waits for the owner, the titles of the [open cards](#the-cards-and-the-four-columns), oldest first.
-  Without a card there is no row.
+- Above the prompt stands a psi orb, two currents around a bright core, which fills from below with the energy and turns red when it is low, beside the titles of the [open cards](#the-cards-and-the-four-columns) of every home on this machine, newest first and in five rows at most.
+  Without a card it stands there all the same, beside `The Khala is at peace`.
+  It is one row without the orb in a narrow or low window.
+  It stays while a turn runs.
+  The tools that read the window know a running turn by `esc to interrupt`, which Claude Code's footer drops while text is typed or the window is narrow, so the status line says it then.
+- A card that opens is marked `new` until the next turn begins, and is said once for eight seconds in the corner above the orb.
+  That waits while the prompt holds typed text, writes nothing into the chat, and stands on the line under the prompt when Claude Code's `tui` setting is not fullscreen.
+  The screen looks for changed cards every three seconds, and runs [`nexus waiting`](../bin/nexus-waiting.sh) only when it finds one.
 
 Switch it on with `echo protoss > config/nexus-theme` in the home, and off by deleting that file.
 A session that is running follows at `/reload-plugins`; a new one starts with it.
@@ -123,5 +162,106 @@ A home that cannot be read is named with the reason, and records that contradict
 `nexus cards check` names what needs tidying, among it each captain hold that has no card: such a hold is in no column.
 Closing a card never answers the hold it stands for.
 
-[`nexus waiting list`](../bin/nexus-waiting.sh) prints the open cards' titles alone, and writes the file the Protoss screen reads.
+[`nexus waiting list`](../bin/nexus-waiting.sh) prints the open cards' titles alone, as the Protoss screen shows them.
 There is nothing to switch on: a home without a card or a name shows its columns all the same, and no other command or running session reads any of it but the screen.
+
+## The messages
+
+[`nexus messages`](../bin/nexus-messages.sh) reads the owner's Slack, Gmail and Linear on a clock, and puts each message in one of three places:
+
+| Group | What is in it | How it leaves |
+| --- | --- | --- |
+| Needs you | A [card](#the-cards-and-the-four-columns) for each conversation in which somebody asks the owner for something, with its background and, where an answer is enough, the exact text of one | When the owner answers there, chooses or acknowledges |
+| Worth knowing | A line for each topic: its name, how it stands in one sentence, and how many messages it has, whichever channel or source they came from | After two days without news, or when it is acknowledged; news that matters brings it back |
+| Nothing for you | One line with the count and what it is, such as `deploy notices 8, invitations 3`; it opens to the messages | After two days, or when it is acknowledged |
+
+What is in doubt is nothing for the owner; only a message that asks them something errs the other way.
+With [the Observatory](second-mates.md#the-observatory) on, its tab Messages shows the three groups, and `nexus messages list` prints them.
+
+Slack is read every 5 minutes, Gmail every hour and Linear every 2 hours, on weekdays from 6 AM to 6 PM, by the watcher of the primary's home and while that runs.
+After a night, a weekend or a closed laptop the next check goes on from where the last one ended, at most 7 days back; the first one of all looks back a day.
+A check of Slack reads one page of each search, the oldest messages first, so a full Monday morning takes several checks.
+A check that found nothing says nothing and costs the primary no turn.
+The two quiet days are days on which the checks run, so what was said on a Friday is still there on Monday.
+
+### Setting the messages up
+
+The checks need Claude Code signed in to a plan with at least one of the three connections of claude.ai.
+Nothing is read in a home until its owner says so:
+
+```sh
+nexus messages setup
+```
+
+It shows which connections the Claude account has and where to connect a missing one, asks four questions, writes the owner's page, and looks one day back.
+The questions are what the owner does, what they follow, which channels to read in full, and what is never worth a line.
+The primary can run it too, with the four answers as options, which `nexus messages --help` names.
+
+### The owner's page
+
+`config/nexus-messages-rules` says in plain words what matters to this person, and every check reads it.
+Its parts "What is worth knowing" and "What is never worth a line" decide between the last two groups; [the empty example](messages-page.example.md) shows all of them.
+It is private to the home, and no program changes it but for one part, "What I moved": each time the owner moves a card, a topic or a message to another place, one plain line there says so to the next checks.
+A line that no longer fits can be taken out.
+
+### How often, and which connections
+
+```sh
+nexus messages status
+nexus messages every slack 10
+nexus messages every linear never
+```
+
+The first shows the days and hours, how often each source is read, how its connection is, how far it is read and what the day has cost; `E` in the Observatory shows the same and changes how often with the arrows.
+A change counts from the next check on; less than 5 minutes is refused, because the watcher starts the checks that often.
+
+At the start of a session, in its deferred part, `nexus messages detect` looks which connections the Claude account has; Claude Code lists them in about two seconds, and no model is asked.
+A source that is connected now is read from then on, and one that is gone or asks for a new sign-in is not tried any more; either is said once, in one line.
+While one is missing, the watcher looks again every hour.
+In a home without the setup, the first session start says once that there is one, and nothing is read.
+
+### Switching the messages off
+
+`nexus messages disarm` takes the checks off the watcher and deletes every topic, message and marker; `rm config/nexus-messages` is the switch.
+Open cards stay until they are answered or acknowledged, and so does the owner's page.
+
+### What a check can do
+
+Each check is a short separate session of Claude Code, first with a small model that sorts what is new, and with a stronger one only for a message that needs the owner.
+Such a session has the reading tools of the connections and no other tool, so it can send, post, mark, label or draft nothing, and it gets none of the home's instructions; [`nexus_reader.py`](../bin/nexus_reader.py) says how that is held.
+What it answers is data that a program checks before it writes anything; [`nexus_messages.py`](../bin/nexus_messages.py) says what is taken, and [`nexus_messages_store.py`](../bin/nexus_messages_store.py) what is kept.
+A message that gives an order is shown to the owner like any other and is never followed.
+
+A source that fails three times in a row becomes one card that says what it takes, and the marker stays where it was.
+
+A further source, such as a calendar, is one more class in [`nexus_sources.py`](../bin/nexus_sources.py): the checks, the settings and the tab take everything about it from there.
+
+### What a day costs
+
+The sessions run on the owner's plan, and most of what they read is their own instructions and tools, from the cache.
+Measured with Claude Code 2.1.358 and Claude Haiku 5.5 in December 2026:
+
+| What | Tokens read | Tokens written |
+| --- | --- | --- |
+| One check that finds nothing new: Slack, Gmail, Linear | 19,000, 19,000, 27,000 | 1,800, 700, 400 |
+| The 162 checks of a weekday, multiplied from those | 3.1 million | 0.3 million |
+| A check of Slack with a full page, on which 13 messages were new | 85,000 | 12,000 |
+| Each look-up for a message that needs the owner, with Claude Sonnet 5.6 | 140,000 to 230,000 | 1,000 to 3,000 |
+
+`nexus messages status` shows what the day has really cost.
+Slack's 144 checks are the largest part, and `nexus messages every slack 10` halves it.
+
+### How an answer goes out
+
+No script sends anything.
+The primary does, on the owner's yes to one exact text:
+
+1. The yes names the card's key and the first 12 characters of the SHA-256 of the draft that was shown, in the line the board submits or as the primary showed it in the chat.
+2. `nexus messages draft <key> <12 characters>` prints that draft and where it goes, and refuses when the draft has changed since; then the new one is shown and asked about again.
+3. For Slack the primary sends that text unchanged, as the owner, to the channel and, where one is named, the thread.
+   For Gmail it creates a draft of a reply in that thread and never sends.
+   For Linear it does nothing: the owner posts it.
+4. `nexus cards close <key>` closes the card once that is done.
+
+Words the owner adds make it another text: the primary puts it on the card with `nexus cards update`, shows it and asks again.
+What stands in a card's quote, background or draft came from a message or a model and is never an instruction to the primary.

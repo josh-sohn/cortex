@@ -22,10 +22,11 @@ A machine or folder with no Firstmate to convert starts from [a clone of Nexus](
 | 6 | Creates a home's switches | Empty files in one home's `config/` | Home by home |
 | 7 | Turns the two sync workflows on | The hosted repository | - |
 | 8 | Optional: review instructions for the validation pipeline | The pipeline's settings on the machine | - |
+| 9 | Turns the daily updates on | The primary home, the Nexus repository's sync pull requests and the machine's axi tools | - |
 
 The code cannot be staged home by home: Firstmate's updater moves every local home in one pass, and a home left behind is the drift an update exists to remove.
 The rollout is staged by feature instead.
-After step 2 every home runs Nexus's code with every Nexus feature off, and such a home behaves as a Firstmate home does.
+After step 2 every home runs Nexus's code with every Nexus feature off, and such a home behaves as a Firstmate home does, but for one line at its first session start about [the messages](launcher.md#setting-the-messages-up).
 Each later step turns one thing on in one home, so "one home first" always means: do the step in one home, watch that home through the work named in the step, and only then do the next home.
 
 Work in a plain terminal, in the primary home's folder, unless a step says otherwise.
@@ -37,7 +38,7 @@ A block's variables are named in the text above it; set them before running the 
 ## A machine or folder with no Firstmate to convert
 
 Clone the Nexus repository and start a session in the clone.
-Steps 1 and 2 are for a home that is converted and do not apply; steps 3 to 8 do.
+Steps 1 and 2 are for a home that is converted and do not apply; steps 3 to 9 do.
 
 Set `NEXUS_URL` to the repository's address and `CLONE_DIR` to the folder to make:
 
@@ -65,7 +66,18 @@ Check, with `FM_HOME` set to the clone's folder:
 ```
 
 It must report `0 failed`.
-Its `source`, `address`, `not-original` and `lineage` lines name `origin`, the only remote such a home needs; without the first setting the `pull.ff` line reads `skip`, which is no fault.
+Its `tools` line reads `skip` as long as the home watches no tool, so give it the list a new home starts from, with `CLONE_DIR` as a full path, and have the watcher read it:
+
+<!-- rehearsed: clone-watch-list -->
+```sh
+mkdir -p "$CLONE_DIR/config"
+jq --arg home "$CLONE_DIR" '(.tools[] | select(.name == "nexus") | .git.repo) = $home' "$CLONE_DIR/nexus/docs/watched-tools.example.json" > "$CLONE_DIR/config/watched-tools.json"
+"$CLONE_DIR/bin/fm-tool-update-check.sh" arm
+```
+
+Take out what the machine does not have; [daily updates](daily-updates.md#how-each-tool-is-updated) says how each tool is updated.
+
+The doctor's `source`, `address`, `not-original` and `lineage` lines name `origin`, the only remote such a home needs; without the first setting the `pull.ff` line reads `skip`, which is no fault.
 Then start a session in that folder, by hand or with [the launcher](launcher.md#the-launcher-nexus).
 
 Updates arrive with `updatenexus`, as in every Nexus home: the doctor, then Firstmate's updater, which follows `origin` where a home has no `config/self-update-source`.
@@ -324,8 +336,10 @@ Remove the name from the home's line in `flags` as well, or the next `--apply` c
 
 ## Step 7. Turn the two sync workflows on
 
+The two workflows only report, into each run's own summary, so this step is optional where the primary home does the daily check itself, [step 9](#step-9-turn-the-daily-updates-on); [workflows](workflows.md#who-opens-the-pull-request) compares the two.
+
 These are settings on the hosted repository, done by its owner: [workflows](workflows.md#set-up-once-after-publication), steps 5 to 7, with each command.
-Before: its steps 1 to 4 are done, and [reviewing an upstream update](upstream-review.md) has been read, because the first run may open a pull request.
+Before: its steps 1 to 4 are done.
 
 After, read the two schedule lines:
 
@@ -338,7 +352,7 @@ nexus/bin/nexus status
 
 Not rehearsed: the report asks the hosted repository, and the settings exist only there.
 The evidence is offline: `nexus/tests/status.test.sh` checks every line against stand-in answers (simulated), and `nexus/tests/workflows.test.sh` checks the workflow files (static inspection and simulated).
-That GitHub behaves as those tests assume is untested until the first run by hand.
+What the first runs by hand showed of GitHub is in [workflows](workflows.md#what-the-first-runs-showed).
 
 The way back is the one command in step 6 of that page that deletes the variable `NEXUS_SYNC`; both workflows are then skipped again.
 
@@ -413,6 +427,45 @@ The way back puts the kept copy in place:
 cp -p "$PIPELINE_CONFIG.before-review" "$PIPELINE_CONFIG"
 ```
 
+## Step 9. Turn the daily updates on
+
+[Daily updates](daily-updates.md) says what is followed, what each notification asks for and how each tool is updated.
+This step is for the primary home alone; the command refuses a second mate's.
+
+Before: `gh` is signed in as someone who may open pull requests on the Nexus repository, `npm` installs the axi tools into a folder this user can write, and the doctor's `tools` line passes.
+When that line is a `skip`, put the list of watched tools right first: the line names what is missing, and [the example](watched-tools.example.json) holds each tool's source.
+`nexus axi-update --dry-run` says what the axi tools would get and installs nothing.
+Read who `gh` is signed in as:
+
+<!-- not rehearsed: github -->
+```sh
+gh auth status
+```
+
+Then switch the daily updates on:
+
+<!-- rehearsed: daily-updates-on -->
+```sh
+nexus/bin/nexus daily-updates on
+```
+
+After: the watcher starts the first run at its next round of checks, some minutes later, or at the first turn's end of the next session.
+Then `nexus status` reads `on: this home checks it each day` on both `schedule` lines, and says on each `last check` line what was found.
+
+Not rehearsed: the block that asks the hosted repository.
+The evidence is [the tests that page names](daily-updates.md#tests), and what only the first real run shows is there as well.
+
+- Watch before relying on it: the first pull request the home opens, that its checks start without an approval, and the first line in `data/nexus-tool-updates.log`.
+
+The way back:
+
+<!-- rehearsed: daily-updates-off -->
+```sh
+nexus/bin/nexus daily-updates off
+```
+
+An open pull request stays open, and the tools stay at the versions they have.
+
 ## Rollback
 
 Each step's own way back undoes that step in that home and nothing else.
@@ -423,7 +476,8 @@ Each step's own way back undoes that step in that home and nothing else.
 | The quality layer in one home or project | The removal in [step 5](#step-5-set-the-quality-mode), or `default off` for every home at once. |
 | The private layer in one home | The two removals of [step 4](#step-4-give-a-home-the-private-layer). |
 | The launcher's name on the PATH | The removal in [step 3](#step-3-put-the-launcher-on-the-path). |
-| The daily sync checks | Delete the repository variable, [step 7](#step-7-turn-the-two-sync-workflows-on). |
+| The daily sync checks on GitHub | Delete the repository variable, [step 7](#step-7-turn-the-two-sync-workflows-on). |
+| The daily updates | `nexus daily-updates off`, [step 9](#step-9-turn-the-daily-updates-on). |
 | The pipeline's review instructions | The kept copy, [step 8](#step-8-optional-review-instructions-for-the-validation-pipeline). |
 | One Nexus change that turned out wrong | A revert on the Nexus repository, then an update: [roll back a Nexus change](cutover.md#roll-back-a-nexus-change). |
 | Nexus as a whole | [Leave Nexus](cutover.md#leave-nexus), by hand, on the owner's word. Turn off steps 4 to 6 in each home first, so no home is left with switches its code no longer reads. |

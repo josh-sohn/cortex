@@ -32,6 +32,7 @@ It is advice when it is text in a worker's instructions: a worker can skip it, a
 | With the quality layer off, a worker's instructions are byte for byte Firstmate's | Code: the [launch hook](spawn-hook.md) | Nexus |
 | The quality section is added once, at a ship worker's first launch | Code: the launch hook and the [quality script](quality-script.md) | Nexus |
 | The level is the one the task text declares in its `Quality:` line, which must give a reason, raised to the configured minimum; a ship launch without such a line is stopped, and nothing else in the task text is read for the level | Code requires the line and applies the minimum; whether the declared level fits the task, and whether its reason is a good one, nothing checks | Nexus |
+| In a home with a list of allowed tools, a worker starts on a tool or model provider other than Claude Code only where the list lets its project go there | Code: the [launch hook](spawn-hook.md#which-work-may-go-to-which-tool) | Nexus |
 | Under `strict`, a high-level task in a delivery mode that does not run the pipeline is refused at launch | Code: the launch hook | Nexus |
 | Under `auto`, the same task is launched with a notice | Advice, to whoever launches it | Nexus |
 | A worker raises its level when the code touches a listed surface or the script rates its diff high, records the raise as a line in its evidence file and names it in its report | Advice | The quality practices |
@@ -59,19 +60,24 @@ Nexus adds no reviewer, no panel and no second opinion at any level.
 The independent review of high-level work is the pipeline's review.
 When such work is launched in a delivery mode that skips the pipeline, the answer is to move it to the pipeline's mode, which `strict` enforces and `auto` suggests, and never a review step of Nexus's own.
 
-Nothing Nexus adds starts a review, a pipeline run, a worker or a model:
+Nothing Nexus adds starts a review or a pipeline run, or a worker of its own, and only the message checks below start a model:
 
-- No script under `nexus/bin/` or `nexus/hooks/` runs the pipeline's command or a harness, and none runs a command of upstream's except the fleet view's gate, which runs the three read-only ones that [Reading other machines](#reading-other-machines) names.
+- No script under `nexus/bin/` or `nexus/hooks/` runs the pipeline's command or a harness, and none runs a command of upstream's, with these exceptions: the fleet view's gate, which runs the three read-only ones that [Reading other machines](#reading-other-machines) names, the library that closes finished workers' windows, which runs the three named below, and the daily updates and the message checks, which each put their own check on the watcher and take it off again with the two commands upstream has for that.
   Beyond the standard tools they run `git`, `jq` and `gh api`, the fleet command also runs `ssh` to ask another machine its one fixed question, and they source a few of upstream's libraries.
 - The lines Nexus adds to upstream's scripts run only Nexus's own scripts and functions.
   The line in the launch script runs inside a launch Firstmate has already begun: it can stop that launch and cannot begin one.
 - The quality texts ask a worker for evidence, never for a reviewer.
 - The [workflows](workflows.md) Nexus adds run lint, the Nexus tests, the publish check and the sync script, and use no action but the checkout.
 
-Two things do start something, and neither is a review:
+Four things do start something, and none is a review:
 
+- The library that closes [the windows of finished workers](second-mates.md#the-windows-of-finished-workers) has upstream's `bin/fm-park.sh` start an agent again in a lane Firstmate had launched, when that lane's window was closed and there is something to do in it.
+  It runs that script's `run`, `bin/fm-tasks-axi.sh show` and `bin/fm-pr-check.sh`, and no other command of upstream's, and only while `config/nexus-close-finished` is there or a lane is still closed.
 - The launcher, `nexus`, replaces itself with the home's primary harness when a person runs it, which is the session that person would otherwise start by typing the harness's name; [launcher](launcher.md) owns it.
   No other Nexus script runs the launcher.
+- The [message checks](launcher.md#the-messages), once the owner has switched them on, start short sessions of Claude Code that read the owner's messages and can do nothing else.
+  They read no code and no task, and what they answer can become a card or a row and never work.
+  `nexus/bin/nexus_reader.py` is the one file that starts them.
 - The [sync](sync.md) opens or updates a pull request on the Nexus repository, and the repository's CI then runs for it as for any pull request.
   It asks nobody for a review.
 
@@ -80,7 +86,7 @@ Both happen exactly as they do without Nexus.
 
 ## Reading other machines
 
-The [fleet view](fleet.md) is the one place where a Nexus script runs a command of upstream's, and the one place where one reaches another machine.
+The [fleet view](fleet.md) is the one place where a Nexus script reaches another machine, and it runs commands of upstream's to be read there.
 Both are held to reading.
 
 - `nexus/bin/nexus-fleet-gate.sh` runs three of upstream's commands and no other: `bin/fm-inbox.sh status`, `bin/fm-inbox.sh ready` and `bin/fm-fleet-snapshot.sh --contribution-input`.
@@ -175,7 +181,7 @@ bash nexus/tests/responsibilities.test.sh
 ```
 
 The test reads the code and runs none of it.
-It fails when a script under `nexus/bin/` or `nexus/hooks/`, a line Nexus adds to an upstream script, or a step of a workflow Nexus adds runs the pipeline's command, a harness, one of upstream's commands, a forge command other than `gh api`, a `gh api` request that asks for a review or starts a run, or a program that reaches the network without `git` or `gh`, with the two exceptions [Reading other machines](#reading-other-machines) lists: the fleet gate may run three of upstream's read-only commands, each with exactly its argument, and the fleet command may run `ssh`, while neither may run what the other may and no other file may run either.
+It fails when a script under `nexus/bin/` or `nexus/hooks/`, a line Nexus adds to an upstream script, or a step of a workflow Nexus adds runs the pipeline's command, a harness, one of upstream's commands, a forge command other than `gh api`, a `gh api` request that asks for a review or starts a run, or a program that reaches the network without `git` or `gh`, with the exceptions this page names: the library that closes finished workers' windows may run its three commands of upstream's, a script may register a watcher check and take it away again, the fleet gate may run three of upstream's read-only commands, each with exactly its argument, and the fleet command may run `ssh`, while neither may run what the other may and no other file may run either.
 It also fails when such a workflow uses an action the test does not list.
 It reads commands by name, so a command held in a variable or assembled at run time is beyond it.
 The launcher's start of the primary harness is such a call; the others run one Nexus script from another.

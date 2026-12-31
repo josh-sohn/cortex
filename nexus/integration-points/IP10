@@ -1,0 +1,1 @@
+bin/fm-send.sh	nexus:IP10	Two hooks for a lane whose window was closed on purpose: every text to it takes the inbox, and the lane is opened again instead of ringing a window that is not there	nexus/tests/close-finished.test.sh

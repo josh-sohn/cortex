@@ -1021,6 +1021,9 @@ else
       *) INBOX_PLANE=1 ;;
       esac
     fi
+    # nexus:IP10 - a lane whose window Nexus closed takes every text through its inbox.
+    # shellcheck source=/dev/null
+    [ ! -f "$SCRIPT_DIR/../nexus/bin/nexus-close-finished-lib.sh" ] || { . "$SCRIPT_DIR/../nexus/bin/nexus-close-finished-lib.sh" && ! nexus_close_is_closed "$STATE" "$(fm_send_id_from_meta "$TARGET_META")" || INBOX_PLANE=1; }
   fi
   if [ "$INBOX_PLANE" = 1 ] && [ "$TARGET_BACKEND" = remote ]; then
     # Remote inbox leg: the message becomes a durable record in the remote
@@ -1224,6 +1227,7 @@ else
       fm_send_close_resolved_keys "$RESOLVE_ANSWER_TEXT" || exit 1
       fm_send_feed_resolved_holds "$RESOLVE_ANSWER_TEXT" || exit 1
     fi
+    if declare -F nexus_close_send_reopen >/dev/null && nexus_close_send_reopen "$STATE" "$INBOX_TASK_ID" "$INBOX_RECORD"; then exit 0; fi # nexus:IP10
     # Ring the doorbell, best-effort: no ring outcome changes the exit status,
     # because the watcher owns loss detection from here, either through its
     # bounded re-ring ladder or direct unavailable-endpoint recovery.

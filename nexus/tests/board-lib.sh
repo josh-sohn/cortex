@@ -83,7 +83,7 @@ if pid == 0:
     os.execvp(command[0], command)
 fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
 KEYS = {"escape": "\x1b", "enter": "\r", "tab": "\t", "backtab": "\x1b[Z", "up": "\x1b[A", "down": "\x1b[B",
-        "right": "\x1b[C", "left": "\x1b[D", "clear": "\x15", "end": "\x1b[F", "alt-a": "\x1ba"}
+        "right": "\x1b[C", "left": "\x1b[D", "clear": "\x15", "home": "\x1b[H", "end": "\x1b[F", "alt-a": "\x1ba"}
 raw, screen, has_ended = "", [""] * rows, False
 decoder = codecs.getincrementaldecoder("utf-8")("replace")
 def listen(seconds):

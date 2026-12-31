@@ -20,7 +20,7 @@ The Nexus repository's address comes from [`nexus/provenance/firstmate.json`](..
 ## The lines
 
 The report starts with one line naming the home and the code root.
-Then come the lines below, always all of them and always in this order, one `<label>: <value>` per line, so a script can read a value by its label.
+Then come the lines below, all of them and always in this order, apart from the three only [a home with the daily updates](#this-homes-daily-updates) has, one `<label>: <value>` per line, so a script can read a value by its label.
 
 ### Nexus
 
@@ -62,6 +62,21 @@ pstack is never merged, so its conflicts are the adopted files whose upstream te
 The inventory's format is in [sync.md](sync.md) and the record's in [provenance.md](provenance.md).
 
 Detected and integrated are always separate lines, so an update that has been seen but not taken in shows as a difference between them.
+
+### This home's daily updates
+
+In a home with the switch of the [daily updates](daily-updates.md), the home itself makes the daily checks, so five things differ:
+
+| Line | Value | Source |
+| --- | --- | --- |
+| `firstmate last check`, `pstack last check` | `nothing to do`, `waiting` (for a pull request's checks), `needs attention` or `not checked`, with the time and what was found, in the words of the notification. | The home's `state/.nexus-daily.json`. |
+| `firstmate failed checks`, `pstack failed checks` | `none since the last success`, or since when every check failed. | The same record. |
+| `firstmate schedule`, `pstack schedule` | Whether this home checks each day; see [schedules](#schedules). | The record, and the watcher's registered check. |
+| `axi tools`, `plugins` | The same for the two parts that keep the axi tools and look at the Claude Code plugins. | The same record. |
+| `watched tools` | What Firstmate's check of the watched tools last reported, or `none has a newer version`. | `config/watched-tools.json` and `state/.tool-updates`. |
+
+The last three lines follow pstack's and exist only in such a home.
+The two workflows are then not asked about.
 
 ### Workers
 
@@ -126,6 +141,9 @@ Without git or jq, or outside a git working tree, the report is one `broken:` li
 | `off: GitHub disabled it after 60 days without activity in the repository ...` | GitHub disables the scheduled workflows of a public repository with no activity in 60 days. | The same command. |
 | `off: disabled by hand ...` | Someone disabled it. | The same command. |
 | `off: <owner>/<repo> has no workflow <file>` | The workflow is not on the Nexus repository's default branch. | Publish it. |
+| `on: this home checks it each day, last at <time>`, or `at the next round of its watcher` | The [daily updates](daily-updates.md) are on in this home. | Nothing. |
+| `late: this home checked it last at <time>` | No session has run its watcher for two days. | Nothing: the next session checks. In a session that runs, look at its supervision. |
+| `off: config/nexus-daily-updates is there, but the watcher's check is not` | The switch was created by hand. | The command the line gives. |
 
 When the variable cannot be read, a newest run that was skipped still shows the schedule as off, and a newest run that ran shows it as on.
 

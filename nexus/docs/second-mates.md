@@ -63,6 +63,33 @@ What it cannot show is the size and content of a real home, or a live session.
 Every name a second mate depends on also keeps its form; [compatibility](compatibility.md) lists them.
 What herdr shows for its workspace is the one that changes, and only as the next section says.
 
+## The windows of finished workers
+
+With `config/nexus-close-finished` in the primary's home, herdr holds a window only for a worker that has something to do.
+Every home on this machine follows that one file, the second mates' through the record that names their primary, and looks at its own ship tasks every five minutes:
+
+| The lane | What happens |
+| --- | --- |
+| Its pull request is merged | The ordinary cleanup, never forced; a refusal is reported and the lane stays |
+| Its pull request waits for a review or the merge, is held as a draft, or was closed | The agent is stopped and the window closes |
+| It has no pull request and the backlog holds its item | The same |
+| Anything else | It keeps its window |
+
+- A window stays while its worker is in a turn, waits for a job of its own or until a time it named, or has an unread instruction or an open question.
+  It also stays while somebody looks at it, and when a check fails, a conflict or a review thread is open, or something cannot be read.
+- The branch, the local copy, the task's record and the pull request stay.
+  A window closes only over a clean copy whose commit is the pull request's, or on a remote branch when there is none.
+- A closed lane opens again by itself, in a window of its own under its home, on review activity, a failing check, a conflict, or an instruction sent with `bin/fm-send.sh` as to any worker.
+  A fresh agent starts there with the lane's instructions and a note that says what brought it back.
+- [The sidebar](#the-sidebar) leaves out a closed lane, in the list and in the counts, until it is open again.
+- A base branch that moves on brings a conflict to a draft sooner or later, and each conflict starts a worker.
+
+Look first, in any home: `bin/fm-park.sh would-close` changes nothing and says for each lane what would happen and why.
+Then update every home, as above, and switch it on in the primary's home with `touch config/nexus-close-finished`, and off with `rm config/nexus-close-finished`.
+`bin/fm-park.sh park <task>` closes one lane at once, also one without a pull request that the backlog does not hold, and `bin/fm-park.sh list` shows the closed ones.
+[The library's header](../bin/nexus-close-finished-lib.sh) owns the rules.
+Workers on another backend than herdr, scouts and second mates are left alone.
+
 ## The names herdr shows
 
 On herdr each home's sessions stand in a workspace of their own, a task's own workspace stands under its home's, and Nexus gives them its own names:
@@ -183,6 +210,7 @@ herdr server reload-config
 ```
 
 In the settings file, under `[ui]`, set `sidebar_width` and `sidebar_max_width` to 44, so that no line is cut, and `hide_tab_bar_when_single_tab` to `true`.
+[`nexus settings recommended`](new-laptop.md) sets these three with the colors, and adds the rows as well.
 
 The first command copies the file before it adds the rows, and refuses a file that has rows for the sidebar already.
 From then on a [mod for Claude Code](../../.agents/skills/nexus-sidebar/hooks/register.ts) in the primary's window syncs every 30 seconds, which also fills the sidebar again after a restart of the primary or of herdr.
@@ -227,11 +255,14 @@ With `config/nexus-board` in the primary's home, the prefix and then `a`, or `al
 - The arrows or `h` `j` `k` `l` move, enter opens a card with its background, a number or the arrows choose an option, and enter sends the answer.
   The mouse does the same.
 - `n` takes a new task in one line, with the home it goes to; tab shows one home after the other; `?` lists every key.
-- `a` acknowledges a card that came from a message.
-  Any other card needs an answer.
+- When [the messages](launcher.md#the-messages) are read, the tab Messages has what needs the owner, a line for each topic worth knowing, and one line for the rest; enter opens a topic or that line to its messages.
+  There, and on the card of a message, `m` shows the whole conversation, `o` opens it where it was written, `w` moves it to another place and `a` acknowledges it, which takes it off the list; `A` does that for everything that needs nothing.
+  A card that is no message needs an answer.
+- `E` shows the settings: how often each source of messages is read, which the left and right arrows change.
 - A column longer than the window scrolls with the chosen card and says how many more there are.
 
-The Observatory only talks to the primary.
+Those keys act at once and type nothing.
+For everything else the Observatory only talks to the primary.
 An answer, a new task or a "start now" is one line typed into the primary's chat, starting with `Observatory:`, and the primary acts on it as on anything its owner writes; [its header](../bin/nexus_board.py) lists the forms.
 The card stays, marked with the answer, until the primary closes it.
 

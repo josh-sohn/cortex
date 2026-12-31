@@ -190,9 +190,13 @@ def locked(home):
         yield
 
 
+def cards_folder(home):
+    return os.path.join(home, "state", "nexus-cards")
+
+
 def card_path(home, key):
     check_key(key)
-    return os.path.join(home, "state", "nexus-cards", f"{key}.json")
+    return os.path.join(cards_folder(home), f"{key}.json")
 
 
 def read_card(path):
@@ -211,7 +215,7 @@ def read_card(path):
 
 def cards_of(home):
     """The open cards of one home, each with the home's id, and a line per broken one."""
-    folder = os.path.join(home.path, "state", "nexus-cards")
+    folder = cards_folder(home.path)
     cards, broken = [], []
     if not home.path or not os.path.isdir(folder):
         return cards, broken
@@ -229,31 +233,16 @@ def oldest_first(cards):
     return sorted(cards, key=lambda card: (card["asked_at"], card["home"], card["key"]))
 
 
-def write_waiting_list(primary):
-    """Writes the list the Protoss screen reads; returns it and the homes it lacks."""
-    homes = columns.find_homes(primary)
-    cards = oldest_first(card for home in homes for card in cards_of(home)[0])
-    listed = "".join(f"{card['key']}\t{card['title']}\n" for card in cards)
-    write_whole(os.path.join(primary, "state", "nexus-waiting"), listed)
-    return listed, [home for home in homes if home.read == "unread"]
-
-
 # The commands.
 
 class Commands:
     def __init__(self, home):
         self.home = home
-        self.is_primary = not os.path.exists(os.path.join(home, ".fm-secondmate-home"))
-
-    def after_change(self):
-        if self.is_primary:
-            write_waiting_list(self.home)
 
     def store(self, card):
         check_card(card)
         check_title_on_screen(card["title"])
         write_whole(card_path(self.home, card["key"]), json.dumps(card, indent=2, ensure_ascii=False) + "\n")
-        self.after_change()
 
     def add(self, source=None):
         given = read_input(source)
@@ -290,7 +279,6 @@ class Commands:
             with contextlib.suppress(Refused):
                 hold = read_card(path)["hold"]
             os.unlink(path)
-            self.after_change()
         if hold:
             print(self.hold_word(hold))
 
@@ -359,11 +347,19 @@ class Commands:
         if os.path.exists(card_path(self.home, key)):
             self.close(key)
 
+    def waiting_watched(self):
+        print(os.path.join(self.home, "data", "secondmates.md"))
+        for home in columns.find_homes(self.home):
+            if home.path:
+                print(cards_folder(home.path))
+
     def waiting_list(self):
-        with locked(self.home):
-            listed, unread = write_waiting_list(self.home)
-        print(listed, end="")
-        for home in unread:
+        homes = columns.find_homes(self.home)
+        for card in oldest_first(card for home in homes for card in cards_of(home)[0]):
+            print(f"{card['key']}\t{card['title']}")
+        for home in homes:
+            if home.read != "unread":
+                continue
             print(f"nexus-waiting.sh: the cards of {home.id} are not in the list: {home.why}", file=sys.stderr)
 
 
@@ -463,7 +459,7 @@ def read_input(source):
 COMMANDS = {
     "cards": {"list": (0, 2), "add": (0, 1), "update": (1, 2), "close": (1, 1), "show": (1, 1), "check": (0, 0),
               "name": (2, 2)},
-    "waiting": {"add": (2, 2), "done": (1, 1), "list": (0, 0)},
+    "waiting": {"add": (2, 2), "done": (1, 1), "list": (0, 0), "watched": (0, 0)},
 }
 
 

@@ -31,6 +31,10 @@
 #   machines: how many machines the private layer's list names for
 #     `nexus fleet status`, the one command that reads them
 #   summary
+# In a home with config/nexus-daily-updates the last check, failed checks and
+# schedule of both upstreams are that home's own daily check instead of
+# GitHub's workflows, read from its record, and three lines follow pstack's:
+#   axi tools, plugins, watched tools
 # A value this script could not find says "not checked: <reason>"; a value
 # that shows the installation broken starts with "broken:".
 # nexus/docs/status.md owns what each line means and where its value comes
@@ -96,6 +100,9 @@ fi
 . "$CODE_ROOT/bin/fm-backend.sh"
 # shellcheck source=nexus/bin/nexus-provenance-lib.sh
 . "$SCRIPT_DIR/nexus-provenance-lib.sh"
+# The daily updates' switch and record.
+# shellcheck source=nexus/bin/nexus-daily-updates-lib.sh
+. "$SCRIPT_DIR/nexus-daily-updates-lib.sh"
 # The machine list, read as `nexus fleet status` reads it.
 # shellcheck source=nexus/bin/nexus-fleet-lib.sh
 . "$SCRIPT_DIR/nexus-fleet-lib.sh"
@@ -483,6 +490,64 @@ st_runs_lines() {  # <upstream> <reason> <last check> <failed checks>
   fi
 }
 
+# --- the daily updates ---------------------------------------------------------------
+
+ST_DAILY=no
+ST_DAILY_NOW=
+! nexus_daily_on "$FM_HOME/config" || { ST_DAILY=yes ST_DAILY_NOW=$(date +%s); }
+
+# st_daily_part <part>: one part of the home's record. Sets DP_LAST, DP_FAILED
+# and DP_SCHEDULE, the values of an upstream's last check, failed checks and
+# schedule lines.
+st_daily_part() {
+  local out armed=no
+  [ ! -f "$STATE_DIR/$NEXUS_DAILY_CHECK.check.sh" ] || [ ! -f "$STATE_DIR/$NEXUS_DAILY_CHECK.check-trust" ] || armed=yes
+  DP_LAST='' DP_FAILED='' DP_SCHEDULE=''
+  out=$(jq -r --arg part "$1" --argjson now "$ST_DAILY_NOW" --arg armed "$armed" '
+    .parts[$part] as $p
+    | if ($p.at | type) != "number" then "none: this home has not checked it yet", "none: no check has finished yet",
+        (if $armed == "yes" then "on: this home checks it at the next round of its watcher" else "" end)
+      else ($p.at | todate) as $at
+        | "\({quiet: "nothing to do", waiting: "waiting", news: "needs attention", error: "not checked"}[$p.state] // "unreadable"), by this home at \($at): \($p.text)",
+          (if $p.state == "error" then "every check since \($p.since | todate)" else "none since the last success" end),
+          (if $armed != "yes" then ""
+           elif $now - $p.at > 172800 then "late: this home checked it last at \($at), more than two days ago; its watcher runs only while a session does"
+           else "on: this home checks it each day, last at \($at)" end)
+      end' "$(nexus_daily_record "$STATE_DIR")" 2>/dev/null) || out=
+  if [ -z "$out" ]; then
+    out="none: this home has not checked it yet
+none: no check has finished yet
+$([ "$armed" = no ] || printf "on: this home checks it at the next round of its watcher")"
+  fi
+  {
+    IFS= read -r DP_LAST
+    IFS= read -r DP_FAILED
+    IFS= read -r DP_SCHEDULE
+  } <<EOF || true
+$out
+EOF
+  [ -n "$DP_SCHEDULE" ] ||
+    DP_SCHEDULE="off: config/nexus-daily-updates is there, but the watcher's check is not: nexus daily-updates on"
+}
+
+# The three lines beside the upstreams': what the daily updates keep, and what
+# Firstmate's own check of the watched tools last reported.
+st_daily_lines() {
+  local record=$STATE_DIR/.tool-updates reported
+  st_daily_part tools
+  st_say "axi tools" "$DP_LAST"
+  st_daily_part plugins
+  st_say plugins "$DP_LAST"
+  if [ ! -f "$FM_HOME/config/watched-tools.json" ]; then
+    st_say "watched tools" "none: this home has no config/watched-tools.json"
+  elif [ ! -f "$record" ]; then
+    st_say "watched tools" "not checked: bin/fm-tool-update-check.sh has not run in this home; its arm subcommand has the watcher run it"
+  else
+    reported=$(sed -n 's/^reported=//p' "$record" | head -n 1)
+    st_say "watched tools" "${reported:-none has a newer version}"
+  fi
+}
+
 # --- read everything ---------------------------------------------------------------
 
 st_read_firstmate_record
@@ -530,13 +595,22 @@ if [ "$PS_PR_N" = 1 ]; then
   fi
 fi
 
-st_variable
-st_workflow firstmate nexus-sync-firstmate.yml
-FM_SCHEDULE=$(st_schedule_line nexus-sync-firstmate.yml)
-FM_WF_RUNS_LAST=$RUNS_LAST FM_WF_RUNS_FAILED=$RUNS_FAILED FM_WF_RUNS_REASON=$RUNS_REASON
-st_workflow pstack nexus-sync-pstack.yml
-PS_SCHEDULE=$(st_schedule_line nexus-sync-pstack.yml)
-PS_WF_RUNS_LAST=$RUNS_LAST PS_WF_RUNS_FAILED=$RUNS_FAILED PS_WF_RUNS_REASON=$RUNS_REASON
+if [ "$ST_DAILY" = yes ]; then
+  st_daily_part firstmate
+  FM_SCHEDULE=$DP_SCHEDULE
+  FM_WF_RUNS_LAST=$DP_LAST FM_WF_RUNS_FAILED=$DP_FAILED FM_WF_RUNS_REASON=
+  st_daily_part pstack
+  PS_SCHEDULE=$DP_SCHEDULE
+  PS_WF_RUNS_LAST=$DP_LAST PS_WF_RUNS_FAILED=$DP_FAILED PS_WF_RUNS_REASON=
+else
+  st_variable
+  st_workflow firstmate nexus-sync-firstmate.yml
+  FM_SCHEDULE=$(st_schedule_line nexus-sync-firstmate.yml)
+  FM_WF_RUNS_LAST=$RUNS_LAST FM_WF_RUNS_FAILED=$RUNS_FAILED FM_WF_RUNS_REASON=$RUNS_REASON
+  st_workflow pstack nexus-sync-pstack.yml
+  PS_SCHEDULE=$(st_schedule_line nexus-sync-pstack.yml)
+  PS_WF_RUNS_LAST=$RUNS_LAST PS_WF_RUNS_FAILED=$RUNS_FAILED PS_WF_RUNS_REASON=$RUNS_REASON
+fi
 
 # --- nexus ----------------------------------------------------------------------
 
@@ -789,6 +863,7 @@ st_pstack() {
 
 st_firstmate
 st_pstack
+[ "$ST_DAILY" = no ] || st_daily_lines
 
 # --- workers -------------------------------------------------------------------
 

@@ -432,6 +432,39 @@ test_without_the_flag_the_check_behaves_as_upstream() {
   pass "without the opt-in flag the check behaves exactly as upstream, the Nexus file present"
 }
 
+# With config/nexus-daily-updates, a new version of a tool the daily updates
+# install is not announced; an older copy that hides it still is, and so is
+# everything about any other tool. With and without the repeat test's flag.
+test_the_axi_tools_the_daily_updates_keep_are_left_out() {
+  local home bin out flag
+  bin=$TMP_ROOT/axi-bin
+  mkdir -p "$bin"
+  printf '#!/usr/bin/env bash\necho "1.0.0"\necho "news: 1.0.0 -> 2.0.0"\n' > "$bin/gh-axi"
+  cp "$bin/gh-axi" "$bin/$TOOL"
+  chmod 0755 "$bin/gh-axi" "$bin/$TOOL"
+  make_copy "$TMP_ROOT/axi-older" tasks-axi 1.0.0
+  make_copy "$bin" tasks-axi 1.5.0
+  for flag in none "$FLAG"; do
+    home=$(make_plain_home "axi-$flag")
+    [ "$flag" = none ] || : > "$home/config/$flag"
+    write_config "$home" '{"tools": [
+      {"name": "gh-axi", "command": "gh-axi", "announce_pattern": "news: .*"},
+      {"name": "'"$TOOL"'", "command": "'"$TOOL"'", "announce_pattern": "news: .*"},
+      {"name": "tasks-axi", "command": "tasks-axi", "announce_pattern": "news: .*"}]}'
+    out=$(PATH="$TMP_ROOT/axi-older:$bin:$PATH" FM_HOME="$home" FM_TOOL_UPDATE_INTERVAL=0 "$CHECK" check)
+    assert_contains "$out" "gh-axi update available: news: 1.0.0 -> 2.0.0" "flag $flag, daily updates off: announced"
+    rm -f "$home/state/".tool-updates*
+    : > "$home/config/nexus-daily-updates"
+    out=$(PATH="$TMP_ROOT/axi-older:$bin:$PATH" FM_HOME="$home" FM_TOOL_UPDATE_INTERVAL=0 "$CHECK" check)
+    assert_not_contains "$out" "gh-axi" "flag $flag, daily updates on: left out"
+    assert_contains "$out" "tool updates: $TOOL update available: news: 1.0.0 -> 2.0.0; tasks-axi update not in effect: PATH resolves 1.0.0" \
+      "flag $flag, daily updates on: the rest reads as before"
+    out=$(PATH="$TMP_ROOT/axi-older:$bin:$PATH" FM_HOME="$home" FM_TOOL_UPDATE_INTERVAL=0 "$CHECK" check)
+    [ -z "$out" ] || fail "flag $flag, daily updates on: the same report was announced twice: $out"
+  done
+  pass "a new version of an axi tool the daily updates keep is not announced, and everything else is"
+}
+
 test_the_flag_turns_the_fix_on_and_off() {
   local home work bare out sweep announced=0
   home=$(make_home on-off)
@@ -467,6 +500,7 @@ test_the_flag_turns_the_fix_on_and_off() {
   pass "the opt-in flag turns the fix on, and deleting it turns the fix off"
 }
 
+test_the_axi_tools_the_daily_updates_keep_are_left_out
 test_a_transient_probe_failure_does_not_reannounce_the_same_update
 test_a_new_pending_version_is_still_announced
 test_the_first_announcement_of_an_update_is_unchanged

@@ -6,7 +6,8 @@ The blocks that act on the hosted repository are not rehearsed and say so.
 
 Nexus follows two upstreams, the original Firstmate and pstack, and each reports its changes as one pull request on the Nexus repository.
 This page is what a person does with such a pull request, step by step.
-[Sync](sync.md) owns what the two reports hold and guarantee, and [workflows](workflows.md) owns what the hosted repository does with a pull request's checks; nothing is merged by automation.
+[Sync](sync.md) owns what the two reports hold and guarantee, and [workflows](workflows.md) owns what the hosted repository does with a pull request's checks; no script or workflow merges anything.
+In a home with the [daily updates](daily-updates.md) on, the pull request is opened from that home and its state arrives as a notification; when that says the update is ready, its checks have already passed on the commit it names, and steps 2, 5 and 6 are what is left.
 
 Work in a development copy of the Nexus repository whose `origin` is that repository, never in a home.
 Set `ORIGINAL_URL` to the original's address: `nexus/provenance/firstmate.json` names the repository as `host/owner/repo`, which git fetches as `https://host/owner/repo.git`, and its branch, `main`.
@@ -23,7 +24,7 @@ The pull request's body is the report, and three of its lines are a fixed format
 
 | Line | Read it as |
 | --- | --- |
-| `<!-- nexus-sync firstmate <commit> -->` | The upstream commit the report was computed at. When the pull request's head is newer, upstream moved since: the next daily run rewrites the report, or run the workflow by hand. |
+| `<!-- nexus-sync firstmate <commit> -->` | The upstream commit the report was computed at. When the pull request's head is newer, upstream moved since: the next daily check rewrites the report, or run `nexus sync firstmate` by hand. |
 | `- Merge: clean.` | The two histories merge without a conflict. Any other value counts the conflicting files and sends you to [the conflict route](#a-conflict). |
 | `- Integration points: <n> of <n> kept in the merged result.` | Every recorded edit to an upstream file survives the merge. `<k> of <n> at risk` sends you to [an integration point at risk](#an-integration-point-at-risk). |
 
@@ -43,7 +44,8 @@ Read the pull request's commits and its changed files, and these first:
 
 ### 3. Ask for the checks
 
-The checks of a pull request that a workflow opened wait for a person to approve them, and upstream's full suite runs on a pull request from another repository only once it carries the label `full-ci`; [workflows](workflows.md#checks-on-the-sync-pull-request) has the expected sequence.
+The checks of a pull request that the repository's owner opened run by themselves and in full, so this step is for one that somebody else opened, and for one whose newest commit waits for approval.
+Upstream's full suite runs on somebody else's pull request from another repository only once it carries the label `full-ci`; [workflows](workflows.md#checks-on-the-sync-pull-request) has the expected sequence.
 
 Ask for the full checks on every pull request from the original that you mean to merge: without the label upstream's `Full suite` job fails, and the quick jobs alone do not exercise what the merge brings in.
 Read the workflow changes of step 2 first, because the checks run the pull request's code.
@@ -57,7 +59,7 @@ gh pr edit "$PR_URL" --add-label full-ci
 ```
 
 Not rehearsed: it changes the pull request on the hosted repository.
-The evidence is `nexus/tests/workflows.test.sh` (simulated and static inspection); what GitHub does with the label and the approval is untested until the first live run.
+The evidence is `nexus/tests/workflows.test.sh` (simulated and static inspection); what GitHub does with the label and the approval on such a pull request is untested until one exists.
 
 ### 4. Merge it locally and run the tests
 
@@ -87,10 +89,11 @@ git switch main
 
 Never a squash and never a rebase: either would give upstream's commits new ids, and the next check would report all of them as new again.
 The pull request's head is the original's own branch and moves whenever the original does, so the merge names the commit step 4 tested.
+`--admin` is for the owner, whose own pull request nobody can approve; [who may merge](maintenance.md#who-may-merge) says what it passes over and what a pull request from somebody else needs instead.
 
 <!-- not rehearsed: github -->
 ```sh
-gh pr merge "$PR_URL" --merge --match-head-commit "${TESTED:?run step 4 in this shell first}"
+gh pr merge "$PR_URL" --merge --admin --match-head-commit "${TESTED:?run step 4 in this shell first}"
 ```
 
 When the original has moved since step 4, GitHub refuses the merge because the head is no longer that commit: run step 4 again, which tests the new head, and then this step.

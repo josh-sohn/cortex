@@ -1,0 +1,1 @@
+bin/fm-fleet-snapshot.sh	nexus:IP12	The fleet snapshot leaves open whether the endpoint exists, instead of reporting it missing, when a lane's window was closed on purpose	nexus/tests/close-finished.test.sh

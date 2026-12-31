@@ -2,9 +2,9 @@
 # nexus/tests/launcher.test.sh - the launcher finds its home and starts a stub in place of the harness.
 #
 # Run from the repository root: bash nexus/tests/launcher.test.sh
-# Offline. Each case copies the launcher into a temporary home and runs it with
-# the PATH narrowed to a folder of stub harnesses plus /usr/bin and /bin, so no
-# real harness can start. A stub records the directory it started in and the
+# Offline. Each case copies the launcher, and the library it reads its settings
+# with, into a temporary home and runs it with the PATH narrowed to a folder of
+# stub harnesses plus /usr/bin and /bin, so no real harness can start. A stub records the directory it started in and the
 # arguments it received. One case also runs upstream's bin/fm-harness.sh, which
 # only reads the process table, to show what it sees above a started harness.
 # Prints one line per case and exits non-zero when any case fails.
@@ -24,7 +24,7 @@ STUBS=$TMP_ROOT/stubs
 SAFE_PATH=$STUBS:/usr/bin:/bin
 ELSEWHERE=$TMP_ROOT/elsewhere
 mkdir -p "$STUBS" "$ELSEWHERE"
-for harness in claude codex pi pi-signed; do
+for harness in claude codex pi pi-signed grok; do
   cat > "$STUBS/$harness" <<'SH'
 #!/bin/sh
 {
@@ -65,6 +65,7 @@ make_home() {  # <name>
   local home=$TMP_ROOT/$1
   mkdir -p "$home/nexus/bin" "$home/config"
   cp "$LAUNCHER" "$home/nexus/bin/nexus"
+  cp "$ROOT/nexus/bin/nexus-primary-lib.sh" "$home/nexus/bin/nexus-primary-lib.sh"
   chmod +x "$home/nexus/bin/nexus"
   printf '%s\n' "$home"
 }
@@ -104,7 +105,7 @@ recorded() { [ -f "$RECORD" ] && cat "$RECORD"; }
 test_start_runs_configured_harness_in_home() {
   local home harness
   home=$(make_home h1)
-  for harness in codex pi; do
+  for harness in codex pi grok; do
     printf '%s\n' "$harness" > "$home/config/nexus-primary"
     run "$home/nexus/bin/nexus" start one 'two words'
     expect "$harness: exit $RC" [ "$RC" -eq 0 ]
@@ -175,6 +176,79 @@ test_unusable_primary_file_refuses() {
   expect "folder in place of the file: exit $RC" [ "$RC" -eq 1 ]
   expect "folder in place of the file: no harness started" [ ! -f "$RECORD" ]
   finish "an unusable config/nexus-primary stops the launch instead of falling back to claude"
+}
+
+# The arguments the stub received, each in brackets.
+received() { sed -n 's/^arg=\(.*\)$/[\1]/p' "$RECORD" 2>/dev/null | tr -d '\n'; }
+
+test_stored_arguments_are_passed_on() {
+  local home harness line want
+  home=$(make_home h15)
+  while IFS='|' read -r harness line want; do
+    printf '%s\n' "$harness" > "$home/config/nexus-primary"
+    printf '%s\n' "$line" > "$home/config/nexus-primary-args"
+    run "$home/nexus/bin/nexus"
+    expect "$harness: exit $RC" [ "$RC" -eq 0 ]
+    expect "$harness: it is the harness started" has "$(recorded)" "name=$harness"
+    expect "$harness: started in the home" has "$(recorded)" "cwd=$home"
+    expect "$harness: received $(received)" [ "$(received)" = "$want" ]
+    run "$home/nexus/bin/nexus" start 'two words'
+    expect "$harness: a typed word comes after them, received $(received)" [ "$(received)" = "${want}[two words]" ]
+  done <<'CASES'
+claude|--model some-model[1m]|[--model][some-model[1m]]
+pi|  --model some-provider/some-model:high   --thinking high |[--model][some-provider/some-model:high][--thinking][high]
+grok|--trust|[--trust]
+CASES
+  rm -f "$home/config/nexus-primary"
+  printf '%s' '--effort=low' > "$home/config/nexus-primary-args"
+  run "$home/nexus/bin/nexus"
+  expect "no nexus-primary: claude gets them" has "$(recorded)" "name=claude"
+  expect "a line without its newline, received $(received)" [ "$(received)" = '[--effort=low]' ]
+  finish "the line in config/nexus-primary-args is split at its blanks and passed to the harness before what is typed"
+}
+
+test_typed_arguments_win() {
+  local home typed want
+  home=$(make_home h16)
+  printf 'grok\n' > "$home/config/nexus-primary"
+  printf '%s\n' '--model stored --trust --effort=low' > "$home/config/nexus-primary-args"
+  while IFS='|' read -r typed want; do
+    # shellcheck disable=SC2086 # The typed words are split on purpose.
+    run "$home/nexus/bin/nexus" start $typed
+    expect "'$typed': received $(received)" [ "$(received)" = "$want" ]
+  done <<'CASES'
+--model typed|[--trust][--effort=low][--model][typed]
+--model=typed|[--trust][--effort=low][--model=typed]
+--effort high --trust|[--model][stored][--effort][high][--trust]
+--resume|[--model][stored][--trust][--effort=low][--resume]
+--models|[--model][stored][--trust][--effort=low][--models]
+-- --model|[--model][stored][--trust][--effort=low][--][--model]
+CASES
+  finish "an option typed on the command line replaces the stored one with its value, and every other stored one stays"
+}
+
+test_unusable_arguments_file_refuses() {
+  local home content label ran=$TMP_ROOT/ran
+  home=$(make_home h17)
+  # shellcheck disable=SC2016 # The files hold what a shell would expand.
+  for content in '--prompt "two words"' "--prompt 'x'" '--dir a\ b' '--model $MODEL' '--model $(touch '"$ran)" \
+    '--model `touch '"$ran\`" "--trust; touch $ran" "--trust && touch $ran" "--log > $ran" '--files *' '--dir ~/x' \
+    '--trust --' '-- --trust' $'--trust\n--resume' $'--trust\r' '--model modèle' '' '   '; do
+    label=${content//$'\n'/\\n}
+    printf '%s\n' "$content" > "$home/config/nexus-primary-args"
+    run "$home/nexus/bin/nexus" start --model typed
+    expect "'$label': exit $RC" [ "$RC" -eq 1 ]
+    expect "'$label': no harness started" [ ! -f "$RECORD" ]
+    expect "'$label': one line" [ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" -eq 1 ]
+    expect "'$label': names the file" has "$OUT" "$home/config/nexus-primary-args must hold exactly one line"
+    expect "'$label': nothing in it ran" [ ! -e "$ran" ]
+  done
+  rm -f "$home/config/nexus-primary-args"
+  ln -s "$TMP_ROOT/nowhere" "$home/config/nexus-primary-args"
+  run "$home/nexus/bin/nexus"
+  expect "a link to nothing: exit $RC" [ "$RC" -eq 1 ]
+  expect "a link to nothing: no harness started" [ ! -f "$RECORD" ]
+  finish "an arguments line that cannot be split safely stops the launch in one line, and no shell ever runs any of it"
 }
 
 test_missing_harness_exits_127() {
@@ -408,6 +482,9 @@ test_no_argument_defaults_to_claude
 test_link_on_path_finds_home
 test_relative_link_chain_and_linked_folder_find_home
 test_unusable_primary_file_refuses
+test_stored_arguments_are_passed_on
+test_typed_arguments_win
+test_unusable_arguments_file_refuses
 test_missing_harness_exits_127
 test_signed_pi_needs_its_marker
 test_fm_home_must_match

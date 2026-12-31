@@ -80,7 +80,9 @@ engine() {
 #   task <task> <kind> <workspace> <pane> <verb> job|-
 # <verb> is the first word of the status line that bin/fm-classify-lib.sh takes
 # for the current one, empty without a status yet, and `job` says that this
-# line waits for a job of the worker's own.
+# line waits for a job of the worker's own. A task whose window was closed on
+# purpose has no line until it is opened again; nexus-close-finished-lib.sh
+# says which those are.
 SEP=$'\037'
 facts_home() {
   local id=$1 home=$2 meta line task kind backend session workspace pane current verb job
@@ -105,6 +107,7 @@ facts_home() {
     done 2>/dev/null < "$meta"
     case $kind in ship | scout | secondmate) ;; *) continue ;; esac
     [ "$backend" = herdr ] && [ "$session" = "$SESSION" ] || continue
+    ! nexus_close_is_closed_in "$home" "$task" || continue
     current=$(status_current_line "$home/state/$task.status" "$kind" 2>/dev/null)
     verb=$(status_line_verb "$current")
     job=-
@@ -120,6 +123,8 @@ facts() {
   . "$CODE_ROOT/bin/fm-classify-lib.sh"
   # shellcheck source=bin/fm-secondmate-registry-lib.sh
   . "$CODE_ROOT/bin/fm-secondmate-registry-lib.sh"
+  # shellcheck source=/dev/null
+  . "$SCRIPT_DIR/nexus-close-finished-lib.sh"
   facts_home '' "$FM_HOME"
   [ -f "$FM_HOME/data/secondmates.md" ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
