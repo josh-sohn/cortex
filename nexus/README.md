@@ -53,6 +53,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-cards-lib.sh`](bin/nexus-cards-lib.sh) | sourced by the cards and waiting commands, and asked by their Python modules |
 | [`bin/nexus_cards.py`](bin/nexus_cards.py) | run by the cards and waiting commands: the cards and what is done with them |
 | [`bin/nexus_columns.py`](bin/nexus_columns.py) | imported by `bin/nexus_cards.py`: what is next, working and awaiting merge, over every home |
+| [`bin/nexus-close-finished-lib.sh`](bin/nexus-close-finished-lib.sh) | sourced by `bin/fm-park.sh`, `bin/fm-send.sh`, `bin/fm-session-start.sh` and `bin/fm-fleet-snapshot.sh` |
 | [`bin/nexus-error-pause-lib.sh`](bin/nexus-error-pause-lib.sh) | sourced by `bin/fm-claude-stop-autoarm.sh` |
 | [`bin/nexus-fleet-lib.sh`](bin/nexus-fleet-lib.sh) | sourced by the fleet and status commands, which read the machine list |
 | [`bin/nexus-herdr-labels-lib.sh`](bin/nexus-herdr-labels-lib.sh) | sourced by `bin/backends/herdr.sh` and the command that renames a workspace |
@@ -96,6 +97,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`IP6`](integration-points/IP6): the hook in `bin/fm-claude-stop-autoarm.sh` that loads the error pause; see [error pause](docs/error-pause.md).
 - [`IP7`](integration-points/IP7): the block of Nexus prose files at the top of the surfaces list in `docs/documentation-audiences.json`, upstream's documentation inventory; [`tests/documentation-inventory.test.sh`](tests/documentation-inventory.test.sh) checks it.
 - [`IP8`](integration-points/IP8): the hook in `bin/backends/herdr.sh` that gives the homes' and tasks' herdr workspaces their Nexus names; see [the names herdr shows](docs/second-mates.md#the-names-herdr-shows).
+- [`IP9`](integration-points/IP9), [`IP10`](integration-points/IP10), [`IP11`](integration-points/IP11) and [`IP12`](integration-points/IP12): the hooks in `bin/fm-park.sh`, `bin/fm-send.sh`, `bin/fm-session-start.sh` and `bin/fm-fleet-snapshot.sh` that close a finished worker's window, open it again, and keep a closed one from being reported as lost; see [the windows of finished workers](docs/second-mates.md#the-windows-of-finished-workers).
 
 ## Quality texts and rules
 
@@ -127,7 +129,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`docs/quality-script.md`](docs/quality-script.md): the quality script's complete interface.
 - [`docs/quality-texts.md`](docs/quality-texts.md): the quality texts a worker reads.
 - [`docs/responsibilities.md`](docs/responsibilities.md): what Firstmate, Nexus, the quality practices and the validation pipeline each own, and which guarantees are enforced by code.
-- [`docs/second-mates.md`](docs/second-mates.md): what moves a second-mate home, what is done in each home, what never changes, the names herdr shows for the homes, and what to do with a home that lags, has diverged or is busy.
+- [`docs/second-mates.md`](docs/second-mates.md): what moves a second-mate home, what is done in each home, what never changes, when a finished worker's window closes, the names herdr shows for the homes, and what to do with a home that lags, has diverged or is busy.
 - [`docs/spawn-hook.md`](docs/spawn-hook.md): the launch hook that adds the quality section to a ship worker's instructions.
 - [`docs/status.md`](docs/status.md): `nexus status` and what each of its lines means.
 - [`docs/sync.md`](docs/sync.md): the upstream sync and how a person reviews an update.

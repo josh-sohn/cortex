@@ -49,7 +49,7 @@ Nexus's index, upstream's documentation inventory, the integration point records
 | A risk rule | `nexus/quality/rules.default` for a rule any project could use, naming a category and never a project; the private folder's `quality-rules` for the rest. | Nothing to register; [quality script](quality-script.md) owns the format. A new high-risk category also belongs in the raise rule of the level texts, as [quality texts](quality-texts.md) explains. Only a `high` path or line rule changes what a worker is told to do, and no rule is matched at launch, where the level is the declared one, as [launch hook](spawn-hook.md#the-level-line) explains. |
 | A switch for the `flags` file | Nothing: the command reads from each home's own code whether a name is a switch. | - |
 
-No Nexus script may start a review, a pipeline run, a worker or a model; [responsibilities](responsibilities.md) names the test that reads every script for it.
+No Nexus script may start a review, a pipeline run, a worker or a model, but for what [responsibilities](responsibilities.md) lists, which also names the test that reads every script for it.
 
 Then run the registry tests, in the copy that holds the change:
 
