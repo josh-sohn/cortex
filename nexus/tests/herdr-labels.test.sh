@@ -120,6 +120,39 @@ test_every_order_of_the_changeover_is_safe() {
   pass "in any order, and after every step, each home finds its own workspace and tasks under either name, and only the command renames, once"
 }
 
+# place <home> <id> <kind> [<relationship>]: the workspace, and the tab to close
+# in it again, that the launch of a task gets from the adapter.
+place() {
+  # shellcheck disable=SC2016 # expanded by the shell the adapter runs in
+  adapter "$1" 'ID=$1 KIND=$2; fm_backend_herdr_container_ensure /tmp "$3"' "$2" "$3" "${4:-launcher-home}" | tr '\t' ' '
+}
+
+test_a_task_opens_in_the_window_of_the_probes() {
+  local kind
+  world probes
+  home main
+  mkdir -p "$HOME_DIR/config"
+  seed w1 nexus
+  echo off > "$HOME_DIR/config/herdr-presentation-spaces"
+  assert_equals "default:w1 " "$(place "$HOME_DIR" new ship)" "a session without the window"
+  seed w9 probes
+  for kind in ship scout; do
+    assert_equals "default:w9 " "$(place "$HOME_DIR" new "$kind")" "a $kind with the window there"
+  done
+  assert_equals "default:w1 " "$(place "$HOME_DIR" main secondmate other-home)" "a second mate"
+  # The window holds a tab fm-job.
+  assert_equals "default:w1 " "$(place "$HOME_DIR" job ship)" "a task with the id of another home's task there"
+  echo "herdr_tab_id=w9:t1" > "$HOME_DIR/state/job.meta"
+  assert_equals "default:w9 " "$(place "$HOME_DIR" job ship)" "a task whose own tab is there"
+  rm "$HOME_DIR/config/herdr-presentation-spaces"
+  assert_equals "default:w1 " "$(place "$HOME_DIR" new ship)" "a home without the setting"
+  echo off > "$HOME_DIR/config/herdr-presentation-spaces"
+  seed w8 probes
+  assert_equals "default:w1 " "$(place "$HOME_DIR" new ship)" "a session with two such windows"
+  assert_no_grep 'workspace create' "$WORLD/herdr-log" "a launch made a workspace"
+  pass "a task opens in the window of the probes when the session has one, and in every doubt in its home's workspace"
+}
+
 # A task's own workspace is tied to its parent by the parent's label, and to
 # its record by its own, and the record keeps both in upstream's form.
 test_a_task_workspace_keeps_its_parent() {
@@ -325,6 +358,7 @@ test_the_command_says_what_it_cannot_do() {
 
 test_a_fresh_home_gets_the_new_name
 test_every_order_of_the_changeover_is_safe
+test_a_task_opens_in_the_window_of_the_probes
 test_a_task_workspace_keeps_its_parent
 test_a_task_is_named_by_its_kind_and_cleaned_up_under_any_name
 test_two_candidates_are_refused
