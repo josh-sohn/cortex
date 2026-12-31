@@ -89,7 +89,7 @@ test_the_whole_row() {
   touch "$MAIN/config/nexus-board"
   limits "$(now)" grok
   before=$(everything "$TMP_ROOT")
-  assert_equals "$NAME$KEYS   needs you 2  Leave the second chat out of the demo?$ENERGY   weekly limit 59% left" "$(session | row)" "the row"
+  assert_equals "$NAME$KEYS   2 tasks need your attention  Leave the second chat out of the demo?$ENERGY   weekly limit 59% left" "$(session | row)" "the row"
   rm -f "$TMP_ROOT/errors"
   assert_equals "$(grep -v -e "^$TMP_ROOT [0-9]" -e /errors <<< "$before")" "$(everything "$TMP_ROOT" | grep -v "^$TMP_ROOT [0-9]")" "the files after a row"
   pass "the row has the name, the model, the Observatory's keys, the number of cards, the newest title, the energy and the weekly limit, and writes nothing"
@@ -97,10 +97,10 @@ test_the_whole_row() {
 
 test_a_new_card_is_the_alert() {
   touch "$MAIN/state/nexus-cards/retry.json"
-  assert_equals "$NAME$KEYS   needs you 2  new Approve the retry fix$ENERGY   weekly limit 59% left" "$(session | row)" "the row after a card opened"
-  assert_equals "$NAME   needs you 2  new Approve the retry fix" "$(session | row 80)" "the same in a narrow window"
+  assert_equals "$NAME$KEYS   2 tasks need your attention  new Approve the retry fix$ENERGY   weekly limit 59% left" "$(session | row)" "the row after a card opened"
+  assert_equals "$NAME   2 tasks need your attention  new Approve the retry fix" "$(session | row 80)" "the same in a narrow window"
   touch -t 202601010000 "$MAIN/state/nexus-cards/retry.json"
-  assert_contains "$(session | row)" "needs you 2  Leave the second chat" "the row once the card is not new"
+  assert_contains "$(session | row)" "2 tasks need your attention  Leave the second chat" "the row once the card is not new"
   pass "a card that just opened is named as new for a while, before the newest one, and outlasts the other parts in a narrow window"
 }
 
@@ -111,9 +111,9 @@ test_narrow_windows() {
     [ "$(python3 -c 'import sys; print(len(sys.argv[1]))' "$line")" -le "$((columns - 4))" ] || fail "at $columns columns the row is too wide: $line"
     assert_contains "$line" "$NAME" "the row at $columns columns"
   done
-  assert_equals "$NAME$KEYS   needs you 2  Leave the second chat⋯$ENERGY" "$(session | row 112)" "a cut title"
-  assert_equals "$NAME$KEYS   needs you 2   energy 60%" "$(session | row 82)" "a row without room for a title"
-  assert_equals "$NAME   needs you 2" "$(session | row 40)" "the last that stays beside the name"
+  assert_equals "$NAME$KEYS   2 tasks  Leave the second chat out⋯$ENERGY" "$(session | row 112)" "a cut title"
+  assert_equals "$NAME$KEYS   2 tasks   energy 60%" "$(session | row 82)" "a row without room for a title"
+  assert_equals "$NAME   2 tasks" "$(session | row 40)" "the last that stays beside the name"
   pass "the row fits every window, with a title that is cut or left out"
 }
 

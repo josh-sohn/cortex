@@ -46,16 +46,16 @@ idle|◈ NEXUS  Opus 5.6 medium
 idle|weekly limit 62% left, resets Sat
 idle|   ◉ OBSERVATORY  ctrl+b a ◉   energy
 idle|   The Khala is at peace
-idle-cards|⣾⠁⣴⢋⡉⢀⠈⣷   needs you 2
+idle-cards|⣾⠁⣴⢋⡉⢀⠈⣷   2 tasks need your attention
 idle-cards|⢿⡀⠁⣈⣡⠟⢀⡿   3 PRs to review · Drive sync tonight
-alert|needs you  Send it as a PDF?
-alert-inline|needs you  Send it as a PDF?
+alert|1 task  Send it as a PDF?
+alert-inline|needs your attention  Send it as a PDF?
 working-crowded|· +4 more
-working-draft-tip|⣾⠁⣴⢋⡉⢀⠈⣷   needs you 2
+working-draft-tip|⣾⠁⣴⢋⡉⢀⠈⣷   2 tasks need your attention
 working-draft-tip|weekly limit 62% left   esc to interrupt
-working-long-tip|⣾⠁⣴⢋⡉⢀⠈⣷   needs you 2
-working-queued-tip|⣾⠁⣴⢋⡉⢀⠈⣷   needs you 2
-ended-cards-tiny|needs you 2
+working-long-tip|⣾⠁⣴⢋⡉⢀⠈⣷   2 tasks need your attention
+working-queued-tip|⣾⠁⣴⢋⡉⢀⠈⣷   2 tasks need your attention
+ended-cards-tiny|2 tasks   3 PRs to⋯ · +1 more
 EOF
   pass "the captures show the picture, the effort, the limits, the board, the psi orb with and without a card, the alert, the crowded list, the sign of a running turn and the one row"
 }

@@ -431,7 +431,7 @@ describe("the open cards", () => {
     made.times.set(FOLDERS[1] ?? "", 2);
     await made.clock.advance(3_000);
     expect(await drawn()).toMatch(ORB);
-    expect(await drawn()).toContain("needs you 2new Leave the chat app out? · new Which shared drive?");
+    expect(await drawn()).toContain("2 tasks need your attentionnew Leave the chat app out? · new Which shared drive?");
     made.waiting.stdout = "";
     made.times.set(FOLDERS[0] ?? "", 2);
     await made.clock.advance(3_000);
@@ -469,10 +469,10 @@ describe("the open cards", () => {
     const failed = made.calls.filter((call) => call === "run nexus-waiting.sh list").length;
     await made.clock.advance(27_000);
     expect(made.calls.filter((call) => call === "run nexus-waiting.sh list").length).toBe(failed);
-    expect(textOf(await $.ui.render(abovePrompt()))).toContain("needs you 2");
+    expect(textOf(await $.ui.render(abovePrompt()))).toContain("2 tasks need your attention");
     made.waiting = { exitCode: 0, stdout: "drive\tWhich shared drive?\n" };
     await made.clock.advance(6_000);
-    expect(textOf(await $.ui.render(abovePrompt()))).toContain("needs you 1");
+    expect(textOf(await $.ui.render(abovePrompt()))).toContain("1 task needs your attention");
   });
 
   /** A session with one card, how its cards change, and what the corner says. */
@@ -497,14 +497,14 @@ describe("the open cards", () => {
     const { made, wait, change, corner } = await withOneCard($, on);
     expect(await corner()).toBe("");
     await change(CARDS);
-    expect(await corner()).toBe("needs you  Leave the chat app out?");
+    expect(await corner()).toBe("1 task  Leave the chat app out?");
     await wait(9_000);
     expect(await corner()).toBe("");
     // A new title is no new card, and one key in two homes is two cards.
     await change("drive\tWhich drive, then?\n");
     expect(await corner()).toBe("");
     await change("drive\tWhich drive, then?\ndrive\tWhich drive letter?\nlogin\tWhich login?\n");
-    expect(await corner()).toBe("needs you  Which login? · +1 more");
+    expect(await corner()).toBe("2 tasks  Which login? · +1 more");
     expect(made.toasts).toEqual([]);
   });
 
@@ -516,7 +516,7 @@ describe("the open cards", () => {
     expect(await corner()).toBe("");
     made.draft = "";
     await wait(3_000);
-    expect(await corner()).toBe("needs you  Leave the chat app out?");
+    expect(await corner()).toBe("1 task  Leave the chat app out?");
     await $.ui.render(promptHint(true));
     expect(await corner()).toBe("");
     await $.ui.render(promptHint(false));
@@ -533,7 +533,7 @@ describe("the open cards", () => {
     const { made, change, corner, draw } = await withOneCard($, on);
     await draw(false);
     await change(CARDS);
-    expect(made.toasts).toEqual(["needs you  Leave the chat app out?"]);
+    expect(made.toasts).toEqual(["needs your attention  Leave the chat app out?"]);
     expect(await corner()).toBe("");
   });
 
@@ -546,7 +546,7 @@ describe("the open cards", () => {
     await made.clock.advance(3_000);
     expect(textOf(await $.ui.render(abovePrompt()))).toContain("new Leave");
     await $.turn.start({ text: "hi", turnId: "t" });
-    expect(textOf(await $.ui.render(abovePrompt()))).toContain("needs you 2Leave the chat app out? · Which shared drive?");
+    expect(textOf(await $.ui.render(abovePrompt()))).toContain("2 tasks need your attentionLeave the chat app out? · Which shared drive?");
   });
 
   test("fold to one row where the orb has no room, and stay while a turn runs, behind a draft too", async ($, on) => {
@@ -554,10 +554,10 @@ describe("the open cards", () => {
     waiting.stdout = CARDS;
     await $.session.start(START);
     await clock.advance(3_000);
-    const ROW = `needs you 2   Leave the chat app out? · Which shared drive?${STOCK}`;
+    const ROW = `2 tasks need your attention   Leave the chat app out? · Which shared drive?${STOCK}`;
     const drawn = async (more: Record<string, unknown>) => textOf(await $.ui.render(abovePrompt(more)));
     expect(await drawn({ maxRows: 3 })).toBe(ROW);
-    expect(await drawn({ bodyColumns: 39 })).toBe(`needs you 2   Leave the chat⋯ · +1 more${STOCK}`);
+    expect(await drawn({ bodyColumns: 39 })).toBe(`2 tasks   Leave the chat app⋯ · +1 more${STOCK}`);
     expect(await drawn({ isWorking: true })).toMatch(ORB);
     await $.ui.render(promptHint(true));
     expect(await drawn({ isWorking: true })).toMatch(ORB);
@@ -578,7 +578,7 @@ describe("the start of a chat", () => {
     waiting.stdout = CARDS;
     await $.session.start(START);
     await clock.advance(3_000);
-    const WORDS = ["N E X U S", "En taro Adun, Hierarch.", "6 archons, 4 probes and 1 observer on duty", "2 things need you"].join("");
+    const WORDS = ["N E X U S", "En taro Adun, Hierarch.", "6 archons, 4 probes and 1 observer on duty", "2 tasks need your attention"].join("");
     const cellsOf = (picture: Picture) => picture.rows.flat().map((cells) => cells.text).join("");
     const [large, middle, small] = NEXUS_PICTURES.map(cellsOf);
     const drawn = async (columns: number, rows: number) => textOf(await $.ui.render(welcome(columns, rows)));
