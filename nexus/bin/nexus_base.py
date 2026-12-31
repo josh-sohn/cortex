@@ -35,10 +35,15 @@ GOLD, AMBER, BRONZE = "#ffd75f", "#b9822c", "#6e4a1c"
 ICE, BLUE, DEEP = "#d2ecff", "#5fafff", "#1f4f8f"
 ORBIT = "#1a3357"
 
-# The picture is laid out on a field of 50 by 58 points, two points to a row,
-# and drawn as large as the window allows.
-FIELD_WIDTH, FIELD_HEIGHT = 50, 58
-CENTER = (25, 26)
+# Sizes in points, two to a row and one to a column, for a picture of size 1.
+NEXUS_HEIGHT, NEXUS_WIDTH, ORB_HEIGHT = 16, 18, 8
+LARGEST, SMALLEST = 2.4, 0.4
+# A list is cut only when the picture would otherwise be smaller than this part
+# of what the window allows, and to no fewer tasks than this before it is.
+SHRINK, FEW_TASKS = 0.7, 3
+WIDEST_TEXT = 40
+# Empty rows between the ring and what is above, below and inside it.
+RING_ROOM = 2
 CLICK = re.compile(r"\x1b\[<0;(\d+);(\d+)M")
 
 
@@ -135,46 +140,125 @@ def draw_archon(canvas, x, y, size, state):
                 canvas.point(x + column, y + row, mix(glow, NIGHT, (distance - 2.3) / 1.6))
 
 
+def lines_of(home, tasks, width):
+    """The home's name and at most that many of its tasks, the rest as a number, none wider than that."""
+    lines = [("- " + task["name"], task["state"], False) for task in home["tasks"]]
+    if len(lines) > tasks:
+        # The number has the state that needs somebody most.
+        rest = {state for _, state, _ in lines[tasks:]}
+        lines = lines[:tasks] + [("+%d more" % (len(lines) - tasks), next(state for state in ("stuck", "working", "idle") if state in rest), False)]
+    return [(text if len(text) <= width else text[:max(0, width - 1)] + "…", state, bold)
+            for text, state, bold in [(home["name"], home["state"], True)] + lines]
+
+
+class Layout:
+    """Where everything stands at one size: a row of archons above the ring, one below it, and one at each side.
+
+    Each has a box of its own that holds its orb and its lines, and the ring
+    holds the Nexus, so nothing covers anything as long as `fits`."""
+
+    def __init__(self, center, archons, columns, rows, size, tasks):
+        self.size = size
+        beside = 2 if len(archons) > 1 else 0
+        above = (len(archons) - beside + 1) // 2
+        # Clockwise from the upper left.
+        self.above, rest = archons[:above], archons[above:]
+        self.right, rest = rest[:beside // 2], rest[beside // 2:]
+        below = len(rest) - beside // 2
+        self.below, self.left = rest[:below][::-1], rest[below:]
+        self.orb = math.ceil(ORB_HEIGHT * size / 2)
+
+        def text(home, width):
+            return lines_of(home, tasks, int(min(WIDEST_TEXT, width - 2)))
+
+        def height(blocks):
+            return max((self.orb + len(lines) for _, lines in blocks), default=0)
+
+        self.step = min(WIDEST_TEXT + 6, columns / max(1, len(self.above), len(self.below)))
+        self.top = [(home, text(home, self.step)) for home in self.above]
+        self.bottom = [(home, text(home, self.step)) for home in self.below]
+        # The ring is wide enough that the last line of the Nexus stays inside.
+        self.nexus = math.ceil(NEXUS_HEIGHT * size / 2)
+        lines = text(center, WIDEST_TEXT + 2) if center else []
+        inside = self.nexus + len(lines)
+        self.high = inside / 2 + RING_ROOM
+        narrowing = math.sqrt(1 - (inside / 2 / self.high) ** 2)
+        self.half = max([NEXUS_WIDTH * size / 2] + [len(line[0]) / 2 for line in lines])
+        self.wide = max(self.half / narrowing + 2, 2 * self.high)
+        self.side = min(WIDEST_TEXT + 4, columns / 2 - self.wide - 2)
+        self.sides = [(home, text(home, self.side)) for home in self.left + self.right]
+        self.lines, self.inside = lines, inside
+        self.heights = height(self.top), max(math.ceil(2 * self.high) + 1, height(self.sides)), height(self.bottom)
+        self.spare = rows - sum(self.heights)
+        orbs = ORB_HEIGHT * size + 2
+        self.fits = (self.spare >= 0 and self.step >= orbs and (self.side >= max(orbs, 16) if beside else columns / 2 >= self.wide))
+
+
+def layout_for(center, archons, columns, rows):
+    """The largest picture that fits, with whole lists if that does not make it small."""
+    largest = min(LARGEST, columns / 50, rows / 29)
+    most = max([len(home["tasks"]) for home in archons + ([center] if center else [])] or [0])
+    sizes = [max(SMALLEST, largest * part / 20) for part in range(20, 0, -1)]
+    good = [size for size in sizes if size >= SHRINK * largest]
+    tries = [(size, most) for size in good]
+    tries += [(good[-1], tasks) for tasks in range(most - 1, FEW_TASKS - 1, -1)]
+    tries += [(size, tasks) for size in sizes for tasks in range(min(most, FEW_TASKS), -1, -1)]
+    for size, tasks in tries:
+        layout = Layout(center, archons, columns, rows, size, tasks)
+        if layout.fits:
+            break
+    return layout
+
+
 def draw(view, columns, rows, primary):
     """The picture, and the places in it that can be clicked: left, right, top, bottom, workspace."""
     canvas, places = Canvas(columns, rows), []
-    size = max(0.4, min(columns / FIELD_WIDTH, rows * 2 / FIELD_HEIGHT))
-    left, top = (columns - FIELD_WIDTH * size) / 2, (rows * 2 - FIELD_HEIGHT * size) / 2
-    x, y = left + CENTER[0] * size, top + CENTER[1] * size
     center = next((home for home in view["homes"] if home["name"] == primary), None)
     archons = [home for home in view["homes"] if home is not center]
-    for degree in range(0, 360, max(1, int(4 / size))):
-        angle = math.radians(degree)
-        canvas.point(x + 15 * size * math.cos(angle), y + 14 * size * math.sin(angle), ORBIT)
-    spots = []
-    for number, archon in enumerate(archons):
-        # Clockwise from the upper left, as far apart as they go.
-        angle = math.radians(-120 + 360 * number / len(archons))
-        spots.append((archon, x + 20 * size * math.cos(angle), y + 19 * size * math.sin(angle)))
-        for dot in range(int(4 * size), int(17 * size), max(2, int(1.5 * size))):
-            share = dot / (18 * size)
-            canvas.point(x + (spots[-1][1] - x) * share, y + (spots[-1][2] - y) * share, mix(NAMES[archon["state"]], NIGHT, 0.55))
-    draw_nexus(canvas, x, y, size)
+    layout = layout_for(center, archons, columns, rows)
+    size, middle = layout.size, columns / 2
+    gap = max(0, min(3, layout.spare / 4))
+    first = int(max(0, (layout.spare - 2 * gap) / 2))
+    ring = first + layout.heights[0] + (gap if layout.top else 0) + layout.heights[1] / 2
+    last = int(ring + layout.heights[1] / 2 + gap)
 
-    def write(home, middle, row):
-        """The home's name and its tasks below each other, whole lines inside the window."""
-        lines = [(home["name"], home["state"], True)] + [("- " + task["name"], task["state"], False) for task in home["tasks"]]
-        room = max(4, int(min(middle, columns - middle) + 12 * size) - 1)
-        for text, state, bold in lines:
-            text = text if len(text) <= room else text[:room - 1] + "…"
-            start = max(0, min(columns - len(text), int(middle - len(text) / 2 + 0.5)))
-            canvas.text(start, row, text, NAMES[state], bold)
-            row += 1
-        return row
+    boxes = []
+    for row, blocks in ((first, layout.top), (last, layout.bottom)):
+        for place, (home, lines) in enumerate(blocks):
+            boxes.append((home, lines, middle + (place - (len(blocks) - 1) / 2) * layout.step, row, layout.step))
+    for home, lines in layout.sides:
+        away = layout.wide + 2 + layout.side / 2
+        row = ring - (layout.orb + len(lines)) / 2
+        boxes.append((home, lines, middle + (away if home in layout.right else -away), row, layout.side))
+
+    top = int(ring - layout.inside / 2)
+    y = 2 * top + NEXUS_HEIGHT * size / 2
+    for degree in range(720):
+        angle = math.radians(degree / 2)
+        canvas.point(middle + layout.wide * math.cos(angle), 2 * (ring + layout.high * math.sin(angle)), ORBIT)
+    for home, _, x, row, _ in boxes:
+        reach = x - middle, 2 * row + ORB_HEIGHT * size / 2 - y
+        length = math.hypot(*reach)
+        for dot in range(int(length / max(3, 2 * size))):
+            along = dot * max(3, 2 * size) / length
+            x_at, y_at = middle + reach[0] * along, y + reach[1] * along
+            in_ring = ((x_at - middle) / layout.wide) ** 2 + ((y_at / 2 - ring) / layout.high) ** 2 < 0.9
+            if in_ring and (abs(x_at - middle) > layout.half + 2 or y_at < 2 * top - 1):
+                canvas.point(x_at, y_at, mix(NAMES[home["state"]], NIGHT, 0.55))
+    draw_nexus(canvas, middle, y, size)
+
+    def write(lines, x, row):
+        for number, (text, state, bold) in enumerate(lines):
+            canvas.text(int(x - len(text) / 2 + 0.5), row + number, text, NAMES[state], bold)
 
     if center:
-        first = int((y + 8 * size) / 2) + 1
-        places.append((x - 9 * size, x + 9 * size, (y - 9 * size) / 2, write(center, x, first), center["workspace"]))
-    for archon, middle, height in spots:
-        draw_archon(canvas, middle, height, size, archon["state"])
-    for archon, middle, height in spots:
-        last = write(archon, middle, int((height + 4 * size) / 2) + 1)
-        places.append((middle - 10 * size, middle + 10 * size, (height - 4 * size) / 2, last, archon["workspace"]))
+        write(layout.lines, middle, top + layout.nexus)
+        places.append((middle - layout.wide, middle + layout.wide, ring - layout.high, ring + layout.high, center["workspace"]))
+    for home, lines, x, row, width in boxes:
+        row = int(row)
+        draw_archon(canvas, x, 2 * row + ORB_HEIGHT * size / 2, size, home["state"])
+        write(lines, x, row + layout.orb)
+        places.append((x - width / 2, x + width / 2 - 1, row, row + layout.orb + len(lines) - 1, home["workspace"]))
     return canvas, places
 
 
