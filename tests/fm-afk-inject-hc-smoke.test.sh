@@ -144,7 +144,7 @@ redraw
 last_busy=0
 while :; do
   # Read only once input is waiting. A timed read drops a byte that lands as it
-  # expires, and `hc send` presses Enter about 200 ms after its paste.
+  # expires, and `hc send` presses Enter about 200 ms after its paste (nexus:IP17).
   if read -r -t 0; then
     IFS= read -r -n 1 ch || exit 0
     case "$ch" in

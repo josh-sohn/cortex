@@ -1,0 +1,1 @@
+tests/fm-afk-inject-hc-smoke.test.sh	nexus:IP17	The stand-in for a supervisor reads a key only once one is waiting, because the timed read it used dropped the Enter that hc sends 200 ms after its paste	nexus/tests/integration-points.test.sh

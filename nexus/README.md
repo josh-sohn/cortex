@@ -132,6 +132,7 @@ Without any of them a Nexus home behaves as a Firstmate home does, but for one l
 - [`IP13`](integration-points/IP13): the hook in `bin/fm-startup-network.sh`, the deferred part of a session start, that looks which message sources the Claude account has; see [the messages](docs/launcher.md#how-often-and-which-connections).
 - [`IP14`](integration-points/IP14): two stand-ins for herdr in `tests/fm-backend-herdr.test.sh`: one writes each call to its log in one write, so two calls made at once cannot split a line, and the other really waits for a server that is starting.
 - [`IP15`](integration-points/IP15) and [`IP16`](integration-points/IP16): the stop signal in `bin/fm-watch-checkpoint.sh` and its test in `tests/fm-watch-checkpoint.test.sh`: a quiet checkpoint stops its watcher with TERM, because bash 5.2 can lose the INT it used, and the watcher then kept its lock.
+- [`IP17`](integration-points/IP17): the stand-in for a supervisor in `tests/fm-afk-inject-hc-smoke.test.sh` reads a key only once one is waiting, so the Enter that herdr-core sends after its paste is not dropped.
 
 ## Quality texts and rules
 
