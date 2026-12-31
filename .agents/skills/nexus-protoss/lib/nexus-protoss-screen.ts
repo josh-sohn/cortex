@@ -14,13 +14,13 @@ export const THEME_WORD = "protoss";
 export const CUT = "⋯";
 
 /** Which color a run of text takes; `plain` is the terminal's own. */
-export type Paint = "gold" | "blue" | "low" | "plain";
-export type Run = { text: string; paint: Paint };
+export type Paint = "gold" | "blue" | "red" | "plain";
+export type Run = { text: string; paint: Paint; isBold?: true };
 export type Palette = Record<Exclude<Paint, "plain">, string>;
 
-/** Gold and blue on a dark ground, and darker ones that can be read on a light ground. */
-const DARK: Palette = { gold: "#ffd75f", blue: "#5fafff", low: "error" };
-const LIGHT: Palette = { gold: "#875f00", blue: "#005faf", low: "error" };
+/** For a dark ground, and darker ones that can be read on a light ground. Red is what needs the owner. */
+const DARK: Palette = { gold: "#ffd75f", blue: "#5fafff", red: "#ff6b6b" };
+const LIGHT: Palette = { gold: "#875f00", blue: "#005faf", red: "#af0000" };
 
 /**
  * The colors for Claude Code's `theme` setting. `auto` does not say which ground Claude Code
@@ -69,34 +69,54 @@ function runsWidth(runs: readonly Run[]): number {
   return runs.reduce((width, run) => width + widthOf(run.text), 0);
 }
 
+/** What Claude Code keeps free of a window for the summary when it applies the override. */
+const SUMMARY_RESERVE = 20_000;
+
+/**
+ * The tokens a chat compacts at. `threshold` is what Claude Code answers, which leaves out the
+ * percentage of CLAUDE_AUTOCOMPACT_PCT_OVERRIDE although it compacts there; the earlier one counts.
+ */
+export function compactionPoint(threshold: number, window: number, override: string | undefined): number {
+  const percent = Number(override);
+  if (!(percent > 0 && percent <= 100)) return threshold;
+  return Math.min(threshold, Math.floor(((window - SUMMARY_RESERVE) * percent) / 100));
+}
+
+/** How full a chat is; `tokens` is absent until its first answer, and again after it compacts. */
+export type Context = { tokens?: number | undefined; window: number; compactsAt?: number | undefined };
+
+/** The energy left, in percent: 100 for an empty chat, 0 where it compacts, or where the window ends if it never does. */
+export function energyOf({ tokens = 0, window, compactsAt = window }: Context): number {
+  return Math.min(100, Math.max(0, Math.round(100 * (1 - tokens / compactsAt))));
+}
+
+/** Whether so little energy is left that it is shown in red. */
+export function isLowEnergy(energy: number): boolean {
+  return energy < 20;
+}
+
 const BAR_STEPS = 10;
-/** Under this much energy the bar and its number change color. */
-const LOW_ENERGY = 20;
 const GAP: Run = { text: "   ", paint: "plain" };
 
 /**
- * The status line's one row: the name, the model, how much of the context window is left, and
+ * The status line's one row: the name, the model, the energy left, and
  * who is working. What does not fit goes, the counts first, from the right, then the bar, then
  * the energy.
  */
 export function statusRuns(
-  session: { model: string; percentUsed: number | undefined; counts: Counts },
+  session: { model: string; energy: number; counts: Counts },
   columns: number,
 ): Run[] {
   const name: Run[] = [
     { text: "◈ NEXUS", paint: "gold" },
     { text: `  ${session.model}`, paint: "plain" },
   ];
-  const choices: Run[][] = [name];
-  if (session.percentUsed !== undefined) {
-    const energy = Math.min(100, Math.max(0, Math.round(100 - session.percentUsed)));
-    const isLow = energy < LOW_ENERGY;
-    const steps = Math.floor(energy / BAR_STEPS);
-    const label: Run = { text: "energy ", paint: "blue" };
-    const number: Run = { text: `${energy}%`, paint: isLow ? "low" : "gold" };
-    const bar: Run = { text: `${"▰".repeat(steps)}${"▱".repeat(BAR_STEPS - steps)} `, paint: isLow ? "low" : "blue" };
-    choices.push([...name, GAP, label, number], [...name, GAP, label, bar, number]);
-  }
+  const isLow = isLowEnergy(session.energy);
+  const steps = Math.floor(session.energy / BAR_STEPS);
+  const label: Run = { text: "energy ", paint: "blue" };
+  const number: Run = { text: `${session.energy}%`, paint: isLow ? "red" : "gold" };
+  const bar: Run = { text: `${"▰".repeat(steps)}${"▱".repeat(BAR_STEPS - steps)} `, paint: isLow ? "red" : "blue" };
+  const choices: Run[][] = [name, [...name, GAP, label, number], [...name, GAP, label, bar, number]];
   for (const countName of COUNT_NAMES) {
     const count = session.counts[countName];
     if (count === undefined) continue;
@@ -106,14 +126,24 @@ export function statusRuns(
   return [...choices].reverse().find((runs) => runsWidth(runs) <= columns) ?? name;
 }
 
-/** The words of each item in the list `nexus waiting` keeps, in its order. */
-export function parseWaiting(list: string | undefined): string[] {
-  const items: string[] = [];
-  for (const line of (list ?? "").split("\n")) {
-    const words = line.slice(line.indexOf("\t") + 1).trim();
-    if (line.includes("\t") && words !== "") items.push(words);
+/** A card that waits for the owner. */
+export type Card = { id: string; title: string };
+
+/**
+ * The cards `nexus waiting list` prints, the newest first. A key is one home's own, so a second
+ * card with the same one gets an id of its own.
+ */
+export function parseCards(list: string): Card[] {
+  const cards: Card[] = [];
+  const seen = new Map<string, number>();
+  for (const line of list.split("\n")) {
+    const [, key = "", title = ""] = /^([^\t]+)\t(.*)$/.exec(line) ?? [];
+    if (title.trim() === "") continue;
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    cards.push({ id: `${key} ${count}`, title: title.trim() });
   }
-  return items;
+  return cards.reverse();
 }
 
 function cutTo(text: string, columns: number): string {
@@ -125,16 +155,74 @@ function cutTo(text: string, columns: number): string {
   return `${kept.trimEnd()}${CUT}`;
 }
 
+function needsHead(count: number): Run[] {
+  return [{ text: `needs you ${count}`, paint: "red", isBold: true }];
+}
+
+/** The rows the open cards take at most, the number above them included. */
+const MOST_LINES = 5;
+const BETWEEN = " · ";
+
+/**
+ * The open cards beside the pylon: how many there are, then their titles, whole ones side by
+ * side as far as they fit, and how many more there are where the rows end. `newIds` are marked.
+ */
+export function needsLines(cards: readonly Card[], newIds: ReadonlySet<string>, columns: number, rows: number): Run[][] {
+  const head = [needsHead(cards.length)];
+  const pieces = cards.map(({ id, title }): Run[] => {
+    const mark: Run[] = newIds.has(id) ? [{ text: "new ", paint: "red", isBold: true }] : [];
+    const room = columns - runsWidth(mark);
+    return [...mark, { text: widthOf(title) <= room ? title : cutTo(title, room), paint: "plain" }];
+  });
+  for (let shown = pieces.length; shown > 0; shown -= 1) {
+    const more: Run[][] = shown < pieces.length ? [[{ text: `+${pieces.length - shown} more`, paint: "plain" }]] : [];
+    const lines: Run[][] = [];
+    for (const piece of [...pieces.slice(0, shown), ...more]) {
+      const last = lines[lines.length - 1];
+      if (last === undefined || runsWidth(last) + widthOf(BETWEEN) + runsWidth(piece) > columns) lines.push([...piece]);
+      else last.push({ text: BETWEEN, paint: "plain" }, ...piece);
+    }
+    if (lines.length < Math.min(MOST_LINES, rows)) return [...head, ...lines];
+  }
+  return head;
+}
+
+/** What the corner says of cards that just opened. */
+export function alertText(cards: readonly Card[]): string {
+  const more = cards.length > 1 ? ` · +${cards.length - 1} more` : "";
+  return `needs you: ${cards[0]?.title ?? ""}${more}`;
+}
+
+/** "6 archons, 4 probes and 1 observer on duty", without those that nobody is. */
+export function dutyText(counts: Counts): string {
+  const known = COUNT_NAMES.flatMap((name) => {
+    const count = counts[name] ?? 0;
+    return count === 0 ? [] : [`${count} ${count === 1 ? name.slice(0, -1) : name}`];
+  });
+  if (known.length === 0) return "";
+  const last = known[known.length - 1];
+  return known.length === 1 ? `${last} on duty` : `${known.slice(0, -1).join(", ")} and ${last} on duty`;
+}
+
+/** The words a chat starts with, beside the Nexus or, in a narrow window, alone. */
+export function startLines(counts: Counts, cards: number): Run[][] {
+  const duty = dutyText(counts);
+  const lines: Run[][] = [
+    [{ text: "N E X U S", paint: "gold", isBold: true }],
+    [{ text: "En taro Adun, Hierarch.", paint: "plain" }],
+  ];
+  if (duty !== "") lines.push([{ text: duty, paint: "blue" }]);
+  if (cards > 0) lines.push([{ text: cards === 1 ? "1 thing needs you" : `${cards} things need you`, paint: "red" }]);
+  return lines;
+}
+
 /** The fewest columns an item is cut to; with less room the row keeps the number alone. */
 const SHORTEST_ITEM = 8;
 
-/** The row above the prompt, or nothing without an item: whole items while they fit, then how many more there are. */
-export function waitingRuns(items: readonly string[], columns: number): Run[] {
-  if (items.length === 0) return [];
-  const head: Run[] = [
-    { text: "waiting on you ", paint: "blue" },
-    { text: String(items.length), paint: "gold" },
-  ];
+/** The open cards in one row, where there is no room for the pylon: whole titles while they fit, then how many more there are. */
+export function needsRow(cards: readonly Card[], columns: number): Run[] {
+  const items = cards.map((card) => card.title);
+  const head = needsHead(items.length);
   const room = columns - runsWidth(head) - widthOf(GAP.text);
   const more = (shown: number) => (shown < items.length ? ` · +${items.length - shown} more` : "");
   for (let shown = items.length; shown > 0; shown -= 1) {

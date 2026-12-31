@@ -190,9 +190,13 @@ def locked(home):
         yield
 
 
+def cards_folder(home):
+    return os.path.join(home, "state", "nexus-cards")
+
+
 def card_path(home, key):
     check_key(key)
-    return os.path.join(home, "state", "nexus-cards", f"{key}.json")
+    return os.path.join(cards_folder(home), f"{key}.json")
 
 
 def read_card(path):
@@ -211,7 +215,7 @@ def read_card(path):
 
 def cards_of(home):
     """The open cards of one home, each with the home's id, and a line per broken one."""
-    folder = os.path.join(home.path, "state", "nexus-cards")
+    folder = cards_folder(home.path)
     cards, broken = [], []
     if not home.path or not os.path.isdir(folder):
         return cards, broken
@@ -359,6 +363,12 @@ class Commands:
         if os.path.exists(card_path(self.home, key)):
             self.close(key)
 
+    def waiting_watched(self):
+        print(os.path.join(self.home, "data", "secondmates.md"))
+        for home in columns.find_homes(self.home):
+            if home.path:
+                print(cards_folder(home.path))
+
     def waiting_list(self):
         with locked(self.home):
             listed, unread = write_waiting_list(self.home)
@@ -463,7 +473,7 @@ def read_input(source):
 COMMANDS = {
     "cards": {"list": (0, 2), "add": (0, 1), "update": (1, 2), "close": (1, 1), "show": (1, 1), "check": (0, 0),
               "name": (2, 2)},
-    "waiting": {"add": (2, 2), "done": (1, 1), "list": (0, 0)},
+    "waiting": {"add": (2, 2), "done": (1, 1), "list": (0, 0), "watched": (0, 0)},
 }
 
 

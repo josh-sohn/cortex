@@ -4,6 +4,7 @@
 # Usage: nexus-waiting.sh list                    (reached as `nexus waiting`)
 #        nexus-waiting.sh add <key> "<words>"
 #        nexus-waiting.sh done <key>
+#        nexus-waiting.sh watched
 #        nexus-waiting.sh -h | --help
 #
 #   list   reads the open cards of every home on this machine, writes the list
@@ -13,6 +14,9 @@
 #          card is refused, because a card needs its background
 #   done   closes the card <key> of this home, as `nexus cards close` does; a
 #          key with no card changes nothing
+#   watched  prints the paths, there or not, whose time of change says that
+#          the list may be another one: this home's registry of second mates
+#          and the folder of cards of every home on this machine
 #
 # The list is <home>/state/nexus-waiting, one `<key><tab><title>` line per card.
 # It is a copy for the screen and never the record: it is written again as a
