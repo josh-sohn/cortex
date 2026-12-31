@@ -48,6 +48,15 @@
 #   nexus_herdr_labels_home <home>
 #       0 when that home's folder holds this layer: this file, and an adapter
 #       that calls it.
+#   nexus_herdr_labels_probes <session>
+#       the second hook, once the adapter has the workspace a launch's tab goes
+#       to: has a ship task or a scout open in the window of the probes when the
+#       session has one and the home has config/herdr-presentation-spaces off.
+#       nexus/bin/nexus_sidebar.py makes that workspace and says why. Nothing is
+#       made here, and in every doubt the tab goes where upstream puts it: no
+#       window or two, one that cannot be read, or a tab of that name there that
+#       this home's record does not name, which is a task of the same id in
+#       another home.
 #   nexus_herdr_labels_workspace <session> workspace|api <argument>...
 #       the hook: runs that herdr command through fm_backend_herdr_cli with the
 #       labels translated, and returns its status. The line that calls it
@@ -74,6 +83,9 @@ NEXUS_HERDR_LABELS_MATE=archon-
 # What stands before a task's name.
 NEXUS_HERDR_LABELS_SHIP=probe-
 NEXUS_HERDR_LABELS_SCOUT=observer-
+# The window that the tasks of every home open in.
+# shellcheck disable=SC2034 # nexus-sidebar.sh reads it too.
+NEXUS_HERDR_LABELS_PROBES=probes
 
 nexus_herdr_labels_name() {  # <upstream's label>
   case $1 in
@@ -133,6 +145,28 @@ nexus_herdr_labels_read() {  # <herdr's answer>
       then "└ " + (ltrimstr("└ ") | if startswith($ship) then ltrimstr($ship) else ltrimstr($scout) end)
       else . end
   ' 2>/dev/null || printf '%s\n' "$1"
+}
+
+# FM_BACKEND_HERDR_WS_ID and FM_BACKEND_HERDR_WS_SEEDED_TAB_ID are the
+# adapter's: the workspace of the tab, and one just made there to close again.
+nexus_herdr_labels_probes() {  # <session>
+  local window tab recorded=''
+  case ${KIND:-} in ship | scout) ;; *) return 0 ;; esac
+  [ -n "${ID:-}" ] || return 0
+  [ "$(fm_backend_herdr_presentation_preference "${CONFIG:-${FM_CONFIG_OVERRIDE:-$FM_HOME/config}}" 2>/dev/null)" = off ] || return 0
+  # shellcheck disable=SC2016 # The programs are jq's.
+  window=$(fm_backend_herdr_cli "$1" workspace list 2>/dev/null | jq -r --arg name "$NEXUS_HERDR_LABELS_PROBES" \
+    '[.result.workspaces[] | select(.label == $name) | .workspace_id] | if length == 1 then .[0] else empty end' 2>/dev/null) || return 0
+  [ -n "$window" ] || return 0
+  # shellcheck disable=SC2016
+  tab=$(fm_backend_herdr_cli "$1" tab list --workspace "$window" 2>/dev/null | jq -r --arg name "fm-$ID" \
+    '.result.tabs | map(select(.label == $name) | .tab_id) | join(" ")' 2>/dev/null) || return 0
+  if [ -n "$tab" ]; then
+    recorded=$(sed -n 's/^herdr_tab_id=//p' "${STATE:-${FM_STATE_OVERRIDE:-$FM_HOME/state}}/$ID.meta" 2>/dev/null)
+    [ "$tab" = "$recorded" ] || return 0
+  fi
+  # shellcheck disable=SC2034
+  FM_BACKEND_HERDR_WS_ID=$window FM_BACKEND_HERDR_WS_SEEDED_TAB_ID=''
 }
 
 nexus_herdr_labels_workspace() {  # <session> workspace|api <argument>...
