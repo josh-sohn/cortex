@@ -121,31 +121,39 @@ The whole changeover was also run with real launches on herdr 0.9.5, in an isola
 
 ## The sidebar
 
-With `config/nexus-sidebar` in the primary's home, herdr's sidebar shows the installation in plain words:
+With `config/nexus-sidebar` in the primary's home, herdr's sidebar is one list, with a picture of the Nexus on top:
 
 ```text
  spaces
+   (the Nexus, over nine lines)
  nexus
-   Status line and words
+   ──────────────────────────────
+ - One side menu
  archon-search
-   Search keeps working past 10,000 rows
- archon-release
-   Live tickets in the demo
-
- agents                     on duty
- Live tickets in the demo
-   needs you · release
- Status line and words
-   checks running · nexus
+ - Search past 10,000 rows
+ - Footer on messages
+ archon-guides
+ my notes
 ```
 
-- The upper list has one line for each workspace: the homes by name, and under each its tasks by a plain name.
-  The color is the task's state: yellow needs the owner, blue is working, green awaits merge, grey is next or waits, and dark grey is parked.
-- The lower list holds only the tasks somebody is at work on, with what needs the owner first.
+- A click on the picture opens a window that shows the Nexus large, with every second mate and its tasks around it.
+  A click on one of them there opens its window.
+- A click on `nexus` opens the primary's own window, one on a second mate or a task that one's.
+- The color is the state, for the primary, the second mates and the tasks alike:
+
+| Color | State | When |
+| --- | --- | --- |
+| Yellow | Working | Its agent is in a turn, or waits for a job of its own. |
+| Blue | Idle | Everything else: finished, waiting for something, or put aside. |
+| Red | Stuck | Its agent shows a question or a permission form, an open card says it needs the owner, its status is blocked or failed, or its agent is gone in the middle of its work. |
+
 - A task's name is the text in `state/nexus-names/<task>` of its home, or else the title of its backlog item without the ticket id.
-  It needs the owner when an open card in its home's `state/nexus-cards/` carries it as its key or its hold, and for no other reason.
 - Any other workspace keeps its own name.
   No workspace is renamed, and [the header](../bin/nexus_sidebar.py) says which record decides what.
+
+The window of the Nexus is a workspace named `nexus-base`, so give no other that name.
+It holds no agent and belongs to no task, so no cleanup, count or list of tasks takes it for one.
+Closed by hand, it is back within 30 seconds.
 
 Switch it on in the primary's home, with `HERDR_SETTINGS` set to herdr's settings file, usually `~/.config/herdr/config.toml`:
 
@@ -161,6 +169,10 @@ From then on a [mod for Claude Code](../../.agents/skills/nexus-sidebar/hooks/re
 A session that was running before the mod arrived loads it at `/reload-plugins`.
 With another harness as the primary, run `nexus sidebar sync` when the sidebar should change.
 
+Then drag the line above herdr's lower list, `agents`, down to the bottom edge, once.
+A sync keeps that list empty, but herdr cannot hide it and leaves it six rows.
+The line stays where it was put after a restart of herdr.
+
 Switch it off in the same home:
 
 ```sh
@@ -170,7 +182,9 @@ herdr server reload-config
 nexus/bin/nexus sidebar clear
 ```
 
-- The rows cannot tell whether a sync has run, so with the rows in place and nothing reported yet, the lines of the tasks are empty.
+- The picture is 30 columns wide.
+  It needs a sidebar of 36 columns, and of 37 once the list is long enough to scroll; herdr goes past 36 only with a larger `sidebar_max_width` under `[ui]`.
+- The rows cannot tell whether a sync has run, so with the rows in place and nothing reported yet, the lines of the homes and tasks are empty.
   After a restart of herdr that lasts until the primary is started again.
 - The rows and Firstmate's own [project groups](../../docs/herdr-backend.md#project-groups) are two uses of one place: choose one.
 

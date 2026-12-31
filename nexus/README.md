@@ -58,6 +58,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-provenance-lib.sh`](bin/nexus-provenance-lib.sh) | sourced by the doctor, the status command and the sync, which read the provenance records |
 | [`bin/nexus-update-notice-lib.sh`](bin/nexus-update-notice-lib.sh) | sourced by `bin/fm-tool-update-check.sh` |
 | [`bin/nexus_sidebar.py`](bin/nexus_sidebar.py) | run by `nexus sidebar`: what the sidebar shows, and how herdr is told |
+| [`bin/nexus_base.py`](bin/nexus_base.py) | run by `nexus sidebar` in a window of its own: the Nexus with the second mates and tasks around it |
 | [`hooks/pre-push`](hooks/pre-push) | installed by hand as a development copy's pre-push hook |
 
 ## Commands
