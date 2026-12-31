@@ -1,0 +1,5 @@
+config/nexus-theme	protoss	The primary's Claude Code window shows the Protoss screen.
+config/nexus-sidebar		herdr's sidebar shows the Nexus, the homes and their tasks.
+config/herdr-presentation-spaces	off	New tasks open as tabs of one window, the probes, and not in a window each.
+config/nexus-board		The keys of the Observatory open it.
+env/CLAUDE_AUTOCOMPACT_PCT_OVERRIDE	60	Claude Code sums up a long conversation when 60 percent of its context is used, and not only when it is nearly full.

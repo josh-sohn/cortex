@@ -19,6 +19,7 @@ This page is the index of what this copy holds; a part appears here once it is i
 | [`integration-points/`](integration-points/) | One file per upstream edit, holding one tab-separated line: the upstream file, its marker text, the purpose and the test that owns it |
 | [`provenance/`](provenance/) | The records of each upstream repository and of the material adapted from it |
 | [`quality/`](quality/) | The quality texts and the default risk rules |
+| [`settings/`](settings/) | The recommended settings: [WezTerm](settings/wezterm.lua), [herdr](settings/herdr.toml) and [the home's switches](settings/home.tsv) |
 | [`tests/`](tests/) | One standalone test per topic, `tests/<topic>.test.sh` |
 
 Outside this folder Nexus owns:
@@ -46,6 +47,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-private.sh`](bin/nexus-private.sh) | `nexus private` |
 | [`bin/nexus-publish-check.sh`](bin/nexus-publish-check.sh) | `nexus publish-check` |
 | [`bin/nexus-quality.sh`](bin/nexus-quality.sh) | `nexus quality` |
+| [`bin/nexus-settings.sh`](bin/nexus-settings.sh) | `nexus settings` |
 | [`bin/nexus-sidebar.sh`](bin/nexus-sidebar.sh) | `nexus sidebar`; run by the sidebar's clock |
 | [`bin/nexus-spawn-hook.sh`](bin/nexus-spawn-hook.sh) | `nexus spawn-hook`; run by `bin/fm-spawn.sh` at a ship worker's first launch |
 | [`bin/nexus-status.sh`](bin/nexus-status.sh) | `nexus status` |
@@ -61,6 +63,7 @@ Each script's header and `--help` own what it does; `nexus --help` lists the sub
 | [`bin/nexus-private-lib.sh`](bin/nexus-private-lib.sh) | sourced by the scripts that read `config/nexus-private` or a home's id |
 | [`bin/nexus-provenance-lib.sh`](bin/nexus-provenance-lib.sh) | sourced by the doctor, the status command and the sync, which read the provenance records |
 | [`bin/nexus-update-notice-lib.sh`](bin/nexus-update-notice-lib.sh) | sourced by `bin/fm-tool-update-check.sh` |
+| [`bin/nexus_recommended.py`](bin/nexus_recommended.py) | run by `nexus settings`: compares this computer with the recommended settings and changes it |
 | [`bin/nexus_sidebar.py`](bin/nexus_sidebar.py) | run by `nexus sidebar`: what the sidebar shows, and how herdr is told |
 | [`bin/nexus_base.py`](bin/nexus_base.py) | run by `nexus sidebar` in a window of its own: the Nexus with the second mates and tasks around it |
 | [`hooks/pre-push`](hooks/pre-push) | installed by hand as a development copy's pre-push hook |
@@ -80,6 +83,7 @@ The pages a person works from.
 A runbook gives each step with the check before, the exact command, what to read back and the way back; the last two pages are references, one for every setting and one for every decision that is still a person's.
 
 - Installation and activation: [`docs/activation.md`](docs/activation.md), which starts from the [cutover](docs/cutover.md) or, with no Firstmate to convert, from [a clone of Nexus](docs/activation.md#a-machine-or-folder-with-no-firstmate-to-convert).
+- A new laptop with the recommended look: [`docs/new-laptop.md`](docs/new-laptop.md).
 - Second-mate migration: [`docs/second-mates.md`](docs/second-mates.md).
 - Rollback: [each step's own way back](docs/activation.md#rollback), [one Nexus change](docs/cutover.md#roll-back-a-nexus-change) and [Nexus as a whole](docs/cutover.md#leave-nexus).
 - Maintenance: [`docs/maintenance.md`](docs/maintenance.md).
@@ -125,6 +129,7 @@ Without any of them a Nexus home behaves as a Firstmate home does.
 - [`docs/harnesses.md`](docs/harnesses.md): what is shown for each part on Claude Code, Pi and the Codex CLI, and how it is known.
 - [`docs/launcher.md`](docs/launcher.md): the launcher, the doctor, the update command, the Protoss screen and the cards.
 - [`docs/maintenance.md`](docs/maintenance.md): the routine reading of the status report, how to add a part so the registry tests keep passing, what to check again when a tool changes version, and when to run the rehearsal again.
+- [`docs/new-laptop.md`](docs/new-laptop.md): a new laptop from nothing to the recommended look of the terminal, herdr and the primary's window.
 - [`docs/pending.md`](docs/pending.md): the decisions, actions and checks that await publication, activation or approval, and the statements only a real run can confirm.
 - [`docs/private-layer.md`](docs/private-layer.md): the private layer and the publish check.
 - [`docs/provenance.md`](docs/provenance.md): the pstack provenance record.

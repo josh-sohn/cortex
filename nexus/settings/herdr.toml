@@ -1,0 +1,32 @@
+[ui]
+# The picture of the Nexus fits beside the scroll bar, and no line is cut.
+sidebar_width = 44
+sidebar_max_width = 44
+# A window with one tab has no row of tabs.
+hide_tab_bar_when_single_tab = true
+
+# The Protoss colors, as the terminal has them; nord gives any color not named here.
+[theme]
+name = "nord"
+auto_switch = false
+
+[theme.custom]
+panel_bg = "#0b0f1a"
+sidebar_bg = "#101726"
+active_row_bg = "#1b2740"
+selection_bg = "#27406b"
+surface0 = "#1b2740"
+surface1 = "#2a3a58"
+surface_dim = "#101726"
+overlay0 = "#7488aa"
+overlay1 = "#8fa3c4"
+text = "#d3dcea"
+subtext0 = "#a9b9d3"
+accent = "#ffd75f"
+yellow = "#ffd75f"
+peach = "#f2bd48"
+red = "#ff6b6b"
+green = "#7fd6a8"
+blue = "#6db3ff"
+teal = "#7fdcff"
+mauve = "#b79cf2"

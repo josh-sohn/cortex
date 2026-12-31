@@ -183,6 +183,7 @@ herdr server reload-config
 ```
 
 In the settings file, under `[ui]`, set `sidebar_width` and `sidebar_max_width` to 44, so that no line is cut, and `hide_tab_bar_when_single_tab` to `true`.
+[`nexus settings recommended`](new-laptop.md) sets these three with the colors, and adds the rows as well.
 
 The first command copies the file before it adds the rows, and refuses a file that has rows for the sidebar already.
 From then on a [mod for Claude Code](../../.agents/skills/nexus-sidebar/hooks/register.ts) in the primary's window syncs every 30 seconds, which also fills the sidebar again after a restart of the primary or of herdr.
