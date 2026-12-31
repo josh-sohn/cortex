@@ -3,9 +3,14 @@
 #
 # One subcommand per upstream, and the two share no state.
 #
-# Usage: nexus-sync.sh firstmate     (reached as `nexus sync firstmate`)
-#        nexus-sync.sh pstack
+# Usage: nexus-sync.sh firstmate [--fresh]     (reached as `nexus sync firstmate`)
+#        nexus-sync.sh pstack [--fresh]
 #        nexus-sync.sh -h | --help
+#
+#   --fresh    compares with Nexus's branch as its repository holds it now,
+#              fetched by address into a temporary ref, instead of this
+#              clone's local branch, which in a home is only as new as the
+#              home's last update
 #
 #   firstmate  compares the original Firstmate branch with Nexus's branch and
 #              keeps one sync pull request on the Nexus repository, head the
@@ -66,6 +71,7 @@ CS_ROOT=$(CDPATH='' cd -P -- "$(dirname -- "$CS_SCRIPT")/../.." && pwd -P)
 . "$(dirname -- "$CS_SCRIPT")/nexus-provenance-lib.sh"
 CS_FIRSTMATE_RECORD=${NEXUS_SYNC_FIRSTMATE_RECORD:-$CS_ROOT/$NEXUS_PROVENANCE_FIRSTMATE}
 CS_SUB=
+CS_FRESH=no
 CS_TMP=
 CS_REFS=refs/nexus-sync/$$
 
@@ -96,7 +102,7 @@ die() {  # <message>: print it as one line on stderr and exit 1
 
 die_usage() {  # <message>
   printf 'nexus-sync: %s\n' "$1" >&2
-  echo "usage: nexus-sync.sh firstmate|pstack (see --help)" >&2
+  echo "usage: nexus-sync.sh firstmate|pstack [--fresh] (see --help)" >&2
   exit 2
 }
 
@@ -157,13 +163,21 @@ cs_net() {
 }
 
 # cs_gh <gh-api-args...>: every GitHub request. On failure CS_GH_ERROR holds
-# gh's last line.
+# gh's last line and the reasons GitHub's answer lists.
 cs_gh() {
+  local details
   CS_GH_ERROR=
-  if gh api ${CS_GH_HOSTNAME:+--hostname "$CS_GH_HOSTNAME"} "$@" 2>"$CS_TMP/gh.err"; then
+  if gh api ${CS_GH_HOSTNAME:+--hostname "$CS_GH_HOSTNAME"} "$@" >"$CS_TMP/gh.out" 2>"$CS_TMP/gh.err"; then
+    cat "$CS_TMP/gh.out"
     return 0
   fi
   CS_GH_ERROR=$(cs_last_line "$CS_TMP/gh.err")
+  # gh's line names only the kind of refusal, such as "Validation Failed"; the
+  # reasons are in the answer's list of errors.
+  details=$(jq -r '[.errors[]? | if type == "string" then .
+      else .message // ([.resource, .field, .code] | map(strings) | join(" ")) end] | join("; ")' \
+    "$CS_TMP/gh.out" 2>/dev/null || true)
+  [ -z "$details" ] || CS_GH_ERROR="$CS_GH_ERROR: $details"
   return 1
 }
 
@@ -190,7 +204,7 @@ cs_show_path() {  # <path>: relative to the clone when inside it
 }
 
 # Reads both repositories from the Firstmate provenance record and finds
-# Nexus's branch in this clone. Sets CS_ORIG_URL, CS_ORIG_OWNER, CS_ORIG_ID,
+# Nexus's branch, in this clone or, with --fresh, in its repository. Sets CS_ORIG_URL, CS_ORIG_OWNER, CS_ORIG_ID,
 # CS_ORIG_BRANCH, CS_NEXUS_URL, CS_NEXUS_SLUG, CS_NEXUS_OWNER,
 # CS_NEXUS_ID, CS_NEXUS_BRANCH, CS_GH_HOSTNAME and CS_MAIN.
 cs_read_addresses() {
@@ -205,6 +219,13 @@ cs_read_addresses() {
   # GitHub requests go to the Nexus repository's host; gh's default is github.com.
   CS_GH_HOSTNAME=
   [ "${CS_NEXUS_ID%%/*}" = github.com ] || CS_GH_HOSTNAME=${CS_NEXUS_ID%%/*}
+  if [ "$CS_FRESH" = yes ]; then
+    cs_net -C "$CS_ROOT" fetch --quiet --no-tags --no-write-fetch-head "$CS_NEXUS_URL" \
+      "+refs/heads/$CS_NEXUS_BRANCH:$CS_REFS/nexus" ||
+      die "cannot fetch branch $CS_NEXUS_BRANCH of $CS_NEXUS_ID: $CS_NET_ERROR"
+    CS_MAIN=$(git -C "$CS_ROOT" rev-parse --verify "$CS_REFS/nexus^{commit}")
+    return 0
+  fi
   CS_MAIN=$(git -C "$CS_ROOT" rev-parse -q --verify "refs/heads/$CS_NEXUS_BRANCH^{commit}") ||
     die "this clone has no local branch $CS_NEXUS_BRANCH, the Nexus branch $shown names"
 }
@@ -253,12 +274,15 @@ cs_pr_lookup() {
 # commit other than <key>, and otherwise leaves it alone. Sets CS_PR_URL and
 # CS_PR_ACTION (opened, updated or unchanged); returns 1 with CS_PR_ERROR set
 # when the request fails.
+# maintainer_can_modify is sent as false because GitHub takes a missing value as
+# true, and refuses to let someone grant edits to a head they cannot push to:
+# the original's branch.
 cs_pr_write() {
   local request=$CS_TMP/request.json response=$CS_TMP/response.json
   CS_PR_ERROR=
   if [ -z "$CS_PR_NUMBER" ]; then
     jq -n --arg title "$2" --arg head "$1" --arg base "$CS_NEXUS_BRANCH" --rawfile body "$4" \
-      '{title: $title, head: $head, base: $base, body: $body}' >"$request"
+      '{title: $title, head: $head, base: $base, body: $body, maintainer_can_modify: false}' >"$request"
     if ! cs_gh --method POST "repos/$CS_NEXUS_SLUG/pulls" --input "$request" >"$response"; then
       CS_PR_ERROR="cannot open a pull request on $CS_NEXUS_ID: $CS_GH_ERROR"
       return 1
@@ -925,7 +949,12 @@ case ${1:-} in
   '') die_usage "name a subcommand: firstmate or pstack" ;;
   *) die_usage "unknown subcommand '$1'" ;;
 esac
-[ "$#" -eq 1 ] || die_usage "$CS_SUB takes no arguments"
+shift
+if [ "${1:-}" = --fresh ]; then
+  CS_FRESH=yes
+  shift
+fi
+[ "$#" -eq 0 ] || die_usage "$CS_SUB takes no argument but --fresh"
 
 command -v jq >/dev/null 2>&1 || die "jq is not installed"
 git -C "$CS_ROOT" rev-parse --git-dir >/dev/null 2>&1 || die "$CS_ROOT is not a git repository"
