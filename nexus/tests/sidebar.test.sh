@@ -244,17 +244,13 @@ test_every_workspace_keeps_a_name() {
   twin=$ID
   rm -r "$WORLD/gone"
   assert_contains "$(sidebar sync; echo "exit $?")" "$WORLD/gone cannot be read"$'\n'"exit 0" "a home that is not there"
-  assert_equals "name=           N E X U S" "$(line w1)" "the primary's name"
-  assert_equals 9 "$(jq '[.workspaces[0].tokens | keys[] | select(test("[0-9]$"))] | length' "$WORLD/model.json")" "the lines of the picture"
+  assert_equals '' "$(line w1)" "the primary's workspace"
   assert_equals "next=  probe-left-over" "$(line "$unknown")" "a task's workspace without a record"
   assert_equals "next=  probe-another" "$(line "$reused")" "a workspace that has the id of another task's"
   assert_equals '' "$(line "$own")" "somebody's own workspace"
   assert_equals "parked=not read" "$(line "$twin")" "the second mate whose home is not there"
-  workspace nexus
-  sidebar sync >/dev/null
-  assert_equals "name=nexus name=nexus" "$(line w1) $(line "$ID")" "two workspaces with the primary's name"
   assert_no_grep "report-metadata $own " "$WORLD/calls" "somebody's own workspace was told something"
-  pass "the primary gets the picture, a workspace no record accounts for its own name, and others are left alone"
+  pass "a task's workspace that no record accounts for gets its own name back, and others are left alone"
 }
 
 test_only_changes_are_reported() {
@@ -265,7 +261,7 @@ test_only_changes_are_reported() {
   task main job-b ship "Second" ''
   sync_well "the first sync"
   all=$(reports)
-  assert_equals 5 "$all" "the reports of the first sync"
+  assert_equals 4 "$all" "the reports of the first sync"
   view='["agent.view.set", {"filter": {"field": {"token": "nexus_rank"}, "op": "exists"}, "label": "on duty", "sort": [{"field": {"token": "nexus_rank"}}, {"field": "workspace_order"}], "source": "nexus"}]'
   assert_equals "$view" "$(cat "$FAKE_SOCKET.log")" "the agents view"
   : > "$WORLD/calls"
@@ -285,7 +281,7 @@ test_only_changes_are_reported() {
   assert_equals 0 "$(reports)" "the reports after a refused view"
   rm "$FAKE_SOCKET.refuse"
   sync_well "after the restart"
-  assert_equals 4 "$(reports)" "the reports after a restart"
+  assert_equals 3 "$(reports)" "the reports after a restart"
   assert_equals "$view" "$(cat "$FAKE_SOCKET.log")" "the agents view after a restart"
   pass "a sync reports only what changed, and everything again to a herdr that has forgotten it"
 }
@@ -295,7 +291,7 @@ test_clear() {
   workspace nexus
   task main job ship "First" ''
   sync_well "before clear"
-  model '.workspaces[0].tokens.theirs = "kept"'
+  model '.workspaces[0].tokens = {theirs: "kept"}'
   rm "$HOME_DIR/config/nexus-sidebar"
   : > "$FAKE_SOCKET.log"
   sidebar clear || fail "clear failed"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nexus-sidebar.sh - fills herdr's sidebar with the Nexus, the tasks by a plain name and the list of who is on duty.
+# nexus-sidebar.sh - fills herdr's sidebar with the tasks by a plain name and the list of who is on duty.
 #
 # Usage: nexus-sidebar.sh sync                        (reached as `nexus sidebar`)
 #        nexus-sidebar.sh clear
@@ -26,7 +26,7 @@
 #
 # Nothing here changes a record, renames a workspace, sends anything to a
 # session or starts a model. nexus/bin/nexus_sidebar.py owns what a task's
-# state is, the tokens, the picture and the rows. nexus/docs/second-mates.md
+# state is, the tokens and the rows. nexus/docs/second-mates.md
 # describes what a person sees and how it is switched. Needs python3.
 #
 # Exit status: 0 done, or switched off; 1 herdr or a file refused or could not

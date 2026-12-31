@@ -125,8 +125,7 @@ With `config/nexus-sidebar` in the primary's home, herdr's sidebar shows the ins
 
 ```text
  spaces
-         (the Nexus, over nine lines)
-             N E X U S
+ nexus
    Status line and words
  archon-search
    Search keeps working past 10,000 rows
@@ -140,7 +139,7 @@ With `config/nexus-sidebar` in the primary's home, herdr's sidebar shows the ins
    checks running · nexus
 ```
 
-- The upper list has one line for each workspace: the second mates by name, and under each its tasks by a plain name.
+- The upper list has one line for each workspace: the homes by name, and under each its tasks by a plain name.
   The color is the task's state: yellow needs the owner, blue is working, green awaits merge, grey is next or waits, and dark grey is parked.
 - The lower list holds only the tasks somebody is at work on, with what needs the owner first.
 - A task's name is the text in `state/nexus-names/<task>` of its home, or else the title of its backlog item without the ticket id.
@@ -171,9 +170,7 @@ herdr server reload-config
 nexus/bin/nexus sidebar clear
 ```
 
-- The picture is 30 columns wide.
-  It needs a sidebar of 36 columns, and of 37 once the list is long enough to scroll; herdr goes past 36 only with a larger `sidebar_max_width` under `[ui]`.
-- The rows cannot tell whether a sync has run, so with the rows in place and nothing reported yet, the lines of the primary and of the tasks are empty.
+- The rows cannot tell whether a sync has run, so with the rows in place and nothing reported yet, the lines of the tasks are empty.
   After a restart of herdr that lasts until the primary is started again.
 - The rows and Firstmate's own [project groups](../../docs/herdr-backend.md#project-groups) are two uses of one place: choose one.
 

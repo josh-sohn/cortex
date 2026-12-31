@@ -21,7 +21,6 @@
 # the owner, are working, or wait for a job of their own.
 #
 # What herdr is told, all with the source `nexus`:
-#   the primary's workspace   nexus_1 to nexus_9, the picture, and nexus_name
 #   a task's own workspace    one of nexus_needs, nexus_working, nexus_merge,
 #                             nexus_next and nexus_parked, holding its name
 #   a second mate's           nexus_parked, only to say its home is not read
@@ -29,12 +28,10 @@
 #   the agents view           the panes that carry nexus_rank, in its order
 #
 # herdr can hide a value by what the value is, and never by whether a token is
-# there. So the rows hide a workspace's own name only when it is the primary's
-# or starts like a task's, and every such workspace gets a token of its own:
-# one that no record accounts for gets its name back without the marks. Any
-# other workspace, a second mate's included, shows its own name.
-#
-# herdr takes at most 16 tokens in one report; a workspace here has 15 names.
+# there. So the rows hide a workspace's own name only when it starts like a
+# task's, and every such workspace gets a token: one that no record accounts
+# for gets its name back without the marks. Any other workspace, a home's
+# included, shows its own name.
 import json
 import os
 import re
@@ -49,26 +46,8 @@ TIMEOUT_SECONDS = 5
 NAME_LIMIT = 40
 SEPARATOR = "\x1f"
 
-# U+2800, the blank braille cell: herdr removes ordinary spaces at the start.
-BLANK = "\u2800"
-# Each line of the picture has one color, because a token has one. It fills the
-# 30 columns herdr leaves in a sidebar of 35.
-PICTURE = [
-    ("#eafaff", "              ▟▙"),
-    ("#8fdcff", "    ▖        ▐██▌         ▖"),
-    ("#ffeeb5", " ▗▟▛          ▝▛          ▜▙▖"),
-    ("#ffe08a", "▗██     ▄▘   ▗▄▄▖   ▝▄     ██▖"),
-    ("#ffd75f", "▟██    ██   ▗████▖   ██    ██▙"),
-    ("#f2bd48", "▜██▖   ██▖ ▗██▌▐██▖ ▗██   ▗██▛"),
-    ("#dca038", "▝███▖  ▝██▄███  ███▄██▘  ▗███▘"),
-    ("#bd8128", "  ▜██▙▟████████████████▙▟██▛"),
-    ("#8a5c1e", "▗████████████████████████████▄"),
-]
-PICTURE_NAME = " " * 11 + "N E X U S"
-# herdr draws the first line of an entry this much further left than the rest.
-FIRST_LINE_INDENT = "  "
-TASK_INDENT = "  "
-
+# Two blank braille cells: herdr removes ordinary spaces at the start.
+TASK_INDENT = "\u2800\u2800"
 NAME_COLOR = "#eeeeee"
 COLORS = {
     "needs": "#ffd75f",
@@ -80,7 +59,7 @@ COLORS = {
 CHECKS_RUNNING = "checks running"
 NEEDS_YOU = "needs you"
 
-WORKSPACE_TOKENS = ["nexus_%d" % line for line in range(1, len(PICTURE) + 1)] + ["nexus_name"] + ["nexus_" + state for state in COLORS]
+WORKSPACE_TOKENS = ["nexus_" + state for state in COLORS]
 PANE_TOKENS = ["nexus_what", "nexus_state", "nexus_who", "nexus_rank"]
 
 # How a task's workspace is named: bin/backends/herdr.sh, with the words of
@@ -107,10 +86,6 @@ class SidebarError(Exception):
 
 def one_line(text):
     return " ".join("".join(c if c.isprintable() else " " for c in text).split())
-
-
-def drawn(text):
-    return text.replace(" ", BLANK)
 
 
 # --- the homes' records ------------------------------------------------------
@@ -239,27 +214,18 @@ def plan(homes, tasks, workspaces, live_panes, primary, mate):
     """The tokens of each workspace and of each pane, by id."""
     unread = {mate + home.id for home in homes if not home.is_read}
     by_workspace = {task.workspace: task for task in tasks}
-    primaries = [w["workspace_id"] for w in workspaces if w["label"] == primary]
     in_workspaces, in_panes = {}, {}
     for workspace in workspaces:
         workspace_id, label = workspace["workspace_id"], workspace["label"]
         tokens = {}
-        if label == primary:
-            if len(primaries) == 1:
-                for number, (_, line) in enumerate(PICTURE, 1):
-                    tokens["nexus_%d" % number] = drawn((FIRST_LINE_INDENT if number == 1 else "") + line)
-                tokens["nexus_name"] = drawn(PICTURE_NAME)
-            else:
-                # Which one is the primary's cannot be told.
-                tokens["nexus_name"] = label
-        elif label.startswith(TASK_MARK):
+        if label.startswith(TASK_MARK):
             own_name = TASK_TOKEN.sub("", label[len(TASK_MARK):])
             task = by_workspace.get(workspace_id)
             # herdr can give an id out again, so the name has to agree.
             if task and own_name in (task.id, "probe-" + task.id, "observer-" + task.id):
-                tokens["nexus_" + task.state(task.pane in live_panes)] = drawn(TASK_INDENT) + task.name
+                tokens["nexus_" + task.state(task.pane in live_panes)] = TASK_INDENT + task.name
             else:
-                tokens["nexus_next"] = drawn(TASK_INDENT) + own_name
+                tokens["nexus_next"] = TASK_INDENT + own_name
         elif label in unread:
             tokens["nexus_parked"] = "not read"
         in_workspaces[workspace_id] = tokens
@@ -421,14 +387,11 @@ def settings_rows(primary, mate):
 
     hides_tasks = "{ starts_with = %s, hide = true }" % json.dumps(TASK_MARK, ensure_ascii=False)
     own_name = token("workspace", "rules = [%s]" % ", ".join([
-        "{ equals = %s, hide = true }" % json.dumps(primary),
         hides_tasks,
+        "{ equals = %s, %s, bold = true }" % (json.dumps(primary), color(NAME_COLOR)),
         "{ starts_with = %s, %s, bold = true }" % (json.dumps(mate), color(NAME_COLOR)),
     ]))
-    spaces = [[token("$nexus_%d" % number, color(value))] for number, (value, _) in enumerate(PICTURE, 1)]
-    spaces.append(
-        [own_name, token("$nexus_name", color(NAME_COLOR), "bold = true")]
-        + [token("$nexus_" + state, color(value)) for state, value in COLORS.items()])
+    spaces = [[own_name] + [token("$nexus_" + state, color(value)) for state, value in COLORS.items()]]
     # Until the view is set, and once it is cleared, herdr lists every agent.
     agents = [
         [token("$nexus_what", color(NAME_COLOR), "bold = true"), token("workspace", "rules = [%s]" % hides_tasks)],
