@@ -27,6 +27,7 @@ STALL_REPLACEMENT_PID=
 STALL_JOB_GROUP=
 QUIET_WORKER_PID=
 SCAN_LANE_PID=
+RECLAIM_STATE=
 mkdir -p "$REMOTE_ROOT/bin" "$REMOTE_HOME" "$ACCOUNT_HOME" "$RUNTIME_BIN"
 # worker.pid records the serving child, not its restart supervisor, so stopping
 # that pid alone leaves the supervisor to respawn - the leak
@@ -49,6 +50,9 @@ cleanup_remote_job_fixture() {
   [ -z "$STALL_JOB_GROUP" ] || kill -KILL -- "-$STALL_JOB_GROUP" 2>/dev/null || true
   if [ -f "$STATE_ROOT/worker.pid" ]; then
     fm_remote_job_stop_worker_tree "$(cat "$STATE_ROOT/worker.pid")" || true
+  fi
+  if [ -n "$RECLAIM_STATE" ] && [ -f "$RECLAIM_STATE/worker.pid" ]; then
+    fm_remote_job_stop_worker_tree "$(cat "$RECLAIM_STATE/worker.pid")" || true
   fi
   rm -rf -- "$TMP_ROOT"
 }
@@ -990,6 +994,65 @@ LOST_TERM_PID=
 sleep 0.5
 assert_absent "$HOLD_SIDE_EFFECT" "the active command kept running after an unowned TERM"
 pass "TERM after ownership loss still stops the active command tree"
+
+# Two callers each start a worker for a queue whose lock has a dead owner. The
+# first worker is held just before it removes that lock, while the second gets
+# every chance to take ownership. If both end up serving, one reclaims the
+# other's running job as an orphan and publishes 125 in place of its result
+# (nexus:IP19).
+RECLAIM_HOME="$TMP_ROOT/reclaim-account"
+RECLAIM_STATE="$TMP_ROOT/reclaim-jobs"
+RECLAIM_BIN="$TMP_ROOT/reclaim-bin"
+RECLAIM_HELD="$TMP_ROOT/reclaim-held"
+RECLAIM_RELEASE="$TMP_ROOT/reclaim-release"
+mkdir -p "$RECLAIM_HOME" "$RECLAIM_BIN"
+chmod 700 "$RECLAIM_HOME"
+FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" fm_remote_job_prepare_state "$RECLAIM_HOME" \
+  || fail "the dead-lock fixture state could not be prepared"
+(umask 077; mkdir "$RECLAIM_STATE/worker.lock"
+  for field in pid start command; do printf '999999999\n' > "$RECLAIM_STATE/worker.lock/$field"; done)
+touch -t 200001010000 "$RECLAIM_STATE/worker.lock"
+cat > "$RECLAIM_BIN/rm" <<SH
+#!/bin/sh
+case " \$* " in
+  *'/worker.lock/pid '*)
+    : > '$RECLAIM_HELD'
+    while [ -d '$RECLAIM_BIN' ] && [ ! -e '$RECLAIM_RELEASE' ]; do sleep 0.05; done
+    ;;
+esac
+exec '$(command -v rm)' "\$@"
+SH
+chmod +x "$RECLAIM_BIN/rm"
+# shellcheck disable=SC2031 # Cadence fixture PATH changes stayed in their subshells.
+PATH="$RECLAIM_BIN:$PATH" FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" \
+  fm_remote_job_ensure_worker "$REMOTE_ROOT" "$RECLAIM_HOME" &
+RECLAIM_FIRST_CALLER=$!
+for _ in $(seq 1 300); do
+  [ -e "$RECLAIM_HELD" ] && break
+  sleep 0.05
+done
+assert_present "$RECLAIM_HELD" "the first worker never tried to remove the dead lock"
+FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" fm_remote_job_ensure_worker "$REMOTE_ROOT" "$RECLAIM_HOME" &
+RECLAIM_SECOND_CALLER=$!
+# The second worker gets ready here only if removal is not exclusive, so this
+# wait ends early on the bug and runs out on correct code.
+for _ in $(seq 1 60); do
+  [ -f "$RECLAIM_STATE/worker.ready" ] && break
+  sleep 0.05
+done
+: > "$RECLAIM_RELEASE"
+wait "$RECLAIM_FIRST_CALLER" || fail "the first caller got no ready worker"
+wait "$RECLAIM_SECOND_CALLER" || fail "the second caller got no ready worker"
+FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" FM_REMOTE_JOB_TIMEOUT=1 fm_remote_job_stage \
+  "$RECLAIM_HOME" "$REMOTE_ROOT" "$REMOTE_HOME" fm-timeout-job.sh < /dev/null > /dev/null
+FM_REMOTE_JOB_STATE_ROOT="$RECLAIM_STATE" fm_remote_job_wait "$RECLAIM_HOME" "$FM_REMOTE_JOB_ID" \
+  || fail "$FM_REMOTE_JOB_ERROR"
+[ "$FM_REMOTE_JOB_EXIT" -eq 124 ] \
+  || fail "a second worker took over the running job (exit $FM_REMOTE_JOB_EXIT): $(cat "$FM_REMOTE_JOB_STDERR")"
+fm_remote_job_stop_worker_tree "$(cat "$RECLAIM_STATE/worker.pid")" \
+  || fail "the surviving worker did not stop"
+RECLAIM_STATE=
+pass "two workers reclaiming one dead lock leave exactly one serving"
 
 OWNER_HOME="$TMP_ROOT/replacement-owner-account"
 OWNER_STATE="$TMP_ROOT/replacement-owner-jobs"

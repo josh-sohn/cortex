@@ -41,6 +41,22 @@ test_quiet_checkpoint_exits_124_cleanly() {
   pass "quiet checkpoint exits 124 with a clean checkpoint line and no live lock"
 }
 
+# A shell starts its background jobs with SIGINT ignored, and bash cannot trap a
+# signal that was ignored when it started. The bound must stop that watcher too (nexus:IP16).
+test_quiet_checkpoint_stops_a_watcher_that_ignores_sigint() {
+  local home status
+  home=$(make_home sigint-ignored)
+  status=0
+  (
+    trap '' INT
+    FM_HOME="$home" FM_POLL=1 FM_SIGNAL_GRACE=1 FM_CHECK_INTERVAL=999999 \
+      exec "$CHECKPOINT" --seconds 1 >"$home/out.txt" 2>"$home/err.txt"
+  ) || status=$?
+  expect_code 124 "$status" "SIGINT-ignored checkpoint exit"
+  assert_absent "$home/state/.watch.lock" "the watcher was killed before it released its lock"
+  pass "a quiet checkpoint stops a watcher that ignores SIGINT and leaves no lock"
+}
+
 # Copy the checkpoint into <home>/root/bin and build <home>/fixture-bin, a
 # PATH holding only the named host tools, so stubs decide which timeout runs.
 make_isolated_checkpoint() {  # <home> <tool...>
@@ -91,7 +107,7 @@ expect_gnu_timeout_call() {  # <home> <command-name> <label>
   expect_code 124 "$status" "$label checkpoint exit"
   assert_contains "$(cat "$home/out.txt")" "checkpoint: no actionable wake within 1s" \
     "$label did not return a quiet checkpoint"
-  [ "$(cat "$home/timeout-calls" 2>/dev/null)" = "$name --signal=INT --kill-after=5s 1 $home/root/bin/fm-watch.sh" ] \
+  [ "$(cat "$home/timeout-calls" 2>/dev/null)" = "$name --signal=TERM --kill-after=5s 1 $home/root/bin/fm-watch.sh" ] \
     || fail "$label did not run $name with the watcher bound: $(cat "$home/timeout-calls" 2>/dev/null)"
 }
 
@@ -102,7 +118,7 @@ test_gnu_timeout_runs_the_watcher_bound() {
   write_gnu_timeout_stub "$home/fixture-bin/timeout"
   write_gnu_timeout_stub "$home/fixture-bin/gtimeout"
   expect_gnu_timeout_call "$home" timeout "GNU timeout"
-  pass "GNU timeout runs the watcher with the INT signal and kill-after bound"
+  pass "GNU timeout runs the watcher with the TERM signal and kill-after bound"
 }
 
 test_non_gnu_timeout_uses_gnu_gtimeout() {
@@ -112,7 +128,7 @@ test_non_gnu_timeout_uses_gnu_gtimeout() {
   write_non_gnu_timeout_stub "$home/fixture-bin/timeout"
   write_gnu_timeout_stub "$home/fixture-bin/gtimeout"
   expect_gnu_timeout_call "$home" gtimeout "GNU gtimeout"
-  pass "non-GNU timeout yields to GNU gtimeout with the INT signal and kill-after bound"
+  pass "non-GNU timeout yields to GNU gtimeout with the TERM signal and kill-after bound"
 }
 
 test_non_gnu_timeout_falls_back_to_perl_before_escalating() {
@@ -125,9 +141,9 @@ test_non_gnu_timeout_falls_back_to_perl_before_escalating() {
 #!/usr/bin/env perl
 use strict;
 use warnings;
-$SIG{INT} = sub {
-  open my $int_file, '>', "$ENV{FM_HOME}/int-received" or die "open INT marker: $!";
-  close $int_file;
+$SIG{TERM} = sub {
+  open my $term_file, '>', "$ENV{FM_HOME}/term-received" or die "open TERM marker: $!";
+  close $term_file;
 };
 open my $pid_file, '>', "$ENV{FM_HOME}/watcher.pid" or die "open pid file: $!";
 printf {$pid_file} "%s\n", $$;
@@ -155,10 +171,10 @@ PL
   expect_code 124 "$status" "Perl fallback checkpoint exit"
   assert_contains "$(cat "$home/out.txt")" "checkpoint: no actionable wake within 1s" \
     "Perl fallback did not return a quiet checkpoint"
-  [ -e "$home/int-received" ] || fail "the Perl fallback did not deliver INT to the watcher"
+  [ -e "$home/term-received" ] || fail "the Perl fallback did not deliver TERM to the watcher"
   [ -e "$home/cleanup-reached" ] || fail "the Perl fallback killed the watcher before its 8-second cleanup bound"
-  [ ! -e "$home/natural-exit" ] || fail "the INT-surviving watcher exited naturally instead of being killed"
-  [ -s "$home/watcher.pid" ] || fail "the INT-surviving watcher did not start"
+  [ ! -e "$home/natural-exit" ] || fail "the TERM-surviving watcher exited naturally instead of being killed"
+  [ -s "$home/watcher.pid" ] || fail "the TERM-surviving watcher did not start"
   watcher_pid=$(cat "$home/watcher.pid")
   if kill -0 "$watcher_pid" 2>/dev/null; then
     fail "the watcher survived the Perl fallback KILL escalation"
@@ -421,6 +437,7 @@ test_real_host_checkpoint_ends_quietly_at_its_bound() {
 }
 
 test_quiet_checkpoint_exits_124_cleanly
+test_quiet_checkpoint_stops_a_watcher_that_ignores_sigint
 test_gnu_timeout_runs_the_watcher_bound
 test_non_gnu_timeout_uses_gnu_gtimeout
 test_non_gnu_timeout_falls_back_to_perl_before_escalating

@@ -194,8 +194,11 @@ if fm_supervision_host_enabled "$CONFIG" codex; then
 fi
 
 set +e
-# Interrupt the checkpoint's active check group so the watcher's native EXIT cleanup can release its lock; ordinary watcher shutdown still uses TERM.
-run_bounded "$SECONDS_ARG" INT 5 "$SCRIPT_DIR/fm-watch.sh" >"$OUT" 2>"$ERR"
+# Stop the watcher with TERM, never INT: bash 5.2 can drop the watcher's INT trap
+# (watcher_stop_signals in bin/fm-watch.sh), and a watcher started with SIGINT
+# ignored never sees one. Either way it outlives its bound and is killed before
+# its EXIT cleanup releases the lock (nexus:IP15).
+run_bounded "$SECONDS_ARG" TERM 5 "$SCRIPT_DIR/fm-watch.sh" >"$OUT" 2>"$ERR"
 RC=$?
 set -e
 
