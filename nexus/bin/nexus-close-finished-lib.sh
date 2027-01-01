@@ -236,7 +236,7 @@ nexus_close_judge_open() {
       | if .conflict == "behind" then .conflict = "none" else . end
       | if .ci == "none" then .ci = "success" else . end' \
     | jq -c --argjson now "$(date +%s)" --argjson quiet "$QUIET_SECS" --arg expect "$NEXUS_CLOSE_HEAD" \
-      --argjson bots "$(review_bots_json)" "$GATE_PROGRAM") || { NEXUS_CLOSE_WHY="its pull request cannot be judged"; return 1; }
+      --argjson bots "$(config_names_json contribution-review-bots)" "$GATE_PROGRAM") || { NEXUS_CLOSE_WHY="its pull request cannot be judged"; return 1; }
   if [ "$(printf '%s' "$result" | jq -r .clean)" != true ]; then
     NEXUS_CLOSE_WHY="$NEXUS_CLOSE_PR: $(printf '%s' "$result" | jq -r '.reasons | join("; ")')"
     return 1
